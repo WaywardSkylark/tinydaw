@@ -80,7 +80,7 @@ sections with the same name share a colour.
 | Tempo / time signature | **BPM** and the box beside it (4/4, 3/4, 6/8...) set them for the part of the song the playhead is in (BPM shows `BPM*` inside a change). The metronome menu adds a change at the playhead's bar; changes show as flags above the bar numbers (click to go there, right-click to remove). In a one-tempo song, selected clips follow a new tempo (audio is time-stretched, recipes are remade) |
 | Tuning | **A4** beside BPM (415–466 Hz, e.g. 432). New sounds use it |
 | Metronome | **Click** in the top bar, or M. Its arrow sets the sound, 8th/16th ticks, accent and a 1-2 bar count-in |
-| Add a track | **+** next to TRACKS (up to 16). Each track has mute, solo and volume |
+| Add a track | **+** next to TRACKS (up to 64). Each track has mute, solo and volume. When there are more than fit, the wheel over the track names (or Shift+wheel over the lanes) scrolls them |
 | Bring in audio | Drop WAV, FLAC, OGG or MP3 files on the window |
 
 ## Chords and keys
@@ -319,6 +319,13 @@ order: **EQ** (low shelf, mid peak, high shelf), **Filter** (low-, high- or band
 without it, arrows to move it earlier or later (drive then filter isn't filter then drive) and **x**
 to take it out. Click a number to type it, or drag it.
 
+**Plugins.** Effects in the CLAP format appear in the same list as **Plugin: ...**. tinydaw looks for
+them where CLAP plugins are installed (`~/.clap` and `/usr/lib/clap` on Linux, `Common Files\CLAP` on
+Windows, and any folders in `CLAP_PATH`). A plugin's settings show as sliders under it (up to 64 of
+them) and are saved with the song. A song that uses a plugin this computer doesn't have still opens:
+that slot lets the sound through untouched and says which plugin it wants. Plugins' own windows,
+instrument plugins and VST3 aren't supported yet.
+
 **Buses.** A bus sums several tracks so they can be treated as one: set a track's **Output** to a bus
 (Drums, say) and one fader, pan, mute and rack then works on all of them. Or keep a track going to
 the master and **send** some of it to a bus, as you would to a reverb. **+ New bus** on the Buses page
@@ -521,6 +528,8 @@ Linux and `%APPDATA%\tinydaw` on Windows.
 
 ## Limits
 
-tinydaw has no MIDI output to other devices, and records one microphone at a time. Beat loops and
+A song holds up to 64 tracks, and far more sounds, clips and notes than a song needs (16,384
+sounds, 262,144 clips, about a million notes). tinydaw has no MIDI output to other devices, and records
+one microphone at a time. Beat loops and
 sung lines are made at one tempo, so they don't follow tempo changes inside them. The drum patterns
 are approximations of each style, meant as a starting point, and the Singer sounds synthetic.

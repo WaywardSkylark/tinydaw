@@ -8,6 +8,7 @@
 #define _GNU_SOURCE
 #endif
 #include "daw.h"
+#include "plugin.h"
 #include "theory.h"
 #include "midi.h"
 #include "scenes.h"
@@ -373,6 +374,10 @@ extern int chp_open, chp_idx;
 extern float *scratch;
 extern long scratch_len, scratch_pos;
 extern double view_start;
+extern int lane_first;
+int lanes_bottom(void);
+void lanes_scroll(int rows);
+int track_shown(int t);
 extern double pps;
 extern int selected;
 extern unsigned char csel[MAX_CLIPS];
@@ -1213,6 +1218,8 @@ void mixwin_frame(void);
 void editor_post(void);
 void editor_frame(void);
 void frame(void);
+void plugins_tick(void);       /* each frame: plugins opened for the live mixer, and their callbacks */
+void plugins_capture(void);    /* each plugin's state into P.plugs: before saving, exporting or bouncing */
 int cli_track(const char *name);
 int cli_spec(const char *spec, int fills);
 

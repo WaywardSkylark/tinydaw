@@ -246,7 +246,7 @@ void slot_paste(int t, int s)
     } else if (last_copy == COPY_CLIPS && nclipboard) {
         Clip c = clipboard[0];
         c.start = 0;
-        snprintf(nm, sizeof nm, "%s", P.samples[sample_base(&P, c.sample)].name);
+        snprintf(nm, sizeof nm, "%.*s", (int)sizeof nm - 1, P.samples[sample_base(&P, c.sample)].name);
         if (c.pattern < 0) {
             const DrumPat *d = drum_find_c(&P, -c.pattern);
             if (d) snprintf(nm, sizeof nm, "%s", d->name);
@@ -532,12 +532,12 @@ void sess_action(int act)
         if (selected >= 0 && selected < P.nclips && sl) {
             const Clip *c = &P.clips[selected];
             char nm[48];
-            snprintf(nm, sizeof nm, "%s", c->pattern > 0 ? "Notes" : c->pattern < 0 ? "Drums" : P.samples[c->sample].name);
+            snprintf(nm, sizeof nm, "%.*s", (int)sizeof nm - 1, c->pattern > 0 ? "Notes" : c->pattern < 0 ? "Drums" : P.samples[c->sample].name);
             if (c->pattern < 0) {
                 const DrumPat *d = drum_find_c(&P, -c->pattern);
                 if (d) snprintf(nm, sizeof nm, "%s", d->name);
             } else if (c->pattern > 0) {
-                snprintf(nm, sizeof nm, "%s", P.samples[c->sample].name);
+                snprintf(nm, sizeof nm, "%.*s", (int)sizeof nm - 1, P.samples[c->sample].name);
             }
             LOCK();
             slot_fill_clip(t, s, c, nm);
@@ -650,7 +650,7 @@ void session_lane_marks(void)
                      sess_quant == 1 ? "beat" : "bar");
             what = buf;
         }
-        if (!what) continue;
+        if (!what || !track_shown(t)) continue;
         SDL_Rect r = {L.tl_x, track_y(t), L.tl_w, L.lane_h};
         fill(r, alpha(BG, 150));
         Col c = sp >= 0 ? TRACK_COL[t] : DIM;
@@ -784,6 +784,7 @@ void session_grid(void)
 
     /* each track: stop and back-to-timeline, then its slots */
     for (int t = 0; t < P.ntracks; t++) {
+        if (!track_shown(t)) continue;
         int ty = track_y(t), th = L.lane_h;
         fill((SDL_Rect){L.tl_x, ty, L.tl_w, th}, t % 2 ? BG : tone(BG, 1.18f));
         SDL_Rect sb = {L.tl_x + 4, ty + (th - 22) / 2, 24, 22}, bk = {L.tl_x + 30, ty + (th - 22) / 2, 24, 22};
@@ -916,8 +917,11 @@ void timeline(void)
     SDL_Rect whole = {L.tl_x, L.top, L.tl_w, L.ruler + lanes_h()};
     SDL_RenderSetClipRect(ren, &whole);
 
-    for (int t = 0; t < P.ntracks; t++)
+    SDL_Rect lanes_clip = {L.tl_x, L.lanes_y, L.tl_w, lanes_h()};
+    SDL_RenderSetClipRect(ren, &lanes_clip);
+    for (int t = lane_first; t < P.ntracks; t++)
         fill((SDL_Rect){L.tl_x, track_y(t), L.tl_w, L.lane_h}, t % 2 ? BG : tone(BG, 1.18f));
+    SDL_RenderSetClipRect(ren, &whole);
     fill(ruler, PANEL);
 
     /* loop region */
@@ -960,12 +964,13 @@ void timeline(void)
     line(L.tl_x, L.top + 24, W, L.top + 24, tone(LINE, 0.8f));
     line(L.tl_x, L.top + L.ruler - 1, W, L.top + L.ruler - 1, LINE);
 
-    /* clips */
+    /* clips, automation and what's being dragged: only in the lanes (rows scrolled away don't show) */
+    SDL_RenderSetClipRect(ren, &lanes_clip);
     int hover_edge = 0;
     for (int i = 0; i < P.nclips; i++) {
         const Clip *c = &P.clips[i];
         SDL_Rect r = clip_rect(c);
-        if (r.x > W || r.x + r.w < L.tl_x) continue;
+        if (r.x > W || r.x + r.w < L.tl_x || !track_shown(c->track)) continue;
         {
             char pos[48];
             pos_text(c->start, pos, sizeof pos);
@@ -1031,7 +1036,7 @@ void timeline(void)
     }
 
     for (int t = 0; t < P.ntracks; t++)
-        if (auto_open[t]) auto_lane_draw(t);
+        if (auto_open[t] && track_shown(t)) auto_lane_draw(t);
 
     /* drop preview while dragging from the library */
     if (drag.kind == D_LIB && hit(area)) {
@@ -1076,6 +1081,7 @@ void timeline(void)
         fill(band, alpha(HEAD, 30));
         outline(band, alpha(HEAD, 200));
     }
+    SDL_RenderSetClipRect(ren, &whole);
 
     /* playhead */
     int phx = (int)frame_to_x(P.playhead);
@@ -1116,6 +1122,8 @@ void timeline(void)
             status("Clip gain %+.1f dB%s", P.clips[over].gain_db, all && sel_count() > 1 ? " (all selected)" : "");
         } else if (mods & KMOD_CTRL) {
             zoom(pow(1.25, wheel_y), mx);
+        } else if ((mods & KMOD_SHIFT) && my >= L.lanes_y) {   /* Shift+wheel over the lanes: up and down the tracks */
+            lanes_scroll(wheel_y);
         } else {
             view_start -= (wheel_x - wheel_y) * 60.0 / pps;
             if (view_start < 0) view_start = 0;

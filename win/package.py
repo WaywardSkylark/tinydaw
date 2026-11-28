@@ -86,6 +86,7 @@ def main():
         shutil.copy2(os.path.join(BIN, dll), OUT)
     shutil.copy2(FONT, OUT)
     shutil.copy2(FONT_LICENSE, os.path.join(OUT, "licenses", "DejaVu-fonts.txt"))
+    shutil.copy2(os.path.join(HERE, "..", "third_party", "clap", "LICENSE"), os.path.join(OUT, "licenses", "CLAP.txt"))
     lic = os.path.join(HERE, "sysroot", "clang64", "share", "licenses")
     if os.path.isdir(lic):
         for pkg in sorted(os.listdir(lic)):

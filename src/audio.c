@@ -11,6 +11,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <sys/mman.h>
+#endif
 
 #define PI 3.14159265358979323846
 #define CLIP_FADE 64        /* frames of fade at clip edges, so cuts don't click */
@@ -42,9 +47,49 @@ static void track_defaults(Track *t)
     t->comp_release = 120;
 }
 
+/* The project's lists, laid out in one block (see daw.h). */
+#define STORE_PARTS(X) X(samples, Sample, MAX_SAMPLES) X(clips, Clip, MAX_CLIPS) X(notes, Note, MAX_NOTES) \
+    X(autos, AutoPoint, MAX_AUTO) X(drums, DrumPat, MAX_DRUMS) X(chords, SongChord, MAX_CHORDS) X(bends, Bend, MAX_BENDS)
+#define STORE_SIZE(f, T, n) + (((size_t)(n) * sizeof(T) + 63) & ~(size_t)63)
+static const size_t STORE_BYTES = 0 STORE_PARTS(STORE_SIZE);
+
+/* Zeroed address space that only takes memory as pages are touched, and never moves: the UI keeps
+ * pointers into these lists and the audio thread reads them while they grow. */
+static void *store_alloc(size_t n)
+{
+#ifdef _WIN32
+    return VirtualAlloc(NULL, n, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+#else
+    void *m = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    return m == MAP_FAILED ? NULL : m;
+#endif
+}
+
+void project_store_free(Project *p)
+{
+    if (!p->store) return;
+#ifdef _WIN32
+    VirtualFree(p->store, 0, MEM_RELEASE);
+#else
+    munmap(p->store, STORE_BYTES);
+#endif
+    p->store = NULL;
+#define STORE_NULL(f, T, n) p->f = NULL;
+    STORE_PARTS(STORE_NULL)
+    p->nsamples = p->nclips = p->nnotes = p->nautos = p->ndrums = p->nchords = p->nbends = 0;
+}
+
 void project_init(Project *p)
 {
     memset(p, 0, sizeof *p);
+    p->store = store_alloc(STORE_BYTES);
+    if (!p->store) {
+        fprintf(stderr, "tinydaw: out of memory for a project\n");
+        exit(1);
+    }
+    char *at = p->store;
+#define STORE_CARVE(f, T, n) p->f = (T *)at; at += 0 STORE_SIZE(f, T, n);
+    STORE_PARTS(STORE_CARVE)
     p->bpm = 120;
     session_reset(p);
     project_buses_default(p);
@@ -1095,6 +1140,7 @@ static float *render_range(const Project *p, long a, long b, int only_track, lon
         mixer_free(m);
         return NULL;
     }
+    mixer_plugins_sync(m, p, NULL);              /* its own copies of the plugins, from their saved state */
     for (long pos = 0; pos < n; pos += 4096) {
         int k = n - pos < 4096 ? (int)(n - pos) : 4096;
         mixer_run(m, (Project *)p, a + pos, 1, buf + 2 * pos, k, only_track, 0);
@@ -1172,6 +1218,12 @@ int sample_bounce(Project *p, const int *clips, int n, const char *path, const c
         return -1;
     }
     memcpy(t, p, sizeof *t);
+    t->clips = malloc((size_t)n * sizeof(Clip));  /* its own clips: the rest is the song's, shared */
+    if (!t->clips) {
+        free(t);
+        snprintf(err, errlen, "out of memory");
+        return -1;
+    }
     long a = LONG_MAX, b = 0;
     t->nclips = 0;
     for (int i = 0; i < n; i++) {
@@ -1189,6 +1241,7 @@ int sample_bounce(Project *p, const int *clips, int n, const char *path, const c
     t->playing = 0;
     long len = 0;
     float *buf = t->nclips && b > a ? render_range(t, a, b, -1, project_has_tails(t) ? 6L * SR : 0, &len) : NULL;
+    free(t->clips);
     free(t);
     if (!buf) {
         snprintf(err, errlen, "nothing to render");

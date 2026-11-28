@@ -7,6 +7,7 @@
  * sidechain ducking. After the fader each track sends to a tempo-synced delay (optionally
  * ping-pong) and a Freeverb-style reverb, which return into the mix. */
 #include "daw.h"
+#include "plugin.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -50,6 +51,8 @@ struct Mixer {
     float lim_buf[2 * 2048], lim_req[2048];             /* the limiter's look-ahead: sound, and gain it needs */
     int lim_pos;
     struct RackState *rst[MAX_TRACKS + MAX_BUSES][RACK_SLOTS];   /* each rack effect's state (made when first used) */
+    struct PlugInst *plug[MAX_PLUGS];                   /* the project's plugins, running (mixer_plugins_sync) */
+    unsigned plug_serial[MAX_PLUGS], plug_failed[MAX_PLUGS];
     float bus_in[MAX_BUSES][2 * BLOCK];
     float bgl[MAX_BUSES], bgr[MAX_BUSES];
     int bg_ready[MAX_BUSES];
@@ -95,6 +98,7 @@ void mixer_free(Mixer *m)
     if (!m) return;
     for (int o = 0; o < MAX_TRACKS + MAX_BUSES; o++)
         for (int s = 0; s < RACK_SLOTS; s++) rack_state_free(m->rst[o][s]);
+    for (int i = 0; i < MAX_PLUGS; i++) plug_close(m->plug[i]);
     for (int c = 0; c < 2; c++) {
         free(m->dl[c]);
         for (int i = 0; i < NCOMB; i++) free(m->comb[c][i].buf);
@@ -104,6 +108,46 @@ void mixer_free(Mixer *m)
 }
 
 int mixer_rate(const Mixer *m) { return m ? m->rate : 0; }
+
+void mixer_plugins_sync(Mixer *m, const Project *p, void (*lock)(int on))
+{
+    if (!m) return;
+    for (int i = 0; i < MAX_PLUGS; i++) {
+        unsigned want = i < p->nplugs ? p->plugs[i].serial : 0;
+        if (m->plug[i] && m->plug_serial[i] != want) {          /* another project's, or gone */
+            struct PlugInst *old = m->plug[i];
+            if (lock) lock(1);
+            m->plug[i] = NULL;
+            if (lock) lock(0);
+            plug_close(old);
+        }
+        if (!want || m->plug[i] || m->plug_failed[i] == want) continue;
+        char err[256];
+        struct PlugInst *pi = plug_open(p->plugs[i].id, m->rate, p->plugs[i].state, p->plugs[i].nstate, err, sizeof err);
+        if (!pi) {
+            m->plug_failed[i] = want;                           /* not installed: its slot lets the sound through */
+            continue;
+        }
+        if (lock) lock(1);
+        m->plug[i] = pi;
+        m->plug_serial[i] = want;
+        if (lock) lock(0);
+    }
+}
+
+struct PlugInst *mixer_plugin(const Mixer *m, int ref) { return m && ref >= 0 && ref < MAX_PLUGS ? m->plug[ref] : NULL; }
+
+int plugref_add(Project *p, const char *id, const char *name)
+{
+    static unsigned serial;
+    if (p->nplugs >= MAX_PLUGS) return -1;
+    PlugRef *r = &p->plugs[p->nplugs];
+    memset(r, 0, sizeof *r);
+    r->serial = ++serial;
+    snprintf(r->id, sizeof r->id, "%s", id);
+    snprintf(r->name, sizeof r->name, "%s", name);
+    return p->nplugs++;
+}
 
 void mixer_levels(Mixer *m, float out[][2])
 {
@@ -811,6 +855,8 @@ const RackKind RACK_KINDS[FXR_KINDS] = {
                   {0, 1000, 0}, {-40, 80, -80}, {"%.0f dB", "%.0f ms", "%.0f dB"}, {0}, {NULL}},
 };
 
+const RackKind RACK_PLUGIN_KIND = {"Plugin", "A CLAP plugin", 0, {NULL}, {0}, {0}, {0}, {NULL}, {0}, {NULL}};
+
 void rack_fx_init(RackFx *f, int kind)
 {
     memset(f, 0, sizeof *f);
@@ -845,13 +891,13 @@ int track_param_info(const Track *t, int tp, char *name, size_t nlen, float *lo,
     if (tp < TP_RACK || tp >= TP_RACK + RACK_SLOTS * FXR_PARAMS) return 0;
     int slot = (tp - TP_RACK) / FXR_PARAMS, k = (tp - TP_RACK) % FXR_PARAMS;
     int kind = t && slot < t->rack.n ? t->rack.fx[slot].kind : -1;
-    if (kind < 0 || k >= RACK_KINDS[kind].np) {   /* (an effect taken out since: keep the link harmless) */
+    if (kind < 0 || k >= RACK_KIND(kind)->np) {   /* (an effect taken out since: keep the link harmless) */
         if (name) snprintf(name, nlen, "Rack %d: (empty)", slot + 1);
         *lo = 0, *hi = 1, *log = 0;
         if (fmt) *fmt = "%.2f";
         return 1;
     }
-    const RackKind *rk = &RACK_KINDS[kind];
+    const RackKind *rk = RACK_KIND(kind);
     if (name) snprintf(name, nlen, "Rack %d: %s %s", slot + 1, rk->name, rk->pname[k]);
     *lo = rk->lo[k], *hi = rk->hi[k], *log = rk->log[k];
     if (fmt) *fmt = rk->fmt[k] ? rk->fmt[k] : "%.0f";
@@ -922,6 +968,10 @@ static void rack_run(Mixer *m, const Project *p, long at, int owner, const Rack 
 {
     for (int s = 0; s < rk->n && s < RACK_SLOTS; s++) {
         const RackFx *f = &rk->fx[s];
+        if (f->on && f->kind == FXR_PLUGIN) {
+            plug_process(mixer_plugin(m, (int)f->p[0]), b, n, meter_beats(p, at), meter_bpm_at(p, at), p->playing);
+            continue;
+        }
         if (!f->on || f->kind < 0 || f->kind >= FXR_KINDS) continue;
         RackState *r = rack_state(m, owner, s, f->kind);
         if (!r) continue;

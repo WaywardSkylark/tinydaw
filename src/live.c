@@ -1736,7 +1736,7 @@ void song_edit(SongEdit e)
     }
     P.nclips = w;
     int na0 = P.nautos, wa = 0;
-    AutoPoint extra[MAX_AUTO];
+    static AutoPoint extra[MAX_AUTO];
     int nx = 0;
     for (int i = 0; i < na0; i++) {
         AutoPoint ap = P.autos[i];
@@ -2632,7 +2632,7 @@ int macro_choices(const Track *t, int *ids, const char **names, int max)
         names[n] = TRACK_PARAMS[p].name;
     }
     for (int s = 0; s < t->rack.n; s++)
-        for (int k = 0; k < RACK_KINDS[t->rack.fx[s].kind].np && n < max; k++, n++) {
+        for (int k = 0; k < RACK_KIND(t->rack.fx[s].kind)->np && n < max; k++, n++) {
             float lo, hi;
             int lg;
             ids[n] = TP_RACK + s * FXR_PARAMS + k;
@@ -2744,6 +2744,72 @@ int macros_section(int x, int y, int w, Track *t)
     return y;
 }
 
+/* ---- plugins (CLAP): the live mixer's copies, opened outside the audio lock and handed over inside it */
+
+static void ui_lock(int on)
+{
+    if (on) LOCK();
+    else UNLOCK();
+}
+
+void plugins_tick(void)
+{
+    plug_idle();
+    mixer_plugins_sync(MX, &P, ui_lock);
+}
+
+void plugins_capture(void)
+{
+    for (int i = 0; i < P.nplugs; i++) {
+        PlugInst *pi = mixer_plugin(MX, i);
+        if (!pi) continue;
+        size_t n = 0;
+        LOCK();                                     /* (it may flush parameter changes the audio hasn't carried) */
+        unsigned char *st = plug_save(pi, &n);
+        UNLOCK();
+        if (!st) continue;
+        free(P.plugs[i].state);
+        P.plugs[i].state = st;
+        P.plugs[i].nstate = n;
+    }
+}
+
+/* a plugin slot's parameters as sliders, or why it isn't playing */
+static int plugin_params(int x, int y, int w, const RackFx *f, int key, int s)
+{
+    int ref = (int)f->p[0];
+    PlugInst *pi = mixer_plugin(MX, ref);
+    if (!pi) {
+        char buf[200];
+        snprintf(buf, sizeof buf, "Not installed here (%s): the sound goes through untouched",
+                 ref >= 0 && ref < P.nplugs ? P.plugs[ref].id : "?");
+        text_clip((SDL_Rect){x + 16, y, w - 16, font_h + 4}, x + 16, y + 2, buf, DIM);
+        return y + font_h + 10;
+    }
+    enum { SHOWN = 64 };
+    static double pv[MAX_TRACKS + MAX_BUSES + 1][RACK_SLOTS][SHOWN];
+    int per = 2, kw = (w - 16 - (per - 1) * 6) / per, k = 0;
+    for (int i = 0; i < plug_nparams(pi) && k < SHOWN; i++) {
+        const PlugParam *q = plug_param(pi, i);
+        if (q->hidden || q->max <= q->min) continue;
+        double *v = &pv[key][s][k];
+        if (!(drag.kind == D_NUM && drag.num == v)) *v = plug_get(pi, i);
+        char shown[64];
+        plug_value_text(pi, i, *v, shown, sizeof shown);
+        SDL_Rect kr = {x + 16 + (k % per) * (kw + 6), y + (k / per) * 30, kw, 26};
+        number_text(kr, q->name, v, q->min, q->max, q->stepped ? 1 : (q->max - q->min) / 400, shown);
+        if (q->stepped) *v = round(*v);
+        if (*v != plug_get(pi, i)) {
+            LOCK();
+            plug_set(pi, i, *v);
+            UNLOCK();
+        }
+        k++;
+    }
+    if (!k) text(x + 16, y + 2, "No settings to show", DIM);
+    return y + (k ? (k + per - 1) / per * 30 : font_h + 4) + 6;
+}
+
 /* ---- the effect rack: up to eight effects in order, each with on/off, its knobs, up/down and remove */
 
 int rack_editor(int x, int y, int w, Rack *rk, int key)
@@ -2751,7 +2817,7 @@ int rack_editor(int x, int y, int w, Rack *rk, int key)
     char buf[96];
     for (int s = 0; s < rk->n; s++) {
         RackFx *f = &rk->fx[s];
-        const RackKind *kd = &RACK_KINDS[f->kind];
+        const RackKind *kd = RACK_KIND(f->kind);
         SDL_Rect hd = {x, y, w, 26};
         fill(hd, f->on ? tone(PANEL2, 1.1f) : PANEL2);
         if (button((SDL_Rect){x, y, 44, 26}, f->on ? "On" : "Off", f->on)) {
@@ -2760,9 +2826,10 @@ int rack_editor(int x, int y, int w, Rack *rk, int key)
             UNLOCK();
         }
         tip((SDL_Rect){x, y, 44, 26}, "Turn it off to hear the sound without it");
-        snprintf(buf, sizeof buf, "%d  %s", s + 1, kd->name);
-        text(x + 52, y + 6, buf, f->on ? HEAD : DIM);
-        tip((SDL_Rect){x + 50, y, w - 50 - 3 * 28, 26}, "%s", kd->about);
+        int ref = f->kind == FXR_PLUGIN ? (int)f->p[0] : -1;
+        snprintf(buf, sizeof buf, "%d  %s", s + 1, ref >= 0 && ref < P.nplugs ? P.plugs[ref].name : kd->name);
+        text_clip((SDL_Rect){x + 50, y, w - 50 - 3 * 28, 26}, x + 52, y + 6, buf, f->on ? HEAD : DIM);
+        tip((SDL_Rect){x + 50, y, w - 50 - 3 * 28, 26}, "%s", ref >= 0 ? "A plugin (CLAP)" : kd->about);
         int bx = x + w - 3 * 28;
         if (button2((SDL_Rect){bx, y, 26, 26}, "^", 0, s > 0)) {          /* earlier */
             LOCK();
@@ -2790,6 +2857,10 @@ int rack_editor(int x, int y, int w, Rack *rk, int key)
         }
         tip((SDL_Rect){bx + 56, y, 26, 26}, "Take it out of the rack");
         y += 30;
+        if (f->kind == FXR_PLUGIN) {
+            y = plugin_params(x, y, w, f, key, s);
+            continue;
+        }
         int per = 3, kw = (w - 16 - (per - 1) * 6) / per;
         for (int k = 0; k < kd->np; k++) {
             SDL_Rect kr = {x + 16 + (k % per) * (kw + 6), y + (k / per) * 30, kw, 26};
@@ -2824,17 +2895,38 @@ int rack_editor(int x, int y, int w, Rack *rk, int key)
         }
         y += ((kd->np + per - 1) / per) * 30 + 6;
     }
-    if (rk->n < RACK_SLOTS) {                      /* + an effect */
-        static const char *knames[FXR_KINDS + 1];
-        knames[0] = "+ Add an effect...";
-        for (int k = 0; k < FXR_KINDS; k++) knames[k + 1] = RACK_KINDS[k].name;
+    if (rk->n < RACK_SLOTS) {                      /* + an effect: the built-in ones, then the plugins found */
+        enum { MAXP = 128 };
+        static const char *knames[FXR_KINDS + 1 + MAXP];
+        static char pnames[MAXP][110];
+        static int pidx[MAXP];
+        int n = 0, np = 0;
+        knames[n++] = "+ Add an effect...";
+        for (int k = 0; k < FXR_KINDS; k++) knames[n++] = RACK_KINDS[k].name;
+        plug_scan(NULL);
+        for (int i = 0; i < plug_count() && np < MAXP; i++)
+            if (plug_info(i)->effect) {
+                snprintf(pnames[np], sizeof pnames[np], "Plugin: %s", plug_info(i)->name);
+                pidx[np] = i;
+                knames[n++] = pnames[np++];
+            }
         static int pick[MAX_TRACKS + MAX_BUSES + 1];
         pick[key] = 0;
-        if (dropdown((SDL_Rect){x, y, w < 260 ? w : 260, 26}, "", knames, FXR_KINDS + 1, &pick[key], 0) && pick[key] > 0) {
-            LOCK();
-            rack_fx_init(&rk->fx[rk->n++], pick[key] - 1);
-            UNLOCK();
-            status("Added a %s to the rack, after what's there. Its arrows move it", RACK_KINDS[pick[key] - 1].name);
+        if (dropdown((SDL_Rect){x, y, w < 260 ? w : 260, 26}, "", knames, n, &pick[key], 0) && pick[key] > 0) {
+            if (pick[key] <= FXR_KINDS) {
+                LOCK();
+                rack_fx_init(&rk->fx[rk->n++], pick[key] - 1);
+                UNLOCK();
+                status("Added a %s to the rack, after what's there. Its arrows move it", RACK_KINDS[pick[key] - 1].name);
+            } else {
+                const PlugInfo *pl = plug_info(pidx[pick[key] - 1 - FXR_KINDS]);
+                LOCK();
+                int ref = plugref_add(&P, pl->id, pl->name);
+                if (ref >= 0) rk->fx[rk->n++] = (RackFx){FXR_PLUGIN, 1, {(float)ref}};
+                UNLOCK();
+                if (ref < 0) status("This song has as many plugins as it can (%d)", MAX_PLUGS);
+                else status("Added %s to the rack. Its settings are below it", pl->name);
+            }
         }
         tip((SDL_Rect){x, y, w < 260 ? w : 260, 26}, "Add an effect at the end of the rack (up to %d)", RACK_SLOTS);
         y += 34;

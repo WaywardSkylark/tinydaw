@@ -407,6 +407,7 @@ void frame(void)
     if (fabsf(window_density(win) * ui_user - ui_px) > 0.01f) ui_apply();   /* moved to a screen with another density */
     SDL_RenderSetScale(ren, ui_px, ui_px);       /* every frame: a resize can put the renderer back to 1 */
     theme_poll();
+    plugins_tick();
     layout();
     if (P.playing) {                    /* keep the playhead in view */
         double x = frame_to_x(P.playhead);

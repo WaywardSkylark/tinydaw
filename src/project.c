@@ -18,6 +18,50 @@
 
 #define MAGIC "tinydaw-project 1"
 
+/* plugin state in the file: base64, a line at a time (the reader's lines are 2 KB) */
+static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+#define B64_LINE 1500           /* characters a line: a multiple of 4, so each line decodes on its own */
+
+static void b64_write(FILE *f, int ref, const unsigned char *d, size_t n)
+{
+    char out[B64_LINE + 4];
+    int k = 0;
+    for (size_t i = 0; i < n; i += 3) {
+        unsigned v = (unsigned)d[i] << 16 | (i + 1 < n ? (unsigned)d[i + 1] << 8 : 0) | (i + 2 < n ? d[i + 2] : 0);
+        out[k++] = B64[v >> 18 & 63];
+        out[k++] = B64[v >> 12 & 63];
+        out[k++] = i + 1 < n ? B64[v >> 6 & 63] : '=';
+        out[k++] = i + 2 < n ? B64[v & 63] : '=';
+        if (k == B64_LINE || i + 3 >= n) {
+            fprintf(f, "plugstate %d %.*s\n", ref, k, out);
+            k = 0;
+        }
+    }
+}
+
+/* Appends what a line of base64 says to the plugin's state. 0 on a bad character. */
+static int b64_append(PlugRef *r, const char *s)
+{
+    size_t len = strcspn(s, " \r\n"), add = len / 4 * 3;
+    unsigned char *nb = realloc(r->state, r->nstate + add + 1);
+    if (!nb) return 0;
+    r->state = nb;
+    for (size_t i = 0; i + 3 < len; i += 4) {
+        unsigned v = 0;
+        int pad = 0;
+        for (int j = 0; j < 4; j++) {
+            const char *c = strchr(B64, s[i + j]);
+            if (s[i + j] == '=') pad++, c = B64;
+            if (!c || !s[i + j]) return 0;
+            v = v << 6 | (unsigned)(c - B64);
+        }
+        r->state[r->nstate++] = (unsigned char)(v >> 16);
+        if (pad < 2) r->state[r->nstate++] = (unsigned char)(v >> 8);
+        if (pad < 1) r->state[r->nstate++] = (unsigned char)v;
+    }
+    return 1;
+}
+
 void project_free(Project *p)
 {
     for (int i = 0; i < p->nsamples; i++) {
@@ -27,6 +71,12 @@ void project_free(Project *p)
         p->samples[i].data = p->samples[i].peak_min = p->samples[i].peak_max = NULL;
     }
     p->nsamples = 0;
+    for (int i = 0; i < p->nplugs; i++) {
+        free(p->plugs[i].state);
+        p->plugs[i].state = NULL;
+    }
+    p->nplugs = 0;
+    project_store_free(p);
 }
 
 static const char *kind_of(const Sample *s)
@@ -66,6 +116,10 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
             fx->sc_source, fx->sc_release, fx->bend_range);
     fprintf(f, "dynamics %d %.9g %.9g %.9g %.9g %.9g %d %.9g\n", fx->comp_on, fx->comp_thresh, fx->comp_ratio,
             fx->comp_attack, fx->comp_release, fx->comp_makeup, fx->limit_on, fx->limit_ceiling);
+    for (int i = 0; i < p->nplugs; i++) {           /* plugins, before the racks that use them */
+        fprintf(f, "plugin %d %s %s\n", i, p->plugs[i].id, p->plugs[i].name);
+        b64_write(f, i, p->plugs[i].state, p->plugs[i].nstate);
+    }
     for (int t = 0; t < p->ntracks; t++) {
         const Track *tr = &p->tracks[t];
         fprintf(f, "track %.9g %d %d %s\n", tr->volume, tr->mute, tr->solo, tr->name);
@@ -403,15 +457,25 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
                 got = sscanf(line, "busrack %d %d %d %f %f %f %f %f %f", &b, &x.kind, &x.on, &q[0], &q[1], &q[2], &q[3], &q[4], &q[5]);
             else
                 got = sscanf(line, "rack %d %d %f %f %f %f %f %f", &x.kind, &x.on, &q[0], &q[1], &q[2], &q[3], &q[4], &q[5]) + 1;
-            ok = got >= 3 && x.kind >= 0 && x.kind < FXR_KINDS && (bus ? b >= 0 && b < MAX_BUSES : ntracks > 0);
+            ok = got >= 3 && ((x.kind >= 0 && x.kind < FXR_KINDS) || (x.kind == FXR_PLUGIN && x.p[0] >= 0 && x.p[0] < p->nplugs)) &&
+                 (bus ? b >= 0 && b < MAX_BUSES : ntracks > 0);
             Rack *rk = ok ? (bus ? &p->buses[b].rack : &p->tracks[ntracks - 1].rack) : NULL;
             if (rk && rk->n < RACK_SLOTS) {
                 for (int j = 0; j < FXR_PARAMS; j++) {   /* in range, whatever the file says */
-                    const RackKind *k = &RACK_KINDS[x.kind];
+                    const RackKind *k = RACK_KIND(x.kind);
                     if (j < k->np) x.p[j] = x.p[j] < k->lo[j] ? k->lo[j] : x.p[j] > k->hi[j] ? k->hi[j] : x.p[j];
                 }
                 rk->fx[rk->n++] = x;
             }
+        } else if (!strcmp(word, "plugin")) {
+            int ref = -1, nm = 0;
+            char id[128] = "";
+            ok = sscanf(line, "plugin %d %127s %n", &ref, id, &nm) >= 2 && ref == p->nplugs && ref < MAX_PLUGS;
+            if (ok) ok = plugref_add(p, id, nm > 0 ? line + nm : id) == ref;
+        } else if (!strcmp(word, "plugstate")) {
+            int ref = -1, at = 0;
+            ok = sscanf(line, "plugstate %d %n", &ref, &at) >= 1 && at > 0 && ref >= 0 && ref < p->nplugs &&
+                 b64_append(&p->plugs[ref], line + at);
         } else if (!strcmp(word, "bus")) {
             int b = -1, nm = 0;
             Bus bs;

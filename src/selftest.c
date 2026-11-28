@@ -67,6 +67,7 @@ float *test_render(Project *p, long a, long n, int only)
     if (p == &P) bends_update();
     float *b = calloc((size_t)n * 2, sizeof(float));
     Mixer *m = mixer_new();
+    mixer_plugins_sync(m, p, NULL);
     for (long pos = 0; pos < n; pos += 1024) {
         int k = n - pos < 1024 ? (int)(n - pos) : 1024;
         mixer_run(m, p, a + pos, 1, b + 2 * pos, k, only, 0);
@@ -5010,6 +5011,122 @@ int selftest(void)
         SDL_JoystickDetachVirtual(vj);
     } else {
         check(0, "SDL virtual joystick for the controller test");
+    }
+
+    /* ---- Limits: songs far past the old caps (2048 clips, 8192 notes, 256 sounds, 16 tracks) */
+    {
+        Project *T = malloc(sizeof *T);
+        project_init(T);
+        GenParams lg = {WAVE_SINE, 60, 0.25, 0.5, 5, 20, 440};
+        int nsnd = 0;
+        for (int i = 0; i < 300; i++) nsnd += sample_generate(T, &lg) >= 0;
+        const Sample *first = &T->samples[0];
+        for (int i = 0; i < 5000; i++)
+            T->clips[T->nclips++] = (Clip){i % 300, i % MAX_TRACKS, (long)i * 1000, 0, 900, 0, 0, 0, 1, 60, 0};
+        for (int i = 0; i < 20000; i++) T->notes[T->nnotes++] = (Note){1, 36 + i % 48, (long)i * 500, 400, 0.8f};
+        for (int i = 0; i < 6000; i++) T->autos[T->nautos++] = (AutoPoint){i % 8, AUTO_VOLUME, (long)i * 100, 0.5f};
+        T->ntracks = MAX_TRACKS;
+        check(nsnd == 300 && &T->samples[0] == first, "300 sounds fit, and adding them doesn't move the first");
+        char tp[1100], msg2[256];
+        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        snprintf(tp, sizeof tp, "%s/tinydaw-limits-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
+        Project *U = malloc(sizeof *U);
+        int ok = project_save(T, tp, msg2, sizeof msg2) == 0 && project_load(U, tp, msg2, sizeof msg2) == 0;
+        check(ok && U->nclips == 5000 && U->nnotes == 20000 && U->nautos == 6000 && U->ntracks == MAX_TRACKS &&
+              U->clips[4999].track == 4999 % MAX_TRACKS && U->notes[19999].start == 19999L * 500,
+              "5000 clips, 20000 notes, 6000 automation points and 64 tracks save and load");
+        if (ok) project_free(U);
+        free(U);
+        remove(tp);
+        project_free(T);
+        free(T);
+
+        new_project();                          /* the lanes: 64 tracks scroll by whole rows */
+        LOCK();
+        while (project_add_track(&P, NULL) >= 0) {}
+        UNLOCK();
+        frame();
+        check(P.ntracks == MAX_TRACKS && lane_first == 0 && track_shown(0) && !track_shown(MAX_TRACKS - 1),
+              "64 tracks: the first rows show and the rest are below");
+        SDL_Rect heads = {L.left, L.lanes_y, L.head, lanes_bottom() - L.lanes_y};
+        mx = heads.x + 20, my = heads.y + 20, mods = 0, wheel_y = -1000;
+        frame();
+        check(lane_first > 0 && track_shown(MAX_TRACKS - 1) && !track_shown(0) && track_y(lane_first) == L.lanes_y,
+              "the wheel over the track names scrolls down to the last track");
+        check(lane_at(L.lanes_y + 2) == lane_first, "a click at the top of the lanes is on the first track showing");
+        mx = heads.x + 20, my = heads.y + 20, wheel_y = 1000;
+        frame();
+        check(lane_first == 0, "and back up to the first");
+        new_project();
+        frame();
+    }
+
+    /* ---- Plugins (CLAP): the test gain built beside tinydaw */
+    {
+        char *base = SDL_GetBasePath(), dir[1100];
+        snprintf(dir, sizeof dir, "%sbuild", base ? base : "");
+        plug_scan(dir);                                 /* beside tinydaw, or in build/ under it */
+        plug_scan(base ? base : ".");
+        SDL_free(base);
+        int gi = plug_find("org.tinydaw.test-gain");
+        check(gi >= 0 && plug_info(gi)->effect && !strcmp(plug_info(gi)->name, "tinydaw test gain"),
+              "the test plugin is found, as an effect");
+        new_project();
+        GenParams tg = {WAVE_SINE, 69, 4.0, 0.5, 5, 50, 440};
+        int snd = sample_generate(&P, &tg);
+        long len = SR / 2;
+        clip_add(snd, 0, 0, 0, len);
+        float *dry = test_render(&P, 0, len, -1);
+        LOCK();
+        int ref = gi >= 0 ? plugref_add(&P, plug_info(gi)->id, plug_info(gi)->name) : -1;
+        P.tracks[0].rack.fx[0] = (RackFx){FXR_PLUGIN, 1, {(float)ref}};
+        P.tracks[0].rack.n = 1;
+        UNLOCK();
+        mixer_open = 1, mixer_sub = 3, sel_track = 0;
+        frame();
+        PlugInst *pi = mixer_plugin(MX, ref);
+        check(pi && plug_nparams(pi) == 1 && !strcmp(plug_param(pi, 0)->name, "Gain"),
+              "a plugin in a rack opens for playback, with its parameter");
+        LOCK();
+        plug_set(pi, 0, -12);
+        UNLOCK();
+        frame();
+        plugins_capture();
+        float *wet = test_render(&P, 0, len, -1);
+        double ed = 0, ew = 0;
+        for (long i = SR / 10; i < len; i++) ed += dry[2 * i] * dry[2 * i], ew += wet[2 * i] * wet[2 * i];
+        double ratio = ed > 0 ? sqrt(ew / ed) : 0;
+        check(ratio > 0.24 && ratio < 0.26, "its Gain at -12 dB makes the track a quarter as loud");
+        free(wet);
+        char tp[1100], msg2[256];
+        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        snprintf(tp, sizeof tp, "%s/tinydaw-plug-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
+        Project *U = malloc(sizeof *U);
+        int ok = project_save(&P, tp, msg2, sizeof msg2) == 0 && project_load(U, tp, msg2, sizeof msg2) == 0;
+        ok = ok && U->nplugs == 1 && U->tracks[0].rack.n == 1 && U->tracks[0].rack.fx[0].kind == FXR_PLUGIN &&
+             !strcmp(U->plugs[0].id, "org.tinydaw.test-gain");
+        float *again = ok ? test_render(U, 0, len, -1) : NULL;
+        double ea = 0;
+        for (long i = SR / 10; again && i < len; i++) ea += again[2 * i] * again[2 * i];
+        check(ok && fabs(sqrt(ea / ed) - ratio) < 1e-3, "the plugin and its setting save and load with the song");
+        free(again);
+        if (ok) {
+            snprintf(U->plugs[0].id, sizeof U->plugs[0].id, "org.nowhere.missing");   /* not installed */
+            U->plugs[0].serial += 1000;
+            float *thru = test_render(U, 0, len, -1);
+            double et = 0;
+            for (long i = SR / 10; i < len; i++) et += thru[2 * i] * thru[2 * i];
+            check(fabs(sqrt(et / ed) - 1) < 1e-3, "a plugin that isn't installed lets the sound through");
+            free(thru);
+            project_free(U);
+        }
+        free(U);
+        remove(tp);
+        free(dry);
+        mixer_open = 0;
+        new_project();
+        frame();
+        check(!mixer_plugin(MX, ref), "a new song closes the old one's plugins");
     }
 
     printf("%d failed\n", failures);

@@ -107,12 +107,13 @@ void theme_apply(int kind)       /* THEME_DARK, THEME_LIGHT (1 also means light)
     }
 }
 
-const Col TRACK_COL[MAX_TRACKS] = {
-    {226, 104, 92, 255}, {232, 158, 70, 255}, {212, 198, 82, 255}, {118, 198, 110, 255},
-    {80, 188, 190, 255}, {92, 142, 230, 255}, {160, 112, 220, 255}, {220, 100, 168, 255},
-    {236, 128, 112, 255}, {240, 186, 96, 255}, {170, 210, 90, 255}, {90, 200, 150, 255},
+#define TRACK_COLS_16 \
+    {226, 104, 92, 255}, {232, 158, 70, 255}, {212, 198, 82, 255}, {118, 198, 110, 255}, \
+    {80, 188, 190, 255}, {92, 142, 230, 255}, {160, 112, 220, 255}, {220, 100, 168, 255}, \
+    {236, 128, 112, 255}, {240, 186, 96, 255}, {170, 210, 90, 255}, {90, 200, 150, 255}, \
     {110, 170, 240, 255}, {140, 130, 240, 255}, {200, 130, 230, 255}, {240, 130, 160, 255},
-};
+_Static_assert(MAX_TRACKS == 64, "TRACK_COL repeats its 16 colours four times");
+const Col TRACK_COL[MAX_TRACKS] = {TRACK_COLS_16 TRACK_COLS_16 TRACK_COLS_16 TRACK_COLS_16};
 
 Col shade(Col c, float k)
 {
@@ -482,6 +483,7 @@ float *scratch;
 
 long scratch_len, scratch_pos;
 double view_start = 0;           /* seconds at the left edge of the timeline */
+int lane_first = 0;              /* the track at the top of the lanes: more than fit scroll by whole rows */
 double pps = 110;                /* pixels per second */
 int selected = -1;              /* the clip clicked last (the Mixer pane edits it) */
 unsigned char csel[MAX_CLIPS];   /* every selected clip; selected is always one of them */
@@ -655,6 +657,19 @@ void layout(void)
     L.lane_h = (avail - nopen * L.auto_h) / P.ntracks;
     if (L.lane_h < 22) L.lane_h = 22;
     if (L.lane_h > 96) L.lane_h = 96;
+    int fit = P.ntracks, below = 0;     /* the first track from which the rest all fit */
+    while (fit > 0 && below + L.lane_h + (auto_open[fit - 1] ? L.auto_h : 0) <= avail)
+        below += L.lane_h + (auto_open[--fit] ? L.auto_h : 0);
+    if (lane_first > fit) lane_first = fit;
+    if (lane_first < 0) lane_first = 0;
+}
+
+int lanes_bottom(void) { return H - L.status; }
+
+void lanes_scroll(int rows)
+{
+    lane_first -= rows;
+    layout();                           /* clamps it */
 }
 
 /* where track t's row starts: rows below an open automation lane move down by its height */
@@ -662,10 +677,18 @@ int track_y(int t)
 {
     int y = L.lanes_y;
     for (int k = 0; k < t && k < P.ntracks; k++) y += L.lane_h + (auto_open[k] ? L.auto_h : 0);
+    for (int k = 0; k < lane_first && k < P.ntracks; k++) y -= L.lane_h + (auto_open[k] ? L.auto_h : 0);
     return y;
 }
 
-int lanes_h(void) { return track_y(P.ntracks) - L.lanes_y; }
+int track_shown(int t) { return t >= lane_first && track_y(t) < lanes_bottom(); }
+
+/* the lanes' height on screen (rows scrolled past the top or bottom aren't counted) */
+int lanes_h(void)
+{
+    int h = track_y(P.ntracks) - L.lanes_y;
+    return h < lanes_bottom() - L.lanes_y ? h : lanes_bottom() - L.lanes_y;
+}
 
 SDL_Rect auto_rect(int t) { return (SDL_Rect){L.tl_x, track_y(t) + L.lane_h, L.tl_w, auto_open[t] ? L.auto_h : 0}; }
 
@@ -935,7 +958,8 @@ int delete_selection(void)       /* returns how many went */
 /* Copies of the selected clips, `shift` frames later; the copies become the selection. */
 int duplicate_selection(long shift)
 {
-    int idx[MAX_CLIPS], n = 0, made = 0, count = P.nclips;
+    static int idx[MAX_CLIPS];
+    int n = 0, made = 0, count = P.nclips;
     for (int i = 0; i < count; i++)
         if (csel[i]) idx[n++] = i;
     sel_clear();
@@ -1332,6 +1356,7 @@ void do_export_now(void)
     char msg[1500];
     bends_update();
     export_make_base();
+    plugins_capture();
     if (project_export(&P, &EXO, export_base_path, msg, sizeof msg) == 0) status("%s", msg);
     else status("Export failed: %s", msg);
 }

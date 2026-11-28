@@ -5,6 +5,68 @@ what was decided along the way. Newest first. It's here to give context to whoev
 next. The manual (`docs/manual.md`) says how things work for users; this says why they're built the
 way they are.
 
+## Unreleased
+
+### 2026-11-28: CLAP plugins, a start: effects in the rack
+
+Asked for: start on plug-in support ("whether they're used or not, they're very popular"). The user
+chose CLAP first, then VST3.
+
+- **Host:** `src/plugin.c` / `plugin.h`. Scans the standard folders once, when the rack's add list is
+  first drawn. Loads each `.clap` with dlopen/LoadLibrary, keeps libraries loaded for good, and dedupes
+  by plugin id. Host extensions given: log, thread-check, params, state. `plug_process` deinterleaves
+  into the plugin's main stereo (or mono) port in blocks of up to 4096, and passes a transport (tempo,
+  beat position, playing). It also passes queued parameter changes as events, and picks up parameter
+  events the plugin sends back.
+- **In the project:** a rack slot of kind `FXR_PLUGIN` (100, outside `RACK_KINDS` so the ten built-in
+  kinds, their loops, tests and presets are untouched; `RACK_KIND(k)` gives a knob-less descriptor for
+  it). `p[0]` indexes `Project.plugs[]` (`PlugRef`: CLAP id, name, saved state, and a serial). Entries
+  are never removed during a session, so undoing a slot's removal finds its plugin. In the file:
+  `plugin <ref> <id> <name>` and `plugstate <ref> <base64>` lines (1500 characters each, since lines
+  are read into 2 KB) before the tracks.
+- **Threads:** CLAP wants plugins created on the main thread. Each Mixer keeps its own instances per
+  ref (`mixer_plugins_sync`). For the live mixer, `plugins_tick` (each frame) opens them outside the
+  audio lock and installs them inside it. A changed serial (another song) closes them. Offline mixers
+  (export, bounce, `test_render`) open their own copies from the saved state. So the UI calls
+  `plugins_capture` (each instance's state into `Project.plugs`) before save, autosave, export,
+  bounce and a rate change.
+- **UI:** the rack's add list has `Plugin: <name>` for every effect found. A plugin slot shows up to 64
+  of its non-hidden parameters as sliders, with the plugin's own value text. Missing plugins pass
+  sound through and say which id they want.
+- **Not yet:** plugin GUIs, instruments, latency compensation, rescans, automation and macros on
+  plugin parameters, presets carrying plugins (preset files drop plugin slots), and scanning out of
+  process (a crashing plugin takes tinydaw down with it).
+- **Checked against real plugins:** Arch's `lsp-plugins-clap` and `dragonfly-reverb-clap`, unpacked
+  into a scratch folder (not installed). All 194 effects open, process, save and reopen in a headless
+  harness over `plugin.c`; settings survive saving; scanning 202 plugins takes 0.03 s. Some plugins
+  leave parameter names blank (they become "Setting N").
+- **Tests:** 6 checks with `tests/test-plugin.c` (a gain): found, opens in a rack, -12 dB quarters
+  the level, saves and loads with the song, missing passes sound through, a new song closes them.
+
+### 2026-11-28: Limits raised: storage that grows, and 64 tracks
+
+Asked for: removing the limits (16 tracks, 256 sounds, 2048 clips, 8192 notes).
+
+- **The big lists** (sounds, clips, notes, automation, drum patterns, chords, pitch curves) moved out
+  of `Project` into one block per project (`project_init`). It is reserved address space that takes
+  memory only where it's touched: `mmap(MAP_NORESERVE)` on Linux, `VirtualAlloc` on Windows. Pointers
+  into it never move, so nothing that holds `&P.samples[i]` breaks. The audio thread can read while
+  the UI appends, and every `p->clips[i]` stayed as it was. The caps are now 16,384 sounds, 262,144
+  clips, 1,048,576 notes, 262,144 automation points, 4,096 drum patterns and pitch curves, 16,384
+  chords, and 256 sections. About 190 MB of address space per project, nearly none of it used.
+  `project_free` gives the block back.
+- `Project` went from 3.4 MB to a few hundred KB. `sample_bounce`'s copy of the project now gets its
+  own clip list (it used to write into a copy of the array; now that would be the song's).
+- Function-local arrays sized by these caps became `static` (a million `int`s don't fit on a stack,
+  and Windows threads get 1 MB).
+- **Tracks:** 64 (`MAX_TRACKS`), fixed, since they size mixer state and the session grid. When more
+  rows than fit are shown, the lanes scroll by whole rows (`lane_first`), so no half-hidden row's
+  buttons sit under the ruler. Wheel over the track names, or Shift+wheel over the lanes. Adding a
+  track scrolls to it. `track_y` accounts for the scroll and `track_shown` says if a row is on screen.
+  The timeline, the headers and the session grid clip to the lanes. `TRACK_COL` repeats its 16 colours.
+- **Tests:** 6 checks: 300 sounds without moving the first, 5000 clips / 20000 notes / 6000 points / 64
+  tracks round-trip through a file, scrolling by the wheel, clicking the first visible row.
+
 ## 0.8.9 (released 2026-11-28)
 
 ### 2026-11-28: Drag a part from the Parts pane onto the timeline

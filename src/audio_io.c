@@ -73,6 +73,7 @@ void open_audio(void)
         dev = 0;
     }
     if (mixer_rate(MX) != SR) {         /* the device is closed: nothing is using the old one */
+        plugins_capture();              /* (its plugins open again in the new one, as they were) */
         mixer_free(MX);
         MX = mixer_new();
     }

@@ -76,6 +76,7 @@ void update_title(void)
 int save_to(const char *path)
 {
     char msg[1200];
+    plugins_capture();
     if (project_save(&P, path, msg, sizeof msg) != 0) {
         status("Save failed: %s", msg);
         return -1;
@@ -105,6 +106,7 @@ void replace_project(Project *np)
     sel_clear();
     tempo_from = 0;
     view_start = 0;
+    lane_first = 0;
     lib_scroll = 0;
     drag.kind = D_NONE;
     saved_sync();                               /* the saved sounds are in every project */
@@ -158,6 +160,7 @@ void autosave_tick(void)
     if (now - last_autosave < 30000 || serial == autosaved_serial || !is_dirty()) return;
     char msg[1200];
     last_autosave = now;
+    plugins_capture();
     if (project_save(&P, autosave_file(), msg, sizeof msg) == 0) autosaved_serial = serial;
 }
 

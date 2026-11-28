@@ -128,7 +128,8 @@ int roll_delete_selected(void)
 void roll_duplicate_selected(void)       /* copies straight after the selection */
 {
     long a = LONG_MAX, b = 0;
-    int idx[MAX_NOTES], n = 0;
+    static int idx[MAX_NOTES];
+    int n = 0;
     for (int i = 0; i < P.nnotes; i++)
         if (nsel[i] && P.notes[i].pattern == roll_pattern) {
             idx[n++] = i;
@@ -835,9 +836,18 @@ void track_headers(void)
         int t = project_add_track(&P, NULL);
         UNLOCK();
         status("Added track %d", t + 1);
+        lane_first = MAX_TRACKS;                  /* scrolled to the bottom, where it is (layout clamps it) */
+        layout();
     }
     int compact = L.lane_h < 40;
+    SDL_Rect heads = {L.left, L.lanes_y, L.head, lanes_bottom() - L.lanes_y};
+    if (wheel_y && hit(heads) && drag.kind == D_NONE) {   /* the wheel over the track names scrolls the tracks */
+        lanes_scroll(wheel_y);
+        wheel_y = 0;
+    }
+    SDL_RenderSetClipRect(ren, &heads);
     for (int t = 0; t < P.ntracks; t++) {
+        if (!track_shown(t)) continue;
         int y = track_y(t);
         SDL_Rect r = {L.left, y, L.head, L.lane_h};
         Track *tr = &P.tracks[t];
@@ -923,6 +933,7 @@ void track_headers(void)
             lpress = 0;
         }
     }
+    SDL_RenderSetClipRect(ren, NULL);
 }
 
 /* "1:05", or "1:05.25" with hundredths */

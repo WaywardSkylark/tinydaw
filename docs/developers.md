@@ -35,6 +35,10 @@ header, `src/ui.h` (types, globals, every function's prototype), and each define
 - `src/scenes.c`: the show's geometry and shader scenes. Lines are drawn by stamping soft points
   along them and blurring once for the glow; per-pixel scenes run on every core
 - `src/project.c`: the `.tdaw` format
+- `src/plugin.c`: hosting CLAP plugins: finding them (`plug_scan`: CLAP_PATH, `~/.clap`, `/usr/lib/clap`;
+  on Windows `%COMMONPROGRAMFILES%\CLAP` and `%LOCALAPPDATA%\Programs\Common\CLAP`), opening, processing,
+  parameters and state. The headers are vendored in `third_party/clap` (MIT). `tests/test-plugin.c` is a
+  tiny gain plugin the self-test hosts (built as `build/tinydaw-test.clap`, not shipped)
 - `src/midi.c`: MIDI input (ALSA on Linux, winmm on Windows)
 - `src/theory.c`: scales, chords, progressions and the beat styles
 - `src/harmony.c`: the chord track and the song's key: which chord and key are where, voicing chords
@@ -73,7 +77,7 @@ comment saying what it covers.
 file: a few seconds for most, about 30 for `selftest.c`.
 
 ```sh
-./tinydaw --selftest                      # 497 checks, driving the real interface with simulated input
+./tinydaw --selftest                      # 509 checks, driving the real interface with simulated input
 ./tinydaw --demo --screenshot ui.bmp      # draw the window off-screen
 TINYDAW_DEBUG_INPUT=1 ./tinydaw           # print every key, controller and MIDI input
 TINYDAW_CHECK_TEXT=1 ./tinydaw            # report any text that overlaps other text or outgrows its button

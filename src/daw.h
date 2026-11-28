@@ -13,11 +13,14 @@
 extern int g_rate;
 #define SR g_rate
 
-#define MAX_SAMPLES 256
-#define MAX_CLIPS 2048
-#define MAX_NOTES 8192
-#define MAX_AUTO 4096
-#define MAX_TRACKS 16
+/* How much a project can hold. The big lists live in one block of address space per project that is
+ * only backed by memory where it's used (project_init), so these are far past what a song needs and
+ * cost nothing until they're filled. */
+#define MAX_SAMPLES 16384
+#define MAX_CLIPS 262144
+#define MAX_NOTES 1048576
+#define MAX_AUTO 262144
+#define MAX_TRACKS 64
 #define DEFAULT_TRACKS 8
 #define DRUM_LANES 6        /* kick, snare, clap, closed hat, open hat, percussion */
 #define PEAK_BLOCK 256      /* frames per waveform-overview peak */
@@ -185,7 +188,7 @@ typedef struct {
 /* A pitch curve drawn over a clip (Mixer > Clip): semitones, in straight lines between points, at
  * seconds from the clip's origin (start - offset: where its sound or pattern starts). Before the
  * first point and after the last the bend holds. Copies of a clip share it until one is edited. */
-#define MAX_BENDS 256
+#define MAX_BENDS 4096
 #define BEND_POINTS 512
 typedef struct {
     int id;                 /* > 0 */
@@ -197,7 +200,7 @@ typedef struct {
 /* A drum pattern (the Drums panel): rows of sounds over 16 or 32 sixteenth-note steps, each step with
  * a velocity and a chance of playing. A drum clip (Clip.pattern == -id) plays it over and over for as
  * long as the clip is; hits ring out past the clip's end. */
-#define MAX_DRUMS 64
+#define MAX_DRUMS 4096
 #define DRUM_ROWS 8
 #define DRUM_STEPS 32
 typedef struct {
@@ -259,6 +262,18 @@ typedef struct {
     const char *const *choices[FXR_PARAMS];
 } RackKind;
 extern const RackKind RACK_KINDS[FXR_KINDS];
+/* A CLAP plugin in a rack slot (kept apart from RACK_KINDS: it has no knobs of its own). p[0] is its
+ * index in Project.plugs, which says which plugin it is and holds its saved state. */
+#define FXR_PLUGIN 100
+extern const RackKind RACK_PLUGIN_KIND;
+#define RACK_KIND(k) ((k) == FXR_PLUGIN ? &RACK_PLUGIN_KIND : &RACK_KINDS[(k) >= 0 && (k) < FXR_KINDS ? (k) : 0])
+#define MAX_PLUGS 256
+typedef struct {
+    unsigned serial;        /* new for every plugin added or loaded: a mixer opens it again when this changes */
+    char id[128], name[96]; /* the CLAP id, and its name to show when it isn't installed */
+    unsigned char *state;   /* as the plugin last saved it (plugins_capture), malloc'd */
+    size_t nstate;
+} PlugRef;
 void rack_fx_init(RackFx *f, int kind);         /* a kind with its default knobs, on */
 
 /* Buses: tracks can play into one (a group) and send to any. Buses 0 and 1 are the shared delay and
@@ -360,12 +375,12 @@ typedef struct {
 typedef struct { int bar; double bpm; int num, den; } MeterChange;
 
 /* A named section of the song (the arranger strip): bars [bar, bar + bars), 0-based. */
-#define MAX_SECTIONS 64
+#define MAX_SECTIONS 256
 typedef struct { int bar, bars; char name[24]; } Section;
 
 /* The chord track: the song's harmony, silent itself, read by whatever writes parts from it.
  * Positions are in quarter notes from the start of the song, so tempo edits never move them. */
-#define MAX_CHORDS 512
+#define MAX_CHORDS 16384
 typedef struct {
     double at, len;         /* quarter notes */
     int root, type;         /* pitch class 0..11, CH_* */
@@ -403,9 +418,10 @@ enum { SESS_BOTH, SESS_ONLY_SESSION, SESS_ONLY_TIMELINE, SESS_MODES };
 /* The project. The audio thread reads it; the UI changes it only while holding the
  * audio device lock (see LOCK/UNLOCK in main.c). */
 typedef struct {
-    Sample samples[MAX_SAMPLES];
+    void *store;            /* the block the lists below live in (project_init); they never move */
+    Sample *samples;        /* [MAX_SAMPLES] */
     int nsamples;
-    Clip clips[MAX_CLIPS];
+    Clip *clips;            /* [MAX_CLIPS] */
     int nclips;
     Track tracks[MAX_TRACKS];
     int ntracks;            /* rows shown; grows up to MAX_TRACKS */
@@ -426,24 +442,26 @@ typedef struct {
     int inst_root;          /* the note at which it plays unpitched */
     int inst_track;         /* the track it plays through and records to */
     MasterFx fx;
-    Note notes[MAX_NOTES];
+    Note *notes;            /* [MAX_NOTES] */
     int nnotes;
-    AutoPoint autos[MAX_AUTO];
+    AutoPoint *autos;       /* [MAX_AUTO] */
     int nautos;
-    DrumPat drums[MAX_DRUMS];
+    DrumPat *drums;         /* [MAX_DRUMS] */
     int ndrums;
     Section sections[MAX_SECTIONS];         /* in bar order, not overlapping */
     int nsections;
     int key_root, key_scale;                /* the key at the start */
     KeyChange keys[MAX_KEYS];               /* in bar order */
     int nkeys;
-    SongChord chords[MAX_CHORDS];               /* in order, not overlapping */
+    SongChord *chords;                      /* [MAX_CHORDS], in order, not overlapping */
     int nchords;
-    Bend bends[MAX_BENDS];                  /* pitch curves, referred to by clips */
+    Bend *bends;                            /* [MAX_BENDS] pitch curves, referred to by clips */
     int nbends;
     char tags[128];                         /* words to find it by in the project browser, comma-separated */
     Bus buses[MAX_BUSES];                   /* 0 the delay, 1 the reverb, then the user's */
     int nbuses;
+    PlugRef plugs[MAX_PLUGS];               /* the plugins rack slots use (never taken out, so undo can bring a slot back) */
+    int nplugs;
     Slot slots[MAX_TRACKS][MAX_SCENES];     /* the session view */
     int nscenes;
     char scene_names[MAX_SCENES][24];
@@ -496,7 +514,8 @@ int project_export(const Project *p, const ExportOptions *o, const char *base,
 
 extern const char *WAVE_NAMES[WAVE_COUNT];
 
-void project_init(Project *p);
+void project_init(Project *p);         /* a new empty project; project_free gives its memory back */
+void project_store_free(Project *p);   /* just the lists' block (project_free also frees the sounds) */
 long project_end(const Project *p);
 int project_set_rate(Project *p, int rate, char *msg, size_t msglen);
 void note_name(int note, char *buf, size_t n);
@@ -589,6 +608,12 @@ double loudness_of(const float *stereo, long n);   /* integrated LUFS of a buffe
 Mixer *mixer_new(void);             /* sized for the current project rate */
 void mixer_free(Mixer *m);
 int mixer_rate(const Mixer *m);
+/* Plugins: opens each of the project's in the mixer (and closes ones it no longer has). For the live
+ * mixer pass a lock(1)/lock(0) for the audio device; plugins are opened outside it. Main thread only. */
+struct PlugInst;
+void mixer_plugins_sync(Mixer *m, const Project *p, void (*lock)(int on));
+struct PlugInst *mixer_plugin(const Mixer *m, int ref);   /* the running copy of p->plugs[ref], or NULL */
+int plugref_add(Project *p, const char *id, const char *name);   /* a new entry in p->plugs; its index or -1 */
 /* Adds [start, start + frames) to out. clips = 0 mixes only live voices (stopped transport);
  * voices = 0 leaves them out (export). only_track >= 0 renders that track alone (a stem),
  * ignoring mute/solo. */
@@ -700,7 +725,7 @@ void drum_fill(const Project *p, const DrumPat *src, int from_step, int bar_step
 void spectrum_db(const float *mono, int n, float *db);
 
 /* ---- project files (project.c) ---- */
-void project_free(Project *p);                   /* frees sample memory */
+void project_free(Project *p);                   /* frees its sounds and lists (project_init makes it usable again) */
 int project_save(const Project *p, const char *path, char *msg, size_t msglen);
 /* Loads into dst (freshly initialised). Sets the project rate to the file's. */
 int project_load(Project *dst, const char *path, char *msg, size_t msglen);

@@ -140,7 +140,8 @@ void update_drag(void)
 void bounce_to_library(void)
 {
     bends_update();
-    int list[MAX_CLIPS], n = 0;
+    static int list[MAX_CLIPS];
+    int n = 0;
     if (drag.clip >= 0 && drag.clip < P.nclips && csel[drag.clip]) {
         for (int c = 0; c < P.nclips; c++)
             if (csel[c]) list[n++] = c;
@@ -169,6 +170,7 @@ void bounce_clips(const int *list, int n)
     snprintf(path, sizeof path, "%s/%s-%s.wav", dir, file, stamp);
     for (int i = 2; file_exists(path) && i < 100; i++) snprintf(path, sizeof path, "%s/%s-%s-%d.wav", dir, file, stamp, i);
     status("Rendering...");
+    plugins_capture();
     int idx = sample_bounce(&P, list, n, path, name, err, sizeof err);
     if (idx < 0) {
         status("Couldn't make a sound of that: %s", err);

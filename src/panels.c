@@ -423,7 +423,10 @@ void sound_unsave(int i)
     else snprintf(to, sizeof to, "Unsaved sounds");
     ensure_dir(to);
     size_t l = strlen(to);
-    snprintf(to + l, sizeof to - l, "/%s", path_base(sm->path));
+    if (snprintf(to + l, sizeof to - l, "/%s", path_base(sm->path)) >= (int)(sizeof to - l)) {
+        status("Couldn't unsave \"%s\": the folder's path is too long", sm->name);
+        return;
+    }
     pin_set(path_base(sm->path), 0);
     if (rename(sm->path, to) == 0) {
         LOCK();
@@ -638,7 +641,7 @@ void cm_draw(void)
 void library_list(int x, int y, int w, int bottom)
 {
     char buf[64];
-    memset(lib_rects, 0, sizeof lib_rects);   /* only the rows drawn now can be hit */
+    memset(lib_rects, 0, (size_t)P.nsamples * sizeof lib_rects[0]);   /* only the rows drawn now can be hit */
     static int vis[MAX_SAMPLES];              /* pitched/reversed copies made for clips are hidden */
     int nvis = 0;
     for (int pass = 0; pass < 2; pass++)         /* pinned sounds first */
@@ -1201,7 +1204,8 @@ int sv_make_notes(void)
         int c = sv_clip();
         if (c < 0) return n;
         const Clip *cl = &P.clips[c];
-        int idx[MAX_NOTES], m = 0;
+        static int idx[MAX_NOTES];
+        int m = 0;
         for (int i = 0; i < P.nnotes && m < MAX_NOTES; i++) {
             const Note *nt = &P.notes[i];
             if (nt->pattern == cl->pattern && nt->start >= cl->offset && nt->start < cl->offset + cl->length) idx[m++] = i;

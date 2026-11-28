@@ -135,7 +135,7 @@ static int fold(int note, int lo, int hi)        /* into range by octaves */
 
 static int write_chords(const Project *p, const PartSpec *s, PartNote *out, int max)
 {
-    Span sp[MAX_CHORDS];
+    static Span sp[MAX_CHORDS];
     int ns = spans(p, s->from, s->to, sp, MAX_CHORDS), n = 0, prev[8], np = 0;
     double busy = s->density;
     for (int i = 0; i < ns; i++) {
@@ -192,7 +192,7 @@ static int write_chords(const Project *p, const PartSpec *s, PartNote *out, int 
 
 static int write_bass(const Project *p, const PartSpec *s, PartNote *out, int max)
 {
-    Span sp[MAX_CHORDS];
+    static Span sp[MAX_CHORDS];
     int ns = spans(p, s->from, s->to, sp, MAX_CHORDS), n = 0, last = -1;
     unsigned seed = s->seed * 2654435761u + 17;
     static const char *const GROOVES[4] = {"x..x..x...x.x...", "x.....x.x..x..x.", "x..x.x..x..x..x.", "x...x..xx...x.x."};

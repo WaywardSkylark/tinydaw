@@ -35,10 +35,19 @@ header, `src/ui.h` (types, globals, every function's prototype), and each define
 - `src/scenes.c`: the show's geometry and shader scenes. Lines are drawn by stamping soft points
   along them and blurring once for the glow; per-pixel scenes run on every core
 - `src/project.c`: the `.tdaw` format
-- `src/plugin.c`: hosting CLAP plugins: finding them (`plug_scan`: CLAP_PATH, `~/.clap`, `/usr/lib/clap`;
-  on Windows `%COMMONPROGRAMFILES%\CLAP` and `%LOCALAPPDATA%\Programs\Common\CLAP`), opening, processing,
-  parameters and state. The headers are vendored in `third_party/clap` (MIT). `tests/test-plugin.c` is a
-  tiny gain plugin the self-test hosts (built as `build/tinydaw-test.clap`, not shipped)
+- `src/plugin.c`, `src/plugin.h`, `src/plugin_impl.h`: hosting plugins, the part both formats share. It
+  finds them (`plug_scan`: CLAP_PATH, VST3_PATH, `~/.clap`, `~/.vst3`, `/usr/lib/clap`, `/usr/lib/vst3`; on
+  Windows `Common Files\CLAP|VST3` and `%LOCALAPPDATA%\Programs\Common\CLAP|VST3`). It also keeps the
+  parameter cache and the queued notes and parameter changes, cuts audio into pieces, runs the timers and
+  file descriptors plugin windows need, and opens and closes windows. Each format is a `PlugOps` table:
+  - `src/plug_clap.c`: CLAP (headers in `third_party/clap`, MIT).
+  - `src/plug_vst3.c`: VST3, through Steinberg's C API (`third_party/vst3`, BSD-style licence). The
+    host-side objects it needs are written in C: the host application, the component handler,
+    parameter-change queues, event lists, streams, the window frame, the Linux run loop, and messages
+    with attribute lists.
+- `tests/test-plugin.c` (a CLAP gain, and a sine synth 64 frames late) and `tests/test-vst3.c` (a VST3
+  gain) are what the self-test hosts. They're built as `build/tinydaw-test.clap` and
+  `build/tinydaw-test.vst3`, and not shipped.
 - `src/midi.c`: MIDI input (ALSA on Linux, winmm on Windows)
 - `src/theory.c`: scales, chords, progressions and the beat styles
 - `src/harmony.c`: the chord track and the song's key: which chord and key are where, voicing chords
@@ -77,7 +86,7 @@ comment saying what it covers.
 file: a few seconds for most, about 30 for `selftest.c`.
 
 ```sh
-./tinydaw --selftest                      # 509 checks, driving the real interface with simulated input
+./tinydaw --selftest                      # 523 checks, driving the real interface with simulated input
 ./tinydaw --demo --screenshot ui.bmp      # draw the window off-screen
 TINYDAW_DEBUG_INPUT=1 ./tinydaw           # print every key, controller and MIDI input
 TINYDAW_CHECK_TEXT=1 ./tinydaw            # report any text that overlaps other text or outgrows its button

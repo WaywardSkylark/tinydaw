@@ -599,6 +599,7 @@ int main(int argc, char **argv)
         lpress = lrel = rpress = wheel_x = wheel_y = 0;
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            if (plugin_window_event(&e)) continue;     /* a plugin's own window: its business */
             switch (e.type) {
             case SDL_QUIT:
                 if (SDL_AtomicGet(&fd_state) == 0) request(ACT_QUIT, NULL);

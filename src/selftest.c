@@ -5129,6 +5129,183 @@ int selftest(void)
         check(!mixer_plugin(MX, ref), "a new song closes the old one's plugins");
     }
 
+    /* ---- Plugins: an instrument (the test synth) playing a track's note clip */
+    {
+        new_project();
+        GenParams tg = {WAVE_SINE, 60, 1.0, 0.5, 5, 50, 440};
+        int snd = sample_generate(&P, &tg);
+        int syn = plug_find("org.tinydaw.test-synth");
+        check(syn >= 0 && plug_info(syn)->instrument, "the test synth is found, as an instrument");
+        long half = SR / 2;
+        LOCK();
+        int ref = syn >= 0 ? plugref_add(&P, plug_info(syn)->id, plug_info(syn)->name) : -1;
+        P.tracks[0].instrument = ref + 1;
+        int pat = pattern_new_id(&P);
+        P.clips[P.nclips++] = (Clip){snd, 0, 0, 0, 2 * half, 0, 0, 0, pat, 60, 0};
+        P.notes[P.nnotes++] = (Note){pat, 69, 0, half, 1.0f};
+        UNLOCK();
+        frame();
+        PlugInst *pi = mixer_plugin(MX, ref);
+        check(pi && plug_is_instrument(pi), "a track's instrument opens for playback");
+        float *w = test_render(&P, 0, 2 * half, -1);
+        double on = 0, off = 0;
+        int crossings = 0;
+        for (long i = 1000; i < half - 1000; i++) {
+            on += w[2 * i] * w[2 * i];
+            crossings += (w[2 * i] > 0) != (w[2 * i - 2] > 0);
+        }
+        for (long i = half + 1000; i < 2 * half; i++) off += w[2 * i] * w[2 * i];
+        double hz = crossings / 2.0 / ((half - 2000.0) / SR);
+        check(on > 100 * off && on > 1 && fabs(hz - 440) < 5,
+              "the note clip's A plays through the plugin at 440 Hz, and stops when the note ends");
+        free(w);
+        char tp[1100], msg2[256];
+        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        snprintf(tp, sizeof tp, "%s/tinydaw-inst-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
+        Project *U = malloc(sizeof *U);
+        plugins_capture();
+        int ok = project_save(&P, tp, msg2, sizeof msg2) == 0 && project_load(U, tp, msg2, sizeof msg2) == 0;
+        check(ok && U->tracks[0].instrument == ref + 1, "the track's instrument saves and loads");
+        if (ok) project_free(U);
+        free(U);
+        remove(tp);
+        LOCK();
+        P.tracks[0].instrument = 0;
+        UNLOCK();
+        w = test_render(&P, 0, half, -1);
+        double plain = 0;
+        for (long i = 1000; i < half; i++) plain += w[2 * i] * w[2 * i];
+        check(plain > 1, "without one, the clip plays its sound again");
+        free(w);
+        new_project();
+        frame();
+    }
+
+    /* ---- Plugins: macros (and their automation) turn a plugin's parameter; delay compensation */
+    {
+        new_project();
+        GenParams tg = {WAVE_SINE, 69, 4.0, 0.5, 5, 50, 440};
+        int snd = sample_generate(&P, &tg);
+        long len = SR / 2;
+        clip_add(snd, 0, 0, 0, len);
+        float *dry = test_render(&P, 0, len, -1);
+        int gi = plug_find("org.tinydaw.test-gain");
+        LOCK();
+        int ref = plugref_add(&P, plug_info(gi)->id, plug_info(gi)->name);
+        P.tracks[0].rack.fx[0] = (RackFx){FXR_PLUGIN, 1, {(float)ref}};
+        P.tracks[0].rack.n = 1;
+        P.tracks[0].macro[0].nlinks = 1;
+        P.tracks[0].macro[0].link[0] = (MacroLink){TP_PLUG + 0 * 4096 + 0, -24, 0};
+        P.tracks[0].macro[0].value = 0;
+        UNLOCK();
+        frame();
+        float *w = test_render(&P, 0, len, -1);
+        double ed = 0, ew = 0;
+        for (long i = SR / 10; i < len; i++) ed += dry[2 * i] * dry[2 * i], ew += w[2 * i] * w[2 * i];
+        free(w);
+        check(fabs(sqrt(ew / ed) - pow(10, -24 / 20.0)) < 0.01, "a macro at 0 sets the plugin's Gain to the link's -24 dB");
+        LOCK();
+        P.autos[P.nautos++] = (AutoPoint){0, AUTO_MACRO1, 0, 1.0f};   /* the macro's lane: all the way up */
+        auto_sort(&P);
+        UNLOCK();
+        w = test_render(&P, 0, len, -1);
+        ew = 0;
+        for (long i = SR / 10; i < len; i++) ew += w[2 * i] * w[2 * i];
+        free(w);
+        free(dry);
+        check(fabs(sqrt(ew / ed) - 1) < 0.01, "automating the macro takes the plugin's Gain to 0 dB");
+        int nch = 0, ids[2000];
+        const char *names[2000];
+        nch = macro_choices(&P.tracks[0], ids, names, 2000);
+        int listed = 0;
+        for (int c = 0; c < nch; c++) listed |= ids[c] == TP_PLUG && strstr(names[c], "Gain");
+        check(listed, "the plugin's Gain is offered as a macro link");
+
+        new_project();                          /* delay compensation: the synth is 64 frames late, and says so */
+        snd = sample_generate(&P, &tg);
+        int syn = plug_find("org.tinydaw.test-synth");
+        long at = SR / 4, nl = SR / 4;
+        LOCK();
+        ref = plugref_add(&P, plug_info(syn)->id, plug_info(syn)->name);
+        P.tracks[0].instrument = ref + 1;
+        int pat = pattern_new_id(&P);
+        P.clips[P.nclips++] = (Clip){snd, 0, 0, 0, SR, 0, 0, 0, pat, 60, 0};
+        P.notes[P.nnotes++] = (Note){pat, 69, at, nl, 1.0f};
+        P.clips[P.nclips++] = (Clip){snd, 1, at, 0, nl, 0, 0, 0, 0, 0, 0};   /* and an audio clip starting at the same frame */
+        UNLOCK();
+        frame();
+        float *a = test_render(&P, 0, SR, 0), *b = test_render(&P, 0, SR, 1);
+        long fa = -1;
+        for (long i = 0; i < SR && fa < 0; i++)
+            if (fabsf(a[2 * i]) > 1e-4f) fa = i;
+        LOCK();
+        P.tracks[0].instrument = 0;              /* the audio track alone, with nothing late beside it */
+        UNLOCK();
+        float *b0 = test_render(&P, 0, SR, 1);
+        double diff = 0;
+        for (long i = 0; i < 2 * SR; i++) diff = fmax(diff, fabs(b[i] - b0[i]));
+        free(a);
+        free(b);
+        free(b0);
+        check(fa >= at && fa < at + 4, "a plugin 64 frames late still sounds on the beat its note is placed at");
+        check(diff < 1e-6, "and the audio track beside it isn't moved");
+        new_project();
+        frame();
+    }
+
+    /* ---- Plugins: VST3 (the test gain bundle) */
+    {
+        int vi = -1;
+        for (int i = 0; i < plug_count(); i++)
+            if (plug_info(i)->format == PLUG_VST3 && !strcmp(plug_info(i)->name, "tinydaw test vst3 gain")) vi = i;
+        check(vi >= 0 && plug_info(vi)->effect && !strcmp(plug_info(vi)->id, "vst3:7D1A2B3C11224455" "66778899AABBCCDD"),
+              "the VST3 test plugin is found, with its class id the same on every system");
+        new_project();
+        GenParams tg = {WAVE_SINE, 69, 4.0, 0.5, 5, 50, 440};
+        int snd = sample_generate(&P, &tg);
+        long len = SR / 2;
+        clip_add(snd, 0, 0, 0, len);
+        float *dry = test_render(&P, 0, len, -1);
+        LOCK();
+        int ref = vi >= 0 ? plugref_add(&P, plug_info(vi)->id, plug_info(vi)->name) : -1;
+        P.tracks[0].rack.fx[0] = (RackFx){FXR_PLUGIN, 1, {(float)ref}};
+        P.tracks[0].rack.n = 1;
+        UNLOCK();
+        frame();
+        PlugInst *pi = mixer_plugin(MX, ref);
+        char txt[32] = "";
+        if (pi) plug_value_text(pi, 0, 0.25, txt, sizeof txt);
+        check(pi && plug_nparams(pi) == 1 && !strcmp(plug_param(pi, 0)->name, "Gain") && !strcmp(txt, "-12.0 dB"),
+              "it opens for playback, with its parameter and the plugin's own text for it");
+        LOCK();
+        plug_set(pi, 0, 0.25);
+        UNLOCK();
+        frame();
+        plugins_capture();
+        float *w = test_render(&P, 0, len, -1);
+        double ed = 0, ew = 0;
+        for (long i = SR / 10; i < len; i++) ed += dry[2 * i] * dry[2 * i], ew += w[2 * i] * w[2 * i];
+        free(w);
+        double ratio = ed > 0 ? sqrt(ew / ed) : 0;
+        check(ratio > 0.24 && ratio < 0.26, "a VST3 effect at -12 dB makes the track a quarter as loud");
+        char tp[1100], msg2[256];
+        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        snprintf(tp, sizeof tp, "%s/tinydaw-vst3-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
+        Project *U = malloc(sizeof *U);
+        int ok = project_save(&P, tp, msg2, sizeof msg2) == 0 && project_load(U, tp, msg2, sizeof msg2) == 0;
+        float *again = ok ? test_render(U, 0, len, -1) : NULL;
+        double ea = 0;
+        for (long i = SR / 10; again && i < len; i++) ea += again[2 * i] * again[2 * i];
+        check(ok && fabs(sqrt(ea / ed) - ratio) < 1e-3, "its setting saves and loads with the song");
+        free(again);
+        if (ok) project_free(U);
+        free(U);
+        remove(tp);
+        free(dry);
+        new_project();
+        frame();
+    }
+
     printf("%d failed\n", failures);
     return failures ? 1 : 0;
 }

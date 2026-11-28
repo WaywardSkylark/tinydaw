@@ -242,6 +242,8 @@ enum { FILT_OFF, FILT_LOW, FILT_HIGH, FILT_BAND, FILT_TYPES };
 enum { TP_VOLUME, TP_PAN, TP_CUTOFF, TP_RESO, TP_EQ_LOW, TP_EQ_MID, TP_EQ_HIGH, TP_DRIVE, TP_DELAY, TP_REVERB,
        TP_DUCK, TP_WIDTH, TP_COMP, TP_COUNT };
 #define TP_RACK 100             /* + slot * FXR_PARAMS + knob: a knob in the track's rack */
+#define TP_PLUG 1000            /* + slot * 4096 + index: a plugin's parameter (slot RACK_SLOTS: the track's instrument) */
+#define TP_PLUG_END (TP_PLUG + (RACK_SLOTS + 1) * 4096)
 typedef struct { const char *name; float lo, hi; int log; const char *fmt; } TrackParamInfo;
 extern const TrackParamInfo TRACK_PARAMS[TP_COUNT];
 /* An effect rack: up to RACK_SLOTS effects after a track's strip (or on a bus), in order, each with
@@ -317,6 +319,7 @@ typedef struct {
     Macro macro[TRACK_MACROS];
     Rack rack;              /* effects after the strip */
     int out;                /* where it plays: 0 the master, b + 1 bus b */
+    int instrument;         /* a plugin that plays the track's notes: its Project.plugs index + 1, 0 = none */
     float send[MAX_BUSES];  /* to each bus, post-fader (the delay and reverb use delay_send and reverb_send) */
 } Track;
 
@@ -613,6 +616,7 @@ int mixer_rate(const Mixer *m);
 struct PlugInst;
 void mixer_plugins_sync(Mixer *m, const Project *p, void (*lock)(int on));
 struct PlugInst *mixer_plugin(const Mixer *m, int ref);   /* the running copy of p->plugs[ref], or NULL */
+struct PlugInst *track_param_plugin(const Mixer *m, const Track *t, int tp, int *index);   /* a TP_PLUG's plugin */
 int plugref_add(Project *p, const char *id, const char *name);   /* a new entry in p->plugs; its index or -1 */
 /* Adds [start, start + frames) to out. clips = 0 mixes only live voices (stopped transport);
  * voices = 0 leaves them out (export). only_track >= 0 renders that track alone (a stem),

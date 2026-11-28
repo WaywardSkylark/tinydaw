@@ -133,6 +133,7 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
                 fprintf(f, "mlink %d %d %.9g %.9g\n", m, mc->link[k].param, mc->link[k].lo, mc->link[k].hi);
         }
         if (tr->out) fprintf(f, "trackout %d\n", tr->out);   /* (into a bus) */
+        if (tr->instrument) fprintf(f, "trackinst %d\n", tr->instrument - 1);   /* a plugin plays its notes */
         for (int b = 2; b < MAX_BUSES; b++)
             if (tr->send[b] > 0) fprintf(f, "tsend %d %.9g\n", b, tr->send[b]);
         for (int k = 0; k < tr->rack.n; k++) {      /* its rack, in order */
@@ -443,6 +444,10 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
             int o = 0;
             ok = ntracks > 0 && sscanf(line, "trackout %d", &o) == 1 && o >= 0 && o <= MAX_BUSES;
             if (ok) p->tracks[ntracks - 1].out = o;
+        } else if (!strcmp(word, "trackinst")) {
+            int r = -1;
+            ok = ntracks > 0 && sscanf(line, "trackinst %d", &r) == 1 && r >= 0 && r < p->nplugs;
+            if (ok) p->tracks[ntracks - 1].instrument = r + 1;
         } else if (!strcmp(word, "tsend")) {
             int b = -1;
             float v = 0;

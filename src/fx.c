@@ -53,6 +53,13 @@ struct Mixer {
     struct RackState *rst[MAX_TRACKS + MAX_BUSES][RACK_SLOTS];   /* each rack effect's state (made when first used) */
     struct PlugInst *plug[MAX_PLUGS];                   /* the project's plugins, running (mixer_plugins_sync) */
     unsigned plug_serial[MAX_PLUGS], plug_failed[MAX_PLUGS];
+    long inst_next[MAX_TRACKS];                         /* where an instrument track's notes left off (-1: stopped) */
+    float *pdc[MAX_TRACKS];                             /* delay compensation: each track's recent output, a ring */
+    int pdc_cap, pdc_pos[MAX_TRACKS];
+    int lat_max;                                        /* how far ahead it reads: the slowest track's plugins */
+    long next_start;                                    /* where the last block ended: anything else is a jump */
+    long inst_back[MAX_TRACKS];                         /* after a jump: notes this far back still start (read-ahead) */
+    float inst_buf[2 * BLOCK];
     float bus_in[MAX_BUSES][2 * BLOCK];
     float bgl[MAX_BUSES], bgr[MAX_BUSES];
     int bg_ready[MAX_BUSES];
@@ -99,6 +106,7 @@ void mixer_free(Mixer *m)
     for (int o = 0; o < MAX_TRACKS + MAX_BUSES; o++)
         for (int s = 0; s < RACK_SLOTS; s++) rack_state_free(m->rst[o][s]);
     for (int i = 0; i < MAX_PLUGS; i++) plug_close(m->plug[i]);
+    for (int t = 0; t < MAX_TRACKS; t++) free(m->pdc[t]);
     for (int c = 0; c < 2; c++) {
         free(m->dl[c]);
         for (int i = 0; i < NCOMB; i++) free(m->comb[c][i].buf);
@@ -133,6 +141,60 @@ void mixer_plugins_sync(Mixer *m, const Project *p, void (*lock)(int on))
         m->plug_serial[i] = want;
         if (lock) lock(0);
     }
+    int total = 0;                              /* delay compensation never needs more than every latency added up */
+    for (int i = 0; i < MAX_PLUGS; i++) total += plug_latency(m->plug[i]);
+    if (total > 0 && total + 1 > m->pdc_cap) {
+        int cap = total * 2 + 1024;
+        float *nb[MAX_TRACKS];
+        for (int t = 0; t < MAX_TRACKS; t++) nb[t] = calloc((size_t)cap * 2, sizeof(float));
+        if (lock) lock(1);
+        for (int t = 0; t < MAX_TRACKS; t++) {
+            float *old = m->pdc[t];
+            m->pdc[t] = nb[t];
+            nb[t] = old;
+            m->pdc_pos[t] = 0;
+        }
+        m->pdc_cap = cap;
+        for (int t = 0; t < MAX_TRACKS; t++) m->pdc_cap = m->pdc[t] ? m->pdc_cap : 0;   /* (out of memory: none) */
+        if (lock) lock(0);
+        for (int t = 0; t < MAX_TRACKS; t++) free(nb[t]);
+    }
+}
+
+/* ---- delay compensation: what plugins hold a track's sound back by, on its way to the master */
+
+static int rack_latency(const Mixer *m, const Rack *rk)
+{
+    int l = 0;
+    for (int s = 0; s < rk->n && s < RACK_SLOTS; s++)
+        if (rk->fx[s].on && rk->fx[s].kind == FXR_PLUGIN) l += plug_latency(mixer_plugin(m, (int)rk->fx[s].p[0]));
+    return l;
+}
+
+static int track_latency(const Mixer *m, const Project *p, int t)
+{
+    const Track *tr = &p->tracks[t];
+    int l = rack_latency(m, &tr->rack) + (tr->instrument > 0 ? plug_latency(mixer_plugin(m, tr->instrument - 1)) : 0);
+    if (tr->out > 0 && tr->out - 1 < p->nbuses) l += rack_latency(m, &p->buses[tr->out - 1].rack);
+    return l;
+}
+
+/* Delays a block by d frames through the track's ring (always written, so a change of d has history). */
+static void pdc_run(Mixer *m, int t, float *b, int n, int d)
+{
+    float *r = m->pdc[t];
+    int cap = m->pdc_cap, pos = m->pdc_pos[t];
+    if (!r || cap <= 0) return;
+    if (d > cap - 1) d = cap - 1;
+    for (int i = 0; i < n; i++) {
+        r[2 * pos] = b[2 * i];
+        r[2 * pos + 1] = b[2 * i + 1];
+        int rd = (pos - d + cap) % cap;
+        b[2 * i] = r[2 * rd];
+        b[2 * i + 1] = r[2 * rd + 1];
+        pos = (pos + 1) % cap;
+    }
+    m->pdc_pos[t] = pos;
 }
 
 struct PlugInst *mixer_plugin(const Mixer *m, int ref) { return m && ref >= 0 && ref < MAX_PLUGS ? m->plug[ref] : NULL; }
@@ -301,6 +363,7 @@ void auto_apply(const Project *p, int track, long at, Track *out)
         int has = 0;
         float v = p->nautos ? auto_at(p, track, AUTO_MACRO1 + m, at, &has) : 0;
         mv[m] = has ? v : out->macro[m].value;
+        out->macro[m].value = mv[m];             /* (plugin parameters follow it in the mixer) */
         any |= out->macro[m].nlinks > 0;
     }
     if (!p->nautos) {
@@ -484,10 +547,62 @@ static void add_drums(Mixer *m, const Project *p, const Clip *cl, long start, in
     }
 }
 
+/* A note clip on a track with an instrument plugin: its notes go to the plugin, at their frames. */
+static void pattern_events(struct PlugInst *pi, const Project *p, const Clip *cl, long start, int n, long back)
+{
+    long cend = cl->start + cl->length, origin = cl->start - cl->offset;
+    if (start >= cend + 1 || start + n <= cl->start) return;
+    for (int k = 0; k < p->nnotes; k++) {
+        const Note *nt = &p->notes[k];
+        if (nt->pattern != cl->pattern) continue;
+        long ns = origin + nt->start, ne = ns + nt->length;
+        if (ns < cl->start || ns >= cend) continue;          /* (cut off by the clip's start or end) */
+        if (ne > cend) ne = cend;
+        if (ns >= start && ns < start + n) plug_note(pi, (int)(ns - start), nt->note, nt->vel, 1);
+        else if (back && ns >= start - back && ns < start && ne > start) plug_note(pi, 0, nt->note, nt->vel, 1);   /* (read ahead past it) */
+        if (ne >= start && ne < start + n) plug_note(pi, (int)(ne - start), nt->note, 0, 0);
+    }
+}
+
+static struct PlugInst *track_instrument(const Mixer *m, const Project *p, int t)
+{
+    return t >= 0 && t < p->ntracks && p->tracks[t].instrument > 0 ? mixer_plugin(m, p->tracks[t].instrument - 1) : NULL;
+}
+
+/* The plugin a TP_PLUG parameter belongs to on a track (its rack slot's, or its instrument), or NULL. */
+struct PlugInst *track_param_plugin(const Mixer *m, const Track *t, int tp, int *index)
+{
+    if (tp < TP_PLUG || tp >= TP_PLUG_END) return NULL;
+    int slot = (tp - TP_PLUG) / 4096, ref = -1;
+    *index = (tp - TP_PLUG) % 4096;
+    if (slot == RACK_SLOTS) ref = t->instrument - 1;
+    else if (slot < t->rack.n && t->rack.fx[slot].kind == FXR_PLUGIN) ref = (int)t->rack.fx[slot].p[0];
+    return mixer_plugin(m, ref);
+}
+
+/* Macros linked to plugin parameters: they reach the plugin as parameter changes, when they move. */
+static void plugin_macros(Mixer *m, const Track *t)
+{
+    for (int k = 0; k < TRACK_MACROS; k++)
+        for (int j = 0; j < t->macro[k].nlinks && j < MACRO_LINKS; j++) {
+            const MacroLink *l = &t->macro[k].link[j];
+            int i;
+            struct PlugInst *pi = track_param_plugin(m, t, l->param, &i);
+            const PlugParam *q = plug_param(pi, i);
+            if (!q) continue;
+            float v = t->macro[k].value < 0 ? 0 : t->macro[k].value > 1 ? 1 : t->macro[k].value;
+            double want = l->lo + (l->hi - l->lo) * v;
+            if (q->stepped) want = round(want);
+            if (fabs(want - plug_get(pi, i)) > 1e-6 * (fabs(q->max - q->min) + 1e-9)) plug_set(pi, i, want);
+        }
+}
+
 static void add_clip(Mixer *m, const Project *p, const Clip *cl, long start, int n)
 {
     if (cl->pattern > 0) {
-        add_pattern(m, p, cl, start, n);
+        struct PlugInst *pi = track_instrument(m, p, cl->track);
+        if (pi) pattern_events(pi, p, cl, start, n, m->inst_back[cl->track]);
+        else add_pattern(m, p, cl, start, n);
         return;
     }
     if (cl->pattern < 0) {
@@ -876,7 +991,8 @@ void project_buses_default(Project *p)
 
 int track_param_valid(int tp)
 {
-    return (tp >= 0 && tp < TP_COUNT) || (tp >= TP_RACK && tp < TP_RACK + RACK_SLOTS * FXR_PARAMS);
+    return (tp >= 0 && tp < TP_COUNT) || (tp >= TP_RACK && tp < TP_RACK + RACK_SLOTS * FXR_PARAMS) ||
+           (tp >= TP_PLUG && tp < TP_PLUG_END);
 }
 
 int track_param_info(const Track *t, int tp, char *name, size_t nlen, float *lo, float *hi, int *log, const char **fmt)
@@ -1204,6 +1320,14 @@ void mixer_run(Mixer *m, Project *p, long start, int clips, float *out, int fram
     int any_solo = 0;
     for (int t = 0; t < p->ntracks; t++) any_solo |= p->tracks[t].solo;
     int sc = p->fx.sc_source;
+    int lat[MAX_TRACKS], lmax = 0;
+    for (int t = 0; t < p->ntracks; t++) {
+        lat[t] = m->pdc_cap ? track_latency(m, p, t) : 0;
+        if (lat[t] > lmax) lmax = lat[t];
+    }
+    if (lmax > m->pdc_cap - 1) lmax = m->pdc_cap > 0 ? m->pdc_cap - 1 : 0;
+    m->lat_max = lmax;
+    if (clips) start += lmax;                    /* read ahead by the slowest track's plugins; the rest wait for it */
     float rel = expf(-1.0f / (p->fx.sc_release * 0.001f * m->rate + 1));
     float att = expf(-1.0f / (0.002f * m->rate));
 
@@ -1235,8 +1359,29 @@ void mixer_run(Mixer *m, Project *p, long start, int clips, float *out, int fram
                     p->sess_q_wrap[t] = wrap;
                 }
             }
+        if (clips && start + done != m->next_start && m->pdc_cap)   /* a jump: nothing from before it is late now */
+            for (int t = 0; t < MAX_TRACKS; t++)
+                if (m->pdc[t]) memset(m->pdc[t], 0, sizeof(float) * 2 * (size_t)m->pdc_cap);
+        m->next_start = clips ? start + done + n : -1;
+        for (int t = 0; t < p->ntracks; t++) {   /* instruments: a jump (or a stop) lets go of every note first */
+            struct PlugInst *pi = track_instrument(m, p, t);
+            long here = clips ? start + done : -1;
+            m->inst_back[t] = 0;
+            if (pi && m->inst_next[t] != here) {
+                for (int key = 0; key < 128; key++) plug_note(pi, 0, key, 0, 0);
+                m->inst_back[t] = lmax;
+            }
+            m->inst_next[t] = clips ? start + done + n : -1;
+        }
         if (clips) add_clips(m, p, start + done, n, voices);
         if (voices) add_voices(m, p, n);
+        for (int t = 0; t < p->ntracks; t++) {   /* then each instrument plays into its track */
+            struct PlugInst *pi = track_instrument(m, p, t);
+            if (!pi) continue;
+            memset(m->inst_buf, 0, sizeof(float) * 2 * n);
+            plug_process(pi, m->inst_buf, n, meter_beats(p, start + done), meter_bpm_at(p, start + done), p->playing);
+            for (int i = 0; i < 2 * n; i++) m->trk[t][i] += m->inst_buf[i];
+        }
 
         /* sidechain: follow the source track's level (before its effects) */
         int use_sc = sc >= 0 && sc < p->ntracks;
@@ -1262,10 +1407,12 @@ void mixer_run(Mixer *m, Project *p, long start, int clips, float *out, int fram
             }
             auto_apply(p, t, when, &eff);
             const Track *tr = &eff;
+            plugin_macros(m, tr);
             if (only_track >= 0 ? t != only_track : (tr->mute || (any_solo && !tr->solo))) continue;
             float *b = m->trk[t];
             process_track(m, p, t, tr, b, n);
             if (tr->rack.n) rack_run(m, p, start + done, t, &tr->rack, b, n);
+            if (m->pdc_cap) pdc_run(m, t, b, n, lmax - lat[t]);
             int ob = tr->out - 1;                /* to the master, or into a bus */
             float *dest = ob >= 0 && ob < p->nbuses ? m->bus_in[ob] : o;
             int other_sends = 0;

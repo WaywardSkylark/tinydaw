@@ -1218,7 +1218,11 @@ void mixwin_frame(void);
 void editor_post(void);
 void editor_frame(void);
 void frame(void);
-void plugins_tick(void);       /* each frame: plugins opened for the live mixer, and their callbacks */
+void plugins_tick(void);
+int plugin_window_event(const SDL_Event *e);   /* an event for a plugin's own window (handled) */
+void plugin_window_toggle(int ref);
+int plugin_window_open(int ref);
+int instrument_section(int x, int y, int w, Track *t);       /* each frame: plugins opened for the live mixer, and their callbacks */
 void plugins_capture(void);    /* each plugin's state into P.plugs: before saving, exporting or bouncing */
 int cli_track(const char *name);
 int cli_spec(const char *spec, int fills);

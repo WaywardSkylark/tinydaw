@@ -1,5 +1,6 @@
 /* tinydaw: pads, live input, the library, the Generator, the Singer, tones. */
 #include "ui.h"
+#include <SDL_syswm.h>
 
 Bind binds[NPADS];
 int learn_pad = -1, learned = -1, binds_changed;
@@ -145,8 +146,23 @@ void pad_hit(int pad, int vel, int down)
     }
 }
 
+/* the instrument track's plugin, if it has one: live notes play it (call holding the audio lock) */
+static PlugInst *live_instrument(void)
+{
+    int t = P.inst_track;
+    return t >= 0 && t < P.ntracks && P.tracks[t].instrument > 0 ? mixer_plugin(MX, P.tracks[t].instrument - 1) : NULL;
+}
+
 void inst_note(int note, int vel, int down)
 {
+    PlugInst *pi = live_instrument();
+    if (pi) {
+        plug_note(pi, 0, note, vel / 127.0f, down);
+        if (down) rec_push_vel(-1, note, 1, vel);
+        else rec_push(-1, note, 0);
+        return;
+    }
+    if (P.inst_sample < 0) return;
     voice_stop(&P, -1, note);
     if (!down) {
         rec_push(-1, note, 0);
@@ -192,7 +208,7 @@ void input_event(int src, int code, int vel, int down, int device)
             pad = i;
     }
     if (pad >= 0) pad_hit(pad, vel, down);
-    else if (src == SRC_MIDI && code < 128 && inst_midi && P.inst_sample >= 0) inst_note(code, vel, down);
+    else if (src == SRC_MIDI && code < 128 && inst_midi && (P.inst_sample >= 0 || live_instrument())) inst_note(code, vel, down);
     UNLOCK();
 }
 
@@ -2622,10 +2638,32 @@ int preset_row(int x, int y, int w, int kind, Track *t)
 /* ---- macros: four knobs a track can have, each turning up to four of its settings at once */
 int macro_open = -1;                     /* the macro whose links are showing */
 
-/* what a macro can link to on track t: its strip's settings, then every knob in its rack */
+/* track_param_info, plus plugins' parameters (whose names and ranges only the running plugin knows) */
+#define PLUG_LINKS 64                    /* a plugin's parameters offered to macros (as many as show as sliders) */
+#define MACRO_CHOICES (TP_COUNT + RACK_SLOTS * FXR_PARAMS + (RACK_SLOTS + 1) * PLUG_LINKS)
+static int param_info(const Track *t, int tp, char *name, size_t nlen, float *lo, float *hi, int *lg, const char **fmt)
+{
+    int i;
+    PlugInst *pi = track_param_plugin(MX, t, tp, &i);
+    const PlugParam *q = plug_param(pi, i);
+    if (tp < TP_PLUG || tp >= TP_PLUG_END) return track_param_info(t, tp, name, nlen, lo, hi, lg, fmt);
+    if (!q) {
+        if (name) snprintf(name, nlen, "(a plugin that isn't here)");
+        *lo = 0, *hi = 1, *lg = 0;
+        if (fmt) *fmt = "%.2f";
+        return 0;
+    }
+    int slot = (tp - TP_PLUG) / 4096, ref = slot == RACK_SLOTS ? t->instrument - 1 : (int)t->rack.fx[slot].p[0];
+    if (name) snprintf(name, nlen, "%.20s: %.24s", ref >= 0 && ref < P.nplugs ? P.plugs[ref].name : "Plugin", q->name);
+    *lo = (float)q->min, *hi = (float)q->max, *lg = 0;
+    if (fmt) *fmt = q->stepped ? "%.0f" : "%.3g";
+    return 1;
+}
+
+/* what a macro can link to on track t: its strip's settings, every knob in its rack, then its plugins' parameters */
 int macro_choices(const Track *t, int *ids, const char **names, int max)
 {
-    static char buf[TP_COUNT + RACK_SLOTS * FXR_PARAMS][48];
+    static char buf[MACRO_CHOICES][48];
     int n = 0;
     for (int p = 0; p < TP_COUNT && n < max; p++, n++) {
         ids[n] = p;
@@ -2639,6 +2677,21 @@ int macro_choices(const Track *t, int *ids, const char **names, int max)
             track_param_info(t, ids[n], buf[n], sizeof buf[n], &lo, &hi, &lg, NULL);
             names[n] = buf[n];
         }
+    for (int s = 0; s <= RACK_SLOTS; s++) {       /* (slot RACK_SLOTS: the instrument) */
+        if (s < RACK_SLOTS && (s >= t->rack.n || t->rack.fx[s].kind != FXR_PLUGIN)) continue;
+        int i0;
+        PlugInst *pi = track_param_plugin(MX, t, TP_PLUG + s * 4096, &i0);
+        for (int i = 0, k = 0; i < plug_nparams(pi) && i < 4096 && k < PLUG_LINKS && n < max; i++) {
+            const PlugParam *q = plug_param(pi, i);
+            if (q->hidden || q->max <= q->min) continue;
+            float lo, hi;
+            int lg;
+            ids[n] = TP_PLUG + s * 4096 + i;
+            param_info(t, ids[n], buf[n], sizeof buf[n], &lo, &hi, &lg, NULL);
+            names[n] = buf[n];
+            n++, k++;
+        }
+    }
     return n;
 }
 
@@ -2653,9 +2706,9 @@ int macro_linked(const Track *t, int tp)
 int macros_section(int x, int y, int w, Track *t)
 {
     char buf[96];
-    static int ids[TP_COUNT + RACK_SLOTS * FXR_PARAMS];
-    static const char *names[TP_COUNT + RACK_SLOTS * FXR_PARAMS];
-    int nch = macro_choices(t, ids, names, TP_COUNT + RACK_SLOTS * FXR_PARAMS);
+    static int ids[MACRO_CHOICES];
+    static const char *names[MACRO_CHOICES];
+    int nch = macro_choices(t, ids, names, MACRO_CHOICES);
     for (int m = 0; m < TRACK_MACROS; m++) {
         Macro *mc = &t->macro[m];
         int nw = 110, bw = 86;
@@ -2692,7 +2745,7 @@ int macros_section(int x, int y, int w, Track *t)
             if (dropdown((SDL_Rect){x + 16, y, lw, 26}, "", names, nch, &psel[m][k], 0)) {
                 float lo, hi;
                 int lg;
-                track_param_info(t, ids[psel[m][k]], NULL, 0, &lo, &hi, &lg, NULL);
+                param_info(t, ids[psel[m][k]], NULL, 0, &lo, &hi, &lg, NULL);
                 LOCK();
                 l->param = ids[psel[m][k]];
                 l->lo = lo + (hi - lo) * (lg ? 0.01f : 0.25f);
@@ -2702,7 +2755,7 @@ int macros_section(int x, int y, int w, Track *t)
             float lo, hi;
             int lg;
             const char *fmt;
-            track_param_info(t, l->param, NULL, 0, &lo, &hi, &lg, &fmt);
+            param_info(t, l->param, NULL, 0, &lo, &hi, &lg, &fmt);
             double step = (hi - lo) / (lg ? 2000 : 400);
             fnumber((SDL_Rect){x + 16 + lw + 4, y, lw, 26}, "From", &l->lo, lo, hi, step, fmt);
             fnumber((SDL_Rect){x + 16 + 2 * (lw + 4), y, lw, 26}, "To", &l->hi, lo, hi, step, fmt);
@@ -2752,10 +2805,112 @@ static void ui_lock(int on)
     else UNLOCK();
 }
 
+/* plugins' own windows: an SDL window each, with the plugin drawing inside it */
+static struct { SDL_Window *w; PlugInst *pi; } pwin[MAX_PLUGS];
+
+static int plug_ref_used(int ref)
+{
+    for (int t = 0; t < P.ntracks; t++)
+        for (int s = 0; s < P.tracks[t].rack.n; s++)
+            if (P.tracks[t].rack.fx[s].kind == FXR_PLUGIN && (int)P.tracks[t].rack.fx[s].p[0] == ref) return 1;
+    for (int b = 0; b < P.nbuses; b++)
+        for (int s = 0; s < P.buses[b].rack.n; s++)
+            if (P.buses[b].rack.fx[s].kind == FXR_PLUGIN && (int)P.buses[b].rack.fx[s].p[0] == ref) return 1;
+    for (int t = 0; t < P.ntracks; t++)
+        if (P.tracks[t].instrument == ref + 1) return 1;
+    return 0;
+}
+
+static void plugin_window_close(int ref)
+{
+    if (!pwin[ref].w) return;
+    if (pwin[ref].pi == mixer_plugin(MX, ref)) plug_gui_close(pwin[ref].pi);   /* (before its parent goes) */
+    SDL_DestroyWindow(pwin[ref].w);
+    pwin[ref].w = NULL;
+    pwin[ref].pi = NULL;
+}
+
+int plugin_window_open(int ref) { return ref >= 0 && ref < MAX_PLUGS && pwin[ref].w; }
+
+void plugin_window_toggle(int ref)
+{
+    PlugInst *pi = mixer_plugin(MX, ref);
+    if (!pi || ref < 0 || ref >= MAX_PLUGS) return;
+    if (pwin[ref].w || plug_gui_is_open(pi)) {
+        if (pwin[ref].w) plugin_window_close(ref);
+        else plug_gui_close(pi);
+        return;
+    }
+    int kind = plug_has_gui(pi), w = 0, h = 0;
+    if (!kind) {
+        status("%s has no window of its own: its settings are in the rack", P.plugs[ref].name);
+        return;
+    }
+    SDL_Window *sw = kind == 1 ? SDL_CreateWindow(P.plugs[ref].name, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 400, 300,
+                                                  SDL_WINDOW_HIDDEN) : NULL;
+    uintptr_t parent = 0;
+    if (sw) {
+        SDL_SysWMinfo wm;
+        SDL_VERSION(&wm.version);
+        if (SDL_GetWindowWMInfo(sw, &wm)) {
+#if defined(_WIN32)
+            if (wm.subsystem == SDL_SYSWM_WINDOWS) parent = (uintptr_t)wm.info.win.window;
+#elif defined(SDL_VIDEO_DRIVER_X11)
+            if (wm.subsystem == SDL_SYSWM_X11) parent = (uintptr_t)wm.info.x11.window;
+#endif
+        }
+        if (!parent) {                          /* not X11 (Wayland): it can only have its own window, if any */
+            SDL_DestroyWindow(sw);
+            sw = NULL;
+        }
+    }
+    if (!plug_gui_open(pi, parent, &w, &h)) {    /* (no parent: its own floating window, if it has one) */
+        if (sw) SDL_DestroyWindow(sw);
+        status("%s couldn't open its window here", P.plugs[ref].name);
+        return;
+    }
+    if (sw) {
+        SDL_SetWindowSize(sw, w > 0 ? w : 400, h > 0 ? h : 300);
+        SDL_SetWindowResizable(sw, plug_gui_resizable(pi) ? SDL_TRUE : SDL_FALSE);
+        SDL_ShowWindow(sw);
+        pwin[ref].w = sw;
+        pwin[ref].pi = pi;
+    }
+}
+
+/* events in a plugin's window: the plugin handles them itself; ours are closing and resizing it */
+int plugin_window_event(const SDL_Event *e)
+{
+    Uint32 id = e->type == SDL_WINDOWEVENT ? e->window.windowID : e->type == SDL_KEYDOWN || e->type == SDL_KEYUP ? e->key.windowID
+              : e->type == SDL_MOUSEMOTION ? e->motion.windowID : e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP
+              ? e->button.windowID : e->type == SDL_MOUSEWHEEL ? e->wheel.windowID : e->type == SDL_TEXTINPUT ? e->text.windowID : 0;
+    if (!id) return 0;
+    for (int r = 0; r < MAX_PLUGS; r++) {
+        if (!pwin[r].w || SDL_GetWindowID(pwin[r].w) != id) continue;
+        if (e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_CLOSE) {
+            plugin_window_close(r);
+        } else if (e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
+            int w = e->window.data1, h = e->window.data2, w0 = w, h0 = h;
+            plug_gui_set_size(pwin[r].pi, &w, &h);
+            if (w != w0 || h != h0) SDL_SetWindowSize(pwin[r].w, w, h);
+        }
+        return 1;
+    }
+    return 0;
+}
+
 void plugins_tick(void)
 {
-    plug_idle();
+    plug_idle(ui_lock);
     mixer_plugins_sync(MX, &P, ui_lock);
+    for (int r = 0; r < MAX_PLUGS; r++) {
+        if (!pwin[r].w) continue;
+        int w, h;
+        if (pwin[r].pi != mixer_plugin(MX, r) || r >= P.nplugs || !plug_ref_used(r) || plug_gui_take_closed(pwin[r].pi))
+            plugin_window_close(r);             /* its plugin is gone, or it was closed from inside */
+        else if (plug_gui_take_resize(pwin[r].pi, &w, &h))
+            SDL_SetWindowSize(pwin[r].w, w, h);
+    }
 }
 
 void plugins_capture(void)
@@ -2810,6 +2965,63 @@ static int plugin_params(int x, int y, int w, const RackFx *f, int key, int s)
     return y + (k ? (k + per - 1) / per * 30 : font_h + 4) + 6;
 }
 
+/* a track's instrument: a plugin that plays its note clips (and the keyboard, on the instrument track) */
+int instrument_section(int x, int y, int w, Track *t)
+{
+    enum { MAXP = 128 };
+    static const char *names[MAXP + 1];
+    static char pn[MAXP][110];
+    static int pidx[MAXP];
+    int n = 0, cur = 0, ref = t->instrument - 1;
+    names[n++] = "None: note clips play a sound";
+    plug_scan(NULL);
+    for (int i = 0; i < plug_count() && n <= MAXP; i++)
+        if (plug_info(i)->instrument) {
+            snprintf(pn[n - 1], sizeof pn[0], "%s (%s)", plug_info(i)->name, PLUG_FORMAT_NAMES[plug_info(i)->format]);
+            pidx[n - 1] = i;
+            if (ref >= 0 && ref < P.nplugs && !strcmp(plug_info(i)->id, P.plugs[ref].id)) cur = n;
+            names[n] = pn[n - 1];
+            n++;
+        }
+    int ww = w - 78, pick = cur, found = n - 1;      /* entries 1..found are the plugins */
+    if (ref >= 0 && ref < P.nplugs && !cur) {        /* the song's instrument isn't installed here */
+        static char missing[140];
+        snprintf(missing, sizeof missing, "%s (not installed)", P.plugs[ref].name);
+        names[n] = missing;
+        pick = cur = n++;
+    }
+    if (dropdown((SDL_Rect){x, y, ww, 26}, "Instrument: ", names, n, &pick, 0) && pick != cur && pick <= found) {
+        int nr = 0;
+        if (pick > 0) {
+            const PlugInfo *pl = plug_info(pidx[pick - 1]);
+            LOCK();
+            nr = plugref_add(&P, pl->id, pl->name) + 1;
+            UNLOCK();
+            if (nr <= 0) status("This song has as many plugins as it can (%d)", MAX_PLUGS);
+            else status("%s plays this track's note clips now", pl->name);
+        }
+        if (pick == 0 || nr > 0) {
+            LOCK();
+            t->instrument = nr;
+            UNLOCK();
+        }
+    }
+    tip((SDL_Rect){x, y, ww, 26}, "A plugin instrument plays this track's note clips (and, on the instrument track, "
+                                  "your keyboard) instead of pitching a sound");
+    PlugInst *pi = t->instrument > 0 ? mixer_plugin(MX, t->instrument - 1) : NULL;
+    if (pi && plug_has_gui(pi)) {
+        SDL_Rect wb = {x + ww + 6, y, 72, 26};
+        if (button(wb, "Window", plugin_window_open(t->instrument - 1) || plug_gui_is_open(pi))) plugin_window_toggle(t->instrument - 1);
+        tip(wb, "Its own window, with all its controls");
+    }
+    y += 32;
+    if (t->instrument > 0) {
+        RackFx as_slot = {FXR_PLUGIN, 1, {(float)(t->instrument - 1)}};
+        y = plugin_params(x - 16, y, w + 16, &as_slot, MAX_TRACKS + MAX_BUSES, 0);
+    }
+    return y + 4;
+}
+
 /* ---- the effect rack: up to eight effects in order, each with on/off, its knobs, up/down and remove */
 
 int rack_editor(int x, int y, int w, Rack *rk, int key)
@@ -2828,7 +3040,13 @@ int rack_editor(int x, int y, int w, Rack *rk, int key)
         tip((SDL_Rect){x, y, 44, 26}, "Turn it off to hear the sound without it");
         int ref = f->kind == FXR_PLUGIN ? (int)f->p[0] : -1;
         snprintf(buf, sizeof buf, "%d  %s", s + 1, ref >= 0 && ref < P.nplugs ? P.plugs[ref].name : kd->name);
-        text_clip((SDL_Rect){x + 50, y, w - 50 - 3 * 28, 26}, x + 52, y + 6, buf, f->on ? HEAD : DIM);
+        int win_w = ref >= 0 && plug_has_gui(mixer_plugin(MX, ref)) ? 70 : 0;
+        if (win_w) {
+            SDL_Rect wb = {x + w - 3 * 28 - win_w - 2, y, win_w, 26};
+            if (button(wb, "Window", plugin_window_open(ref) || plug_gui_is_open(mixer_plugin(MX, ref)))) plugin_window_toggle(ref);
+            tip(wb, "Its own window, with all its controls");
+        }
+        text_clip((SDL_Rect){x + 50, y, w - 50 - 3 * 28 - win_w, 26}, x + 52, y + 6, buf, f->on ? HEAD : DIM);
         tip((SDL_Rect){x + 50, y, w - 50 - 3 * 28, 26}, "%s", ref >= 0 ? "A plugin (CLAP)" : kd->about);
         int bx = x + w - 3 * 28;
         if (button2((SDL_Rect){bx, y, 26, 26}, "^", 0, s > 0)) {          /* earlier */
@@ -2906,7 +3124,7 @@ int rack_editor(int x, int y, int w, Rack *rk, int key)
         plug_scan(NULL);
         for (int i = 0; i < plug_count() && np < MAXP; i++)
             if (plug_info(i)->effect) {
-                snprintf(pnames[np], sizeof pnames[np], "Plugin: %s", plug_info(i)->name);
+                snprintf(pnames[np], sizeof pnames[np], "Plugin: %s (%s)", plug_info(i)->name, PLUG_FORMAT_NAMES[plug_info(i)->format]);
                 pidx[np] = i;
                 knames[n++] = pnames[np++];
             }
@@ -3243,6 +3461,8 @@ int mixer_content(int x, int y, int w)
     y += rh;
     text(x, y, "Width 0 is mono, 1 as it is, 2 twice as wide.", DIM);
     y += font_h + 14;
+    y = section(x, y, w, "INSTRUMENT");
+    y = instrument_section(x, y, w, t);
     y = section(x, y, w, "OUTPUT AND SENDS");
     y = output_section(x, y, w, t);
     y = section(x, y, w, "EFFECT RACK");

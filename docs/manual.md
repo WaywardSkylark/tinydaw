@@ -319,12 +319,22 @@ order: **EQ** (low shelf, mid peak, high shelf), **Filter** (low-, high- or band
 without it, arrows to move it earlier or later (drive then filter isn't filter then drive) and **x**
 to take it out. Click a number to type it, or drag it.
 
-**Plugins.** Effects in the CLAP format appear in the same list as **Plugin: ...**. tinydaw looks for
-them where CLAP plugins are installed (`~/.clap` and `/usr/lib/clap` on Linux, `Common Files\CLAP` on
-Windows, and any folders in `CLAP_PATH`). A plugin's settings show as sliders under it (up to 64 of
-them) and are saved with the song. A song that uses a plugin this computer doesn't have still opens:
-that slot lets the sound through untouched and says which plugin it wants. Plugins' own windows,
-instrument plugins and VST3 aren't supported yet.
+**Plugins.** tinydaw hosts plugins in the CLAP and VST3 formats. It looks for them where they're
+installed: `~/.clap`, `~/.vst3`, `/usr/lib/clap` and `/usr/lib/vst3` on Linux; `Common Files\CLAP` and
+`Common Files\VST3` on Windows; and any folders in `CLAP_PATH` or `VST3_PATH`.
+
+- **Effects** appear in the rack's list as **Plugin: name (CLAP)** or **(VST3)**.
+- **Instruments:** Mixer > Track > **Instrument** picks one for the track. It then plays the track's
+  note clips instead of pitching a sound, and your MIDI keyboard when it's the instrument track.
+- **Their own windows:** **Window** opens the plugin's own window, with all its controls. Its settings
+  also show as sliders in tinydaw (up to 64 of them).
+- **Automation:** a track's macros can link to a plugin's settings (in **Links**), so a macro knob or
+  its automation lane can move them.
+- **Delay compensation:** a plugin that holds the sound back (a look-ahead limiter, say) has the other
+  tracks wait for it, so everything stays in time. Export does the same.
+- **Saving:** plugins and their settings are saved with the song. A song that uses a plugin this
+  computer doesn't have still opens: an effect lets the sound through untouched and says which plugin
+  it wants, and an instrument stays silent.
 
 **Buses.** A bus sums several tracks so they can be treated as one: set a track's **Output** to a bus
 (Drums, say) and one fader, pan, mute and rack then works on all of them. Or keep a track going to
@@ -530,6 +540,8 @@ Linux and `%APPDATA%\tinydaw` on Windows.
 
 A song holds up to 64 tracks, and far more sounds, clips and notes than a song needs (16,384
 sounds, 262,144 clips, about a million notes). tinydaw has no MIDI output to other devices, and records
-one microphone at a time. Beat loops and
+one microphone at a time. Recording notes from the keyboard into a clip needs an instrument sound chosen,
+even when a plugin plays the track. Plugins are found and run inside tinydaw itself, so one that crashes
+takes tinydaw with it. Beat loops and
 sung lines are made at one tempo, so they don't follow tempo changes inside them. The drum patterns
 are approximations of each style, meant as a starting point, and the Singer sounds synthetic.

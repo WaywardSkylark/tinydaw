@@ -7,6 +7,74 @@ way they are.
 
 ## Unreleased
 
+### 2026-11-28: Plugins: their windows, instruments, macros, delay compensation, and VST3
+
+Asked for: everything left from the CLAP start: plugin windows, instruments, automation, delay
+compensation and VST3.
+
+- **Split by format:** `plugin.c` is the shared part (scanning, parameter cache, queued notes and
+  parameter changes, audio in pieces, timers and fds, windows). Each format is a `PlugOps` table
+  (`plugin_impl.h`): `plug_clap.c`, `plug_vst3.c`.
+- **Windows:** `plug_gui_open(pi, parent)` embeds in an X11 window (Win32 HWND on Windows). The UI
+  (`live.c`, `plugin_window_*`) makes an SDL window per plugin. It gets the native handle with
+  `SDL_GetWindowWMInfo` and drops the window's events from tinydaw's own input (`plugin_window_event`,
+  first in the main loop), so Space in a plugin's window doesn't start playback. Resizing goes both ways.
+  The window closes with its plugin, its slot or the song. CLAP plugins that only float get their own
+  window. Linux plugins need the host to run their timers and fds: CLAP's timer-support and
+  posix-fd-support, VST3's `IRunLoop`, serviced in `plug_idle` each frame. Checked by eye with Dragonfly
+  and LSP (CLAP and VST3) and Dexed (JUCE, VST3), opened from the rack's and the Instrument row's
+  **Window** buttons.
+- **Instruments:** `Track.instrument` (a `plugs` index + 1; file: `trackinst`). The mixer sends a note
+  clip's notes as events at their frames (`pattern_events`) instead of `add_pattern`. After the clips, it
+  runs the plugin into the track every block, so tails ring out. A jump or a stop sends note-offs for
+  all 128 keys. Live MIDI on the instrument track goes to the plugin (`inst_note`). CLAP plugins whose
+  note input only takes MIDI get MIDI events. UI: Mixer > Track > INSTRUMENT.
+- **Automation:** macro links can target `TP_PLUG + slot * 4096 + index` (slot 8 is the instrument).
+  `plugin_macros` in the mixer sends changes, once the macro has moved. `auto_apply` now writes
+  automated macro values into the track copy, so the macro's lane drives them. Links name the plugin
+  and parameter (`param_info` in live.c: only the running plugin knows them). The index (not the
+  plugin's parameter id) is stored, so a plugin update that reorders parameters would move a link.
+- **Delay compensation:** each track's latency is its active rack plugins, plus its instrument, plus
+  the rack of the bus it plays into. The mixer reads ahead by the largest (`start += lmax`). Every
+  track's output goes through a ring delaying it by `lmax - lat[t]` (`pdc_run`). The rings exist only
+  once some plugin reports latency (`mixer_plugins_sync` sizes them), so songs without any take the old
+  path, bit for bit. A jump clears the rings. Notes in the read-ahead gap still start, at frame 0
+  (`inst_back`): without that, a note right where playback starts was skipped. The self-test caught this.
+  Not covered: sends to the delay/reverb buses (their latency isn't compensated) and the read-ahead
+  across a loop's end (up to the latency, a few ms, read past the loop).
+- **VST3** (`plug_vst3.c`, Steinberg's `vst3_c_api.h` 3.8.1):
+  - **Loading:** a bundle (`X.vst3/Contents/x86_64-linux/X.so`, `x86_64-win/X.vst3`) or a single file;
+    `ModuleEntry`/`InitDll`, then `GetPluginFactory`; "Audio Module Class" classes.
+  - **Ids:** `vst3:` and the class id in hex, read in canonical order, so Windows (COM byte order)
+    and Linux name a plugin the same.
+  - **Opening:** the component and processor, and the controller: the same object, or a separate one
+    connected with `IConnectionPoint`.
+  - **Buses:** every bus is active, with its real channel count. Extra inputs get silence, extra
+    outputs a scratch buffer. LSP divides by zero otherwise.
+  - **Order:** state is restored after `setupProcessing`/`setActive` (LSP crashes before).
+  - **Parameters:** in plain units (0..1, or 0..steps). Moves in the plugin's window come in through
+    `performEdit` and reach the processor through atomic flags. "MIDI CC n|m" parameters (JUCE and LSP
+    add thousands, for MIDI mapping) are hidden.
+  - **State:** `TDV3` + the component's + the controller's.
+  - **Messages and attribute lists:** implemented (with real reference counts), because DPF plugins
+    assert without them.
+- **Checked against real plugins** (Arch packages unpacked into a scratch folder, signatures verified):
+  - **VST3:** 204 from LSP, Dragonfly, Dexed and JC303: 194 open, process, save and reopen. The other
+    10 are LSP's samplers and MIDI triggers, which make no sound with nothing loaded (expected).
+    Dexed and JC303 play notes.
+  - **CLAP:** the same 194 effects still pass after the split.
+- **Tests:** 18 more checks (523):
+  - instruments with a test sine synth: pitch and note end; saving; falling back to a sound
+  - macros and their automation turning a plugin parameter, and the macro list offering it
+  - delay compensation: the synth really is 64 frames late; the note still lands on time; the audio
+    track beside it is untouched
+  - VST3 with `tests/test-vst3.c`: found with its canonical id, opens, -12 dB quarters the level,
+    saves and loads
+  - All pass on Linux and under Wine, the test plugins sitting in a `build/` folder beside the exe.
+- **Not yet:** plugins run in tinydaw's process (a crashing one takes it down). Presets don't carry
+  plugin slots. The plugin's parameter ids aren't used to keep macro links stable. Recording MIDI into
+  a clip on a plugin-only track needs an instrument sound chosen. VST3 windows are embedded only.
+
 ### 2026-11-28: CLAP plugins, a start: effects in the rack
 
 Asked for: start on plug-in support ("whether they're used or not, they're very popular"). The user
@@ -33,7 +101,7 @@ chose CLAP first, then VST3.
 - **UI:** the rack's add list has `Plugin: <name>` for every effect found. A plugin slot shows up to 64
   of its non-hidden parameters as sliders, with the plugin's own value text. Missing plugins pass
   sound through and say which id they want.
-- **Not yet:** plugin GUIs, instruments, latency compensation, rescans, automation and macros on
+- **Not yet** (as of this entry; see the one above): plugin GUIs, instruments, latency compensation, rescans, automation and macros on
   plugin parameters, presets carrying plugins (preset files drop plugin slots), and scanning out of
   process (a crashing plugin takes tinydaw down with it).
 - **Checked against real plugins:** Arch's `lsp-plugins-clap` and `dragonfly-reverb-clap`, unpacked

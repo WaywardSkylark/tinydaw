@@ -642,8 +642,28 @@ void layout(void)
     L.ruler = 44;                       /* bar numbers above, minutes:seconds below */
     L.status = 26;
     L.pane_x = 70;                      /* RAIL_W: the category rail is on the far left */
-    L.pane_w = theory_open || pads_open || drums_open || mixer_open || vis_open || sounds_open ? PANE_W : settings_open ? 440 : 0;
-    L.left = L.pane_x + L.pane_w;
+    panes_fix();
+    int pf = panel_focused();
+    L.pane_w = pf >= 0 ? panel_width(pf, 1) : 0;
+    L.pane2_w = pf >= 0 && pane_other >= 0 ? panel_width(pane_other, 1) : 0;
+    int over = RAIL_W + L.pane_w + L.pane2_w + 520 - W;   /* widened panels give the room back first */
+    if (over > 0 && L.pane2_w) {
+        int give = L.pane2_w - panel_width(pane_other, 0);
+        give = give < over ? give : over;
+        L.pane2_w -= give;
+        over -= give;
+    }
+    if (over > 0 && L.pane_w) {
+        int give = L.pane_w - panel_width(pf, 0);
+        L.pane_w -= give < over ? give : over;
+    }
+    if (L.pane2_w && !pane_other_right) {
+        L.pane2_x = L.pane_x;
+        L.pane_x += L.pane2_w;
+    } else {
+        L.pane2_x = L.pane_x + L.pane_w;
+    }
+    L.left = RAIL_W + L.pane_w + L.pane2_w;
     L.tl_x = L.left + L.head;
     L.tl_w = W - L.tl_x;
     L.arr = 22;                         /* the arranger strip: the song's sections */
@@ -1046,8 +1066,9 @@ void group_remember(void)
 /* the library list is showing and the pointer is over it (a drop target for clips) */
 int over_library(void)
 {
-    return sounds_open && sounds_sub == 0 && L.pane_w && mx >= L.pane_x && mx < L.pane_x + L.pane_w && my >= L.top &&
-           my < H - L.status;
+    if (my < L.top || my >= H - L.status || sounds_sub != 0) return 0;
+    if (sounds_open && L.pane_w && mx >= L.pane_x && mx < L.pane_x + L.pane_w) return 1;
+    return pane_other == RI_SOUNDS && L.pane2_w && mx >= L.pane2_x && mx < L.pane2_x + L.pane2_w;
 }
 
 void group_place(long df, int dt)

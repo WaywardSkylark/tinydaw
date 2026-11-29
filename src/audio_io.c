@@ -225,7 +225,7 @@ double rec_offset(void) { return rec_offset_ms >= 0 ? rec_offset_ms : rec_offset
 /* Each frame: the input open while it's wanted, its meter, and anything new into the take. */
 void input_update(void)
 {
-    int want = armed_track() >= 0 || (settings_open && settings_sub == 1) || mic.on;
+    int want = armed_track() >= 0 || (panel_shown(RI_SETTINGS) && settings_sub == 1) || mic.on;
     if (want && !cap_dev && !cap_fake) {
         static Uint32 tried;                    /* don't hammer a missing device */
         if (!tried || SDL_GetTicks() - tried > 3000) {

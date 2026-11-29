@@ -30,6 +30,9 @@ Everything tinydaw does, panel by panel. New here? Start with [Your first minute
 - **The rail** down the left holds Create, Theory, Pads, Drums, Mixer, Visual and Settings. Each
   opens a panel with its own tabs. Click the open one again, or press **Ctrl+B**, to hide it and give
   the timeline the full width. **Ctrl+1** to **Ctrl+7** open them from the keyboard.
+  **Shift+click** (or right-click) a second one to open it beside the first, when the window is wide
+  enough. Click inside a panel to give it the keys (it gets a coloured line along its top); click its
+  rail button to close it. Drag a panel's right edge to make it wider.
 - **The timeline:** tracks down the side, bars and minutes:seconds along the top.
 - **Tooltips:** hold the mouse still over anything for a moment and it says what it is and how to
   use it (turn them off in Settings > Look).

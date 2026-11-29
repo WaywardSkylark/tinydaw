@@ -5,6 +5,40 @@ what was decided along the way. Newest first. It's here to give context to whoev
 next. The manual (`docs/manual.md`) says how things work for users; this says why they're built the
 way they are.
 
+## Unreleased
+
+### 2026-11-29: Two panels side by side
+
+Asked for: Krita-style docking, started small: two rail panels open at once, so you can see whether
+that's better before building tabs and drag-to-dock.
+
+- **Using it:** Shift+click (or right-click) a rail button to open that panel beside the open one. A
+  click inside a panel gives it the keys. Clicking the side panel's rail button closes it, and closing
+  the focused one leaves the other in its place. Ctrl+B hides both and brings both back. Each panel's
+  right edge drags it up to `PANE_EXTRA_MAX` (320) wider.
+- **How it's drawn:** the focused panel is still the one whose `*_open` flag is set, so the ~50 places
+  that ask "is the Mixer open?" didn't change. The other one is `pane_other` (`pane_other_right` says
+  which side it's on). `pane_beside_run` (panels.c) draws it by setting only its flag and moving its
+  rectangle into `L.pane_x`/`L.pane_w`, then puts both back. While that's going on (`pane_swapped`),
+  `open_panel`/`show_panel` only record what was asked, and it's done afterwards. Asking for the
+  focused panel changes nothing, asking for another turns the side panel into it, and closing itself
+  closes just that one. Without this, the Pads menu's "Settings" with Pads beside Settings closed Pads.
+- **Layout:** `layout()` places both (`L.pane2_x`/`L.pane2_w`). If the window can't fit the rail, both
+  panels and 520 of timeline, widened panels give the room back first. `frame()` checks the screen's
+  usable width whenever the pair or the interface size changes (`panes_check_room`), so a saved pair
+  from a bigger screen or a smaller interface size closes the side panel instead of growing the window
+  past the screen.
+- **Input:** keys go to the focused panel only, because Pads and Drums both take letter keys. Clicking
+  the side panel focuses it before anything else sees the click (`pane_focus_other`). The wheel
+  scrolls the panel under the pointer. The focused panel gets a 3px accent line along its top. On the
+  rail, the side panel's button is lit but without the accent bar (in shaped themes it looks hovered).
+- **Saved:** `panel_beside` and `panel_extra` lines in the settings file.
+- **Tests:** 13 self-test checks: opening beside, focus moving on click, Page Down and the wheel,
+  the edge drag, Ctrl+B, closing either one, the three requests from inside the side panel, and the
+  room check. `TINYDAW_SHOT_BESIDE=n[,1]` screenshots a panel beside the open one (widened with `,1`).
+- **Next, if this earns it:** tabs in a slot, drag-to-dock onto edges, a top/bottom split for a third
+  panel.
+
 ## 0.9.0 (released 2026-11-28)
 
 ### 2026-11-28: Plugins: their windows, instruments, macros, delay compensation, and VST3

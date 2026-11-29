@@ -421,16 +421,9 @@ void key(SDL_Keysym k)
         case SDLK_COMMA:
             open_panel(RI_SETTINGS);
             return;
-        case SDLK_b: {                  /* hide the panel, or bring the last one back */
-            int any = 0;
-            for (int i = 0; i < RI_COUNT; i++) any |= *RAIL_FLAG[i];
-            if (any) {
-                for (int i = 0; i < RI_COUNT; i++) *RAIL_FLAG[i] = 0;
-            } else {
-                open_panel(last_panel);
-            }
+        case SDLK_b:                    /* hide the panels, or bring the last ones back */
+            panes_hide_toggle();
             return;
-        }
         case SDLK_q:
             request(ACT_QUIT, NULL);
             return;

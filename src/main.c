@@ -548,6 +548,16 @@ int main(int argc, char **argv)
             theory_open = 1;
             sscanf(th, "%d,%d,%d", &theory_tab, &th_root, &th_scale);
         }
+        if (getenv("TINYDAW_SHOT_BESIDE")) {     /* "n": panel n open beside the other one (n,1: and widened) */
+            int o = -1, wide = 0;
+            sscanf(getenv("TINYDAW_SHOT_BESIDE"), "%d,%d", &o, &wide);
+            panes_fix();
+            if (o >= 0 && o < RI_COUNT && o != panel_focused()) {
+                pane_other = o;
+                pane_other_right = 1;
+                if (wide) pane_extra[o] = 160;
+            }
+        }
         frame();
         if (getenv("TINYDAW_SHOT_CLICK")) {      /* "x,y": click there first (opens a list, a menu...) */
             int cx = 0, cy = 0;

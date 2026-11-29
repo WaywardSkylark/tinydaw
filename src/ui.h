@@ -75,7 +75,7 @@ typedef struct {
     double *num, nmin, nmax, nstep, norig;
     int *inum, iorig, imin, imax;
 } T_drag;
-typedef struct { int top, left, head, ruler, arr, chd, status, lane_h, auto_h, tl_x, tl_w, lanes_y, pane_x, pane_w; } T_L;
+typedef struct { int top, left, head, ruler, arr, chd, status, lane_h, auto_h, tl_x, tl_w, lanes_y, pane_x, pane_w, pane2_x, pane2_w; } T_L;
 /* Theory pane state */
 #define PANE_W 480
 enum { RI_SOUNDS, RI_THEORY, RI_PADS, RI_DRUMS, RI_MIXER, RI_VISUAL, RI_SETTINGS, RI_COUNT };
@@ -909,6 +909,24 @@ void show_draw(void);
 void show_toggle(void);
 void open_panel(int which);
 void show_panel(int which);
+/* Two panels side by side: the focused one is the one whose RAIL_FLAG is set (everything that asks
+ * "is the Mixer open?" sees that one); pane_other is drawn beside it with the flags swapped. */
+extern int pane_other, pane_other_right, pane_extra[RI_COUNT];
+#define PANE_EXTRA_MAX 320
+int panel_focused(void);
+int panel_width(int which, int with_extra);
+int panel_shown(int which);
+void panes_fix(void);
+void open_beside(int which);
+void pane_focus_other(void);
+void panes_hide_toggle(void);
+SDL_Rect pane_other_rect(void);
+void panes_edges(void);
+void panes_edge_mark(void);
+extern int pane_swapped;
+void pane_beside_run(void (*fn)(void));
+int panes_fit(int screen_px);
+void panes_check_room(int screen_px);
 void rail_icon(int kind, int cx, int cy, Col c);
 void rail(void);
 SDL_Rect panel_rect(void);

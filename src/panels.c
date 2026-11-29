@@ -4,18 +4,251 @@
 int *const RAIL_FLAG[RI_COUNT] = {&sounds_open, &theory_open, &pads_open, &drums_open, &mixer_open, &vis_open, &settings_open};
 const char *const RAIL_NAME[RI_COUNT] = {"Create", "Theory", "Pads", "Drums", "Mixer", "Visual", "Settings"};
 int last_panel = RI_SOUNDS;
+int pane_other = -1;                /* the second panel, shown beside the focused one (-1: none) */
+int pane_other_right = 1;           /* it's to the right of the focused one (0: to its left) */
+int pane_extra[RI_COUNT];           /* how much wider than usual each panel has been dragged */
+static int pane_hidden_other = -1;  /* Ctrl+B remembers the second panel, to bring it back */
+/* While the panel beside is drawn its flag stands in for the focused one's, so a panel it asks to open
+ * (or itself to close) can't be acted on then: it's kept here and done once the flags are back. */
+int pane_swapped;
+static int pane_req = -1, pane_req_close;
 
-void open_panel(int which)        /* toggles it; the others close */
+/* the order the panes are drawn in when more than one flag is set: the first is the focused one */
+static const int PANE_ORDER[RI_COUNT] = {RI_THEORY, RI_PADS, RI_DRUMS, RI_MIXER, RI_VISUAL, RI_SETTINGS, RI_SOUNDS};
+
+int panel_focused(void)
 {
+    for (int k = 0; k < RI_COUNT; k++)
+        if (*RAIL_FLAG[PANE_ORDER[k]]) return PANE_ORDER[k];
+    return -1;
+}
+
+/* a panel's width: its usual one, plus what it's been dragged wider by (with_extra) */
+int panel_width(int which, int with_extra)
+{
+    int w = which == RI_SETTINGS ? 440 : PANE_W, e = with_extra ? pane_extra[which] : 0;
+    return w + (e < 0 ? 0 : e > PANE_EXTRA_MAX ? PANE_EXTRA_MAX : e);
+}
+
+int panel_shown(int which) { return which >= 0 && which < RI_COUNT && (*RAIL_FLAG[which] || pane_other == which); }
+
+/* keeps the two in order: with the focused panel closed, the one beside it takes its place */
+void panes_fix(void)
+{
+    if (pane_swapped) return;
+    if (pane_other < 0 || pane_other >= RI_COUNT) pane_other = -1;
+    int f = panel_focused();
+    if (f < 0 && pane_other >= 0) {
+        *RAIL_FLAG[pane_other] = 1;
+        last_panel = pane_other;
+        pane_other = -1;
+    } else if (pane_other == f) {
+        pane_other = -1;
+    }
+    if (pane_other >= 0) *RAIL_FLAG[pane_other] = 0;
+}
+
+void open_panel(int which)        /* toggles it; the others close (but not the one beside it) */
+{
+    if (pane_swapped) {           /* asked by the panel beside: done after it's drawn */
+        if (*RAIL_FLAG[which]) pane_req_close = 1;
+        else pane_req = which;
+        return;
+    }
+    if (which == pane_other) {    /* the one beside: it closes */
+        pane_other = -1;
+        settings_save();
+        return;
+    }
     int was = *RAIL_FLAG[which];
     for (int i = 0; i < RI_COUNT; i++) *RAIL_FLAG[i] = 0;
     *RAIL_FLAG[which] = !was;
     if (!was) last_panel = which;
+    panes_fix();
 }
 
 void show_panel(int which)        /* opens it (never closes it); the others close */
 {
-    if (!*RAIL_FLAG[which]) open_panel(which);
+    if (pane_swapped) {
+        if (!*RAIL_FLAG[which]) pane_req = which;
+        return;
+    }
+    if (which == pane_other) pane_focus_other();
+    else if (!*RAIL_FLAG[which]) open_panel(which);
+}
+
+/* Shift+click or right-click on the rail: the panel opens beside the focused one (or closes, if it's there) */
+void open_beside(int which)
+{
+    if (pane_swapped) return;
+    int f = panel_focused();
+    if (which == pane_other) {
+        open_panel(which);
+        return;
+    }
+    if (f < 0) {
+        open_panel(which);
+        return;
+    }
+    if (which == f) {
+        status("%s is already open: Shift+click another panel to open it beside %s", RAIL_NAME[which], RAIL_NAME[which]);
+        return;
+    }
+    int need = RAIL_W + panel_width(f, 0) + panel_width(which, 0) + 520;
+    SDL_Rect b;
+    if (!headless && !ui_offscreen && win && SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(win), &b) == 0 && b.w > 0 &&
+        need * ui_user > b.w) {
+        status("No room for two panels: they need a window %d wide at this interface size", (int)(need * ui_user));
+        return;
+    }
+    pane_other = which;
+    pane_other_right = 1;
+    *RAIL_FLAG[which] = 0;
+    settings_save();
+    status("%s beside %s: click a panel to work in it, drag its right edge to widen it", RAIL_NAME[which], RAIL_NAME[f]);
+}
+
+/* the panel beside becomes the focused one (it gets the keys), and stays where it is on screen */
+void pane_focus_other(void)
+{
+    int f = panel_focused(), o = pane_other;
+    if (o < 0 || pane_swapped) return;
+    for (int i = 0; i < RI_COUNT; i++) *RAIL_FLAG[i] = 0;
+    *RAIL_FLAG[o] = 1;
+    last_panel = o;
+    pane_other = f;
+    pane_other_right = !pane_other_right;
+    panes_fix();
+}
+
+void panes_hide_toggle(void)      /* Ctrl+B: hide the panels, or bring back the ones that were open */
+{
+    int any = pane_other >= 0;
+    for (int i = 0; i < RI_COUNT; i++) any |= *RAIL_FLAG[i];
+    if (any) {
+        pane_hidden_other = pane_other;
+        pane_other = -1;
+        for (int i = 0; i < RI_COUNT; i++) *RAIL_FLAG[i] = 0;
+    } else {
+        open_panel(last_panel);
+        if (pane_hidden_other >= 0 && pane_hidden_other != last_panel) pane_other = pane_hidden_other;
+        pane_hidden_other = -1;
+        panes_fix();
+    }
+}
+
+/* Runs fn with the panel beside standing in as the open one (its flag the only one set, its
+ * rectangle in L.pane_x/L.pane_w), then puts everything back and does what it asked for. */
+void pane_beside_run(void (*fn)(void))
+{
+    if (pane_other < 0 || pane_swapped) return;
+    int keep[RI_COUNT], keep_last = last_panel, px = L.pane_x, pw = L.pane_w;
+    for (int i = 0; i < RI_COUNT; i++) {
+        keep[i] = *RAIL_FLAG[i];
+        *RAIL_FLAG[i] = i == pane_other;
+    }
+    L.pane_x = L.pane2_x;
+    L.pane_w = L.pane2_w;
+    pane_req = -1;
+    pane_req_close = 0;
+    pane_swapped = 1;
+    fn();
+    pane_swapped = 0;
+    L.pane_x = px;
+    L.pane_w = pw;
+    last_panel = keep_last;
+    for (int i = 0; i < RI_COUNT; i++) *RAIL_FLAG[i] = keep[i];
+    if (pane_req_close) {
+        pane_other = -1;
+    } else if (pane_req >= 0) {
+        if (pane_req == panel_focused()) {
+            /* already open (it only looked closed from beside) */
+        } else if (pane_req == pane_other) {
+            pane_focus_other();
+        } else {
+            pane_other = pane_req;   /* the panel beside turns into the one it asked for */
+            *RAIL_FLAG[pane_other] = 0;
+        }
+    }
+    pane_req = -1;
+    pane_req_close = 0;
+    panes_fix();
+    layout();
+}
+
+/* Two panels need the rail, both and a usable timeline across: is there room on a screen that wide
+ * (in pixels) at the interface size? With no room the one beside closes (a saved layout from a
+ * bigger screen or a smaller interface size). */
+int panes_fit(int screen_px)
+{
+    int f = panel_focused();
+    if (f < 0 || pane_other < 0 || screen_px <= 0) return 1;
+    return (RAIL_W + panel_width(f, 0) + panel_width(pane_other, 0) + 520) * ui_user <= screen_px;
+}
+
+void panes_check_room(int screen_px)
+{
+    if (panes_fit(screen_px)) return;
+    status("%s closed: no room for two panels side by side at this interface size", RAIL_NAME[pane_other]);
+    pane_other = -1;
+}
+
+SDL_Rect pane_other_rect(void) { return (SDL_Rect){L.pane2_x, L.top, L.pane2_w, H - L.top - L.status}; }
+
+/* Each panel's right edge can be dragged to make it wider (as far as the timeline can spare).
+ * Runs before anything else in the frame takes the click; panes_edge_mark draws the edge after. */
+static int edge_over = -1, edge_drag = -1;
+
+void panes_edges(void)
+{
+    static int dx0, de0, cursor_set;
+    int f = panel_focused();
+    int ef = L.pane_w ? L.pane_x + L.pane_w : -100, eo = L.pane2_w ? L.pane2_x + L.pane2_w : -100;
+    edge_over = -1;
+    if (drag.kind == D_NONE && my >= L.top && my < H - L.status) {
+        if (mx >= ef - 1 && mx < ef + 4) edge_over = f;
+        else if (mx >= eo - 1 && mx < eo + 4) edge_over = pane_other;
+    }
+    if (edge_drag < 0 && edge_over >= 0 && lpress) {
+        edge_drag = edge_over;
+        dx0 = mx;
+        de0 = pane_extra[edge_drag] < 0 ? 0 : pane_extra[edge_drag];
+        lpress = 0;
+    }
+    if (edge_drag >= 0) {
+        if (!ldown || (edge_drag != f && edge_drag != pane_other)) {
+            edge_drag = -1;
+            settings_save();
+        } else {
+            int beside = edge_drag == f ? L.pane2_w : L.pane_w;
+            int room = W - RAIL_W - 520 - panel_width(edge_drag, 0) - beside;
+            int e = de0 + mx - dx0;
+            if (e > room) e = room;
+            if (e > PANE_EXTRA_MAX) e = PANE_EXTRA_MAX;
+            if (e < 0) e = 0;
+            if (e != pane_extra[edge_drag]) {
+                pane_extra[edge_drag] = e;
+                layout();
+            }
+        }
+    }
+    int want = edge_drag >= 0 || edge_over >= 0;
+    if (want) {
+        SDL_SetCursor(cur_resize);
+        tip((SDL_Rect){mx - 3, L.top, 7, H - L.top - L.status}, "Drag to make the panel wider or narrower");
+    } else if (cursor_set) {
+        SDL_SetCursor(cur_arrow);
+    }
+    cursor_set = want;
+}
+
+void panes_edge_mark(void)
+{
+    int p = edge_drag >= 0 ? edge_drag : edge_over;
+    if (pane_other >= 0 && L.pane2_w) fill((SDL_Rect){L.pane_x, L.top, L.pane_w, 3}, ACCENT);   /* which one has the keys */
+    if (p < 0) return;
+    int x = p == pane_other ? L.pane2_x + L.pane2_w : L.pane_x + L.pane_w;
+    fill((SDL_Rect){x - 1, L.top, 3, H - L.top - L.status}, ACCENT);
 }
 
 void rail_icon(int kind, int cx, int cy, Col c)
@@ -92,15 +325,15 @@ void rail(void)
             "Mixer (Ctrl+5): levels, effects, the master, and the mixing console",
             "Visual (Ctrl+6): spectrum, waveform, meters and the full-screen show",
             "Settings (Ctrl+7): look and size, audio, inputs, keys"};
-        tip(b, "%s", RTIPS[i]);
-        int on = *RAIL_FLAG[i], hov = hit(b) && drag.kind == D_NONE;
+        tip(b, "%s. Shift+click or right-click: open it beside the open panel", RTIPS[i]);
+        int on = panel_shown(i), hov = hit(b) && drag.kind == D_NONE, beside = i == pane_other;
         if (ST.shaped) {
-            if (on) shape_fill(b, ST.rail_on, ST.rail_on, ST.radius, theme_kind == THEME_AERO);
-            else if (hov) shape_fill(b, alpha(rgb(255, 255, 255), 50), alpha(rgb(255, 255, 255), 30), ST.radius, 0);
+            if (on && !beside) shape_fill(b, ST.rail_on, ST.rail_on, ST.radius, theme_kind == THEME_AERO);
+            else if (hov || beside) shape_fill(b, alpha(rgb(255, 255, 255), 50), alpha(rgb(255, 255, 255), 30), ST.radius, 0);
         } else if (on || hov) {
             fill(b, on ? PANEL3 : PANEL2);
         }
-        if (on && !ST.shaped) fill((SDL_Rect){0, y + 6, 3, 44}, ACCENT);
+        if (on && !beside && !ST.shaped) fill((SDL_Rect){0, y + 6, 3, 44}, ACCENT);   /* the one with the keys */
         Col rtext = ST.shaped ? ST.rail_text : TEXT, rdim = ST.shaped ? ST.rail_dim : DIM;
         Col c = on ? (theme_kind == THEME_BLENDER ? rgb(255, 255, 255) : ACCENT) : hov ? rtext : rdim;
         rail_icon(i, RAIL_W / 2, y + 20, c);
@@ -119,8 +352,12 @@ void rail(void)
         Col label = on ? (ST.shaped ? (theme_kind == THEME_BLENDER ? rgb(255, 255, 255) : TEXT) : TEXT) : rdim;
         text(RAIL_W / 2 - text_w(RAIL_NAME[i]) / 2, y + 36, RAIL_NAME[i], label);
         if (hov && lpress) {
-            open_panel(i);
+            if (mods & KMOD_SHIFT) open_beside(i);
+            else open_panel(i);
             lpress = 0;
+        } else if (hov && rpress) {
+            open_beside(i);
+            rpress = 0;
         }
     }
 }
@@ -2042,6 +2279,9 @@ void settings_save(void)
     fprintf(f, "metronome %d %d %d %d %d %d %.3f\n", MET.on, MET.sound, MET.sub, MET.accent, MET.countin,
             MET.countin_rec_only, MET.volume);
     fprintf(f, "show %d %d %.0f\n", show_scene, show_cycle, show_each);
+    fprintf(f, "panel_beside %d %d\npanel_extra", pane_other, pane_other_right);
+    for (int i = 0; i < RI_COUNT; i++) fprintf(f, " %d", pane_extra[i]);
+    fprintf(f, "\n");
     fclose(f);
 }
 
@@ -2062,6 +2302,17 @@ void settings_load(void)
         else if (sscanf(line_, "rec_offset %lf", &rec_offset_ms) == 1) rec_offset_ms = rec_offset_ms > 500 ? 500 : rec_offset_ms;
         else if (!strncmp(line_, "audio_output ", 13)) snprintf(audio_out, sizeof audio_out, "%.255s", line_ + 13);
         else if (sscanf(line_, "panel %d", &v) == 1 && v >= 0 && v < RI_COUNT) last_panel = v;
+        else if (!strncmp(line_, "panel_beside ", 13)) {
+            int o, r;
+            if (sscanf(line_, "panel_beside %d %d", &o, &r) == 2 && o >= -1 && o < RI_COUNT) {
+                pane_other = o;
+                pane_other_right = r != 0;
+            }
+        } else if (!strncmp(line_, "panel_extra", 11)) {
+            const char *q = line_ + 11;
+            for (int i = 0, n; i < RI_COUNT && sscanf(q, "%d%n", &v, &n) == 1; i++, q += n)
+                pane_extra[i] = v < 0 ? 0 : v > PANE_EXTRA_MAX ? PANE_EXTRA_MAX : v;
+        }
         else if (!strncmp(line_, "show ", 5)) {
             int sc, cy;
             double each;

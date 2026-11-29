@@ -91,6 +91,11 @@ double test_rms(const float *b, long a, long e, int ch)   /* ch 0 left, 1 right,
     return n ? sqrt(sum / n) : 0;
 }
 
+/* what a panel does from inside: the Pads menu's "Settings" (live.c), its own button to close, and another panel */
+static void beside_asks_settings(void) { if (!settings_open) open_panel(RI_SETTINGS); }
+static void beside_asks_mixer(void) { show_panel(RI_MIXER); }
+static void beside_closes_itself(void) { open_panel(RI_PADS); }
+
 int selftest(void)
 {
     GenParams g = {WAVE_SINE, 69, 2.0, 0.5, 5, 50, 440};
@@ -740,6 +745,95 @@ int selftest(void)
         sim(RAIL_W / 2, L.top + 6 + RI_VISUAL * 62 + 20, 1, 0, 0, 0);
         sim(RAIL_W / 2, L.top + 6 + RI_VISUAL * 62 + 20, 0, 1, 0, 0);
         check(!vis_open, "and clicking it again hides it");
+
+        /* two panels side by side: Shift+click opens one beside, a click picks which one has the keys */
+        open_panel(RI_MIXER);
+        frame();
+        int rail_theory_y = L.top + 6 + RI_THEORY * 62 + 20;
+        sim(RAIL_W / 2, rail_theory_y, 1, 0, 0, KMOD_SHIFT);
+        sim(RAIL_W / 2, rail_theory_y, 0, 1, 0, 0);
+        frame();
+        check(mixer_open && !theory_open && pane_other == RI_THEORY && L.pane2_w == PANE_W && L.pane2_x == L.pane_x + L.pane_w &&
+              L.left == RAIL_W + 2 * PANE_W, "Shift+click on the rail opens a second panel beside the first");
+        int theory_x = L.pane2_x;
+        sim(L.pane2_x + L.pane2_w / 2, H - L.status - 4, 1, 0, 0, 0);
+        sim(L.pane2_x + L.pane2_w / 2, H - L.status - 4, 0, 1, 0, 0);
+        check(theory_open && !mixer_open && pane_other == RI_MIXER && L.pane_x == theory_x,
+              "clicking the panel beside gives it the keys, and it stays where it was");
+        th_scroll = 0;
+        mixer_scroll = 0;
+        kk.sym = SDLK_PAGEDOWN;
+        kk.mod = 0;
+        key(kk);
+        frame();
+        check(th_scroll > 0 && mixer_scroll == 0, "Page Down scrolls the focused panel, not the other");
+        th_scroll = 0;
+        frame();
+        mx = L.pane_x + L.pane_w - 4;
+        my = H - L.status - 4;
+        lpress = rpress = 0;
+        wheel_y = -1;
+        frame();
+        wheel_y = 0;
+        check(th_scroll > 0 && theory_open, "the wheel scrolls the panel under the pointer");
+        int ww0, wh0;
+        SDL_GetWindowSize(win, &ww0, &wh0);
+        SDL_SetWindowSize(win, (int)((RAIL_W + 2 * PANE_W + 520 + 200) * ui_user), wh0);   /* room to widen into */
+        frame();
+        int w_before = L.pane_w, edge = L.pane_x + L.pane_w;
+        sim_drag(edge + 1, L.top + 200, edge + 101, L.top + 200, 0);
+        frame();
+        check(pane_extra[RI_THEORY] == 100 && L.pane_w == w_before + 100 && L.left == RAIL_W + 2 * PANE_W + 100,
+              "dragging a panel's right edge widens it");
+        if (pane_extra[RI_THEORY] != 100) fprintf(stderr, "  (W %d, extra %d, pane %d+%d, other %d+%d)\n", W, pane_extra[RI_THEORY], L.pane_x, L.pane_w, L.pane2_x, L.pane2_w);
+        SDL_SetWindowSize(win, ww0, wh0);
+        pane_extra[RI_THEORY] = 0;
+        frame();
+        kk.sym = SDLK_b;
+        kk.mod = KMOD_CTRL;
+        key(kk);
+        frame();
+        check(!theory_open && !mixer_open && pane_other < 0 && L.left == RAIL_W, "Ctrl+B hides both panels");
+        key(kk);
+        frame();
+        check(theory_open && pane_other == RI_MIXER, "and brings both back");
+        sim(RAIL_W / 2, L.top + 6 + RI_MIXER * 62 + 20, 1, 0, 0, 0);
+        sim(RAIL_W / 2, L.top + 6 + RI_MIXER * 62 + 20, 0, 1, 0, 0);
+        check(theory_open && pane_other < 0, "clicking the rail button of the panel beside closes just that one");
+        open_beside(RI_PADS);
+        frame();
+        open_panel(RI_THEORY);
+        frame();
+        check(pads_open && pane_other < 0 && L.pane_w == PANE_W, "closing the focused panel leaves the other in its place");
+        open_panel(RI_SETTINGS);
+        open_beside(RI_PADS);
+        frame();
+        pane_beside_run(beside_asks_settings);
+        frame();
+        check(settings_open && pane_other == RI_PADS, "a panel beside asking for the focused one changes nothing (Pads stays beside Settings)");
+        pane_beside_run(beside_asks_mixer);
+        frame();
+        check(settings_open && pane_other == RI_MIXER && !mixer_open, "a panel beside asking for another panel turns into it");
+        open_beside(RI_PADS);
+        frame();
+        pane_beside_run(beside_closes_itself);
+        frame();
+        check(settings_open && pane_other < 0, "a panel beside closing itself closes just that one");
+        open_panel(RI_MIXER);
+        open_beside(RI_THEORY);
+        frame();
+        float ui_keep = ui_user;
+        ui_user = 1.25f;
+        int fit_big = panes_fit(1600);
+        ui_user = 1.0f;
+        int fit_100 = panes_fit(1600);
+        ui_user = 1.25f;
+        panes_check_room(1600);
+        ui_user = ui_keep;
+        frame();
+        check(!fit_big && fit_100 && mixer_open && pane_other < 0,
+              "two panels on a 1600-wide screen fit at 100% but not at 125%, and then the one beside closes");
+        open_panel(RI_VISUAL);
         Col bg_dark = BG;
         theme_apply(1);
         check(BG.r > 200 && TEXT.r < 60, "the light theme is light, with dark text");

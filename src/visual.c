@@ -81,7 +81,7 @@ void vis_update(void)
     float blev[MAX_BUSES][2];
     mixer_bus_levels(MX, blev);
     for (int b = 0; b < MAX_BUSES; b++) meter_feed(&bus_meter[b], fmaxf(blev[b][0], blev[b][1]), dt);
-    if (!vis_open && !show_open) return;
+    if (!panel_shown(RI_VISUAL) && !show_open) return;
     static int smooth_ready;
     if (!smooth_ready) {                                  /* start from silence, not full scale */
         for (int k = 0; k < VIS_FFT / 2; k++) vis_smooth[k] = -140;

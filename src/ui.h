@@ -913,6 +913,10 @@ void show_panel(int which);
  * "is the Mixer open?" sees that one); pane_other is drawn beside it with the flags swapped. */
 extern int pane_other, pane_other_right, pane_extra[RI_COUNT];
 #define PANE_EXTRA_MAX 320
+/* the narrowest the timeline gets beside one panel, and beside two (two fit a 1536-wide screen:
+ * 1920 at 125%) */
+#define TL_MIN_ONE 520
+#define TL_MIN_TWO 400
 int panel_focused(void);
 int panel_width(int which, int with_extra);
 int panel_shown(int which);

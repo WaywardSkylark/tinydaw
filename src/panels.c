@@ -94,18 +94,18 @@ void open_beside(int which)
         status("%s is already open: Shift+click another panel to open it beside %s", RAIL_NAME[which], RAIL_NAME[which]);
         return;
     }
-    int need = RAIL_W + panel_width(f, 0) + panel_width(which, 0) + 520;
+    int need = RAIL_W + panel_width(f, 0) + panel_width(which, 0) + TL_MIN_TWO;
     SDL_Rect b;
     if (!headless && !ui_offscreen && win && SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(win), &b) == 0 && b.w > 0 &&
         need * ui_user > b.w) {
-        status("No room for two panels: they need a window %d wide at this interface size", (int)(need * ui_user));
+        status("No room for two panels on this screen");
         return;
     }
     pane_other = which;
     pane_other_right = 1;
     *RAIL_FLAG[which] = 0;
     settings_save();
-    status("%s beside %s: click a panel to work in it, drag its right edge to widen it", RAIL_NAME[which], RAIL_NAME[f]);
+    status("%s opened beside %s", RAIL_NAME[which], RAIL_NAME[f]);
 }
 
 /* the panel beside becomes the focused one (it gets the keys), and stays where it is on screen */
@@ -183,13 +183,13 @@ int panes_fit(int screen_px)
 {
     int f = panel_focused();
     if (f < 0 || pane_other < 0 || screen_px <= 0) return 1;
-    return (RAIL_W + panel_width(f, 0) + panel_width(pane_other, 0) + 520) * ui_user <= screen_px;
+    return (RAIL_W + panel_width(f, 0) + panel_width(pane_other, 0) + TL_MIN_TWO) * ui_user <= screen_px;
 }
 
 void panes_check_room(int screen_px)
 {
     if (panes_fit(screen_px)) return;
-    status("%s closed: no room for two panels side by side at this interface size", RAIL_NAME[pane_other]);
+    status("%s closed: no room for two panels on this screen", RAIL_NAME[pane_other]);
     pane_other = -1;
 }
 
@@ -221,7 +221,7 @@ void panes_edges(void)
             settings_save();
         } else {
             int beside = edge_drag == f ? L.pane2_w : L.pane_w;
-            int room = W - RAIL_W - 520 - panel_width(edge_drag, 0) - beside;
+            int room = W - RAIL_W - (beside ? TL_MIN_TWO : TL_MIN_ONE) - panel_width(edge_drag, 0) - beside;
             int e = de0 + mx - dx0;
             if (e > room) e = room;
             if (e > PANE_EXTRA_MAX) e = PANE_EXTRA_MAX;

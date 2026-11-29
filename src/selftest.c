@@ -826,11 +826,12 @@ int selftest(void)
         ui_user = 1.25f;
         int fit_big = panes_fit(1600);
         ui_user = 1.0f;
-        int fit_100 = panes_fit(1600);
+        int fit_100 = panes_fit(1600), fit_1536 = panes_fit(1536), fit_1366 = panes_fit(1366);
         ui_user = 1.25f;
         panes_check_room(1600);
         ui_user = ui_keep;
         frame();
+        check(fit_1536 && !fit_1366, "two panels fit a 1536-wide screen (1920 at 125%), not a 1366-wide one");
         check(!fit_big && fit_100 && mixer_open && pane_other < 0,
               "two panels on a 1600-wide screen fit at 100% but not at 125%, and then the one beside closes");
         open_panel(RI_VISUAL);

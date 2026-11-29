@@ -5,6 +5,22 @@ what was decided along the way. Newest first. It's here to give context to whoev
 next. The manual (`docs/manual.md`) says how things work for users; this says why they're built the
 way they are.
 
+## 0.9.3 (released 2026-11-29)
+
+### 2026-11-29: Two panels on a 1920x1080 screen at 125%
+
+Asked for: Shift+click did nothing on the Lenovo (1920x1080 at 125% Windows scaling).
+
+- **Cause:** that screen is 1536 points wide. Two panels needed the rail (70), two panels (2 x 480)
+  and the timeline's usual minimum of 520: 1550. `open_beside` refused, and its message was too long
+  for the status bar (the transport buttons cover its end), so nothing seemed to happen.
+- **Fix:** with two panels the timeline's minimum is `TL_MIN_TWO` (400) instead of `TL_MIN_ONE`
+  (520), in `layout`, `frame`'s window minimum, `open_beside`, `panes_fit` and the edge drag. Two
+  panels now need 1430: they fit 1536 (the timeline gets 506) but not 1366. The "no room" and
+  "opened beside" messages are short enough to show whole.
+- **Tests:** one more self-test check (fits 1536, not 1366). Checked by hand with a real Shift+click
+  on the Windows build on that laptop.
+
 ## 0.9.2 (released 2026-11-29)
 
 ### 2026-11-29: Two panels side by side

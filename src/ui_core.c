@@ -646,7 +646,7 @@ void layout(void)
     int pf = panel_focused();
     L.pane_w = pf >= 0 ? panel_width(pf, 1) : 0;
     L.pane2_w = pf >= 0 && pane_other >= 0 ? panel_width(pane_other, 1) : 0;
-    int over = RAIL_W + L.pane_w + L.pane2_w + 520 - W;   /* widened panels give the room back first */
+    int over = RAIL_W + L.pane_w + L.pane2_w + (L.pane2_w ? TL_MIN_TWO : TL_MIN_ONE) - W;   /* widened panels give the room back first */
     if (over > 0 && L.pane2_w) {
         int give = L.pane2_w - panel_width(pane_other, 0);
         give = give < over ? give : over;

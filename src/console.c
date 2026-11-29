@@ -427,7 +427,8 @@ void frame(void)
         }
     }
     int pf = panel_focused();
-    int need = 70 + (pf >= 0 ? panel_width(pf, 0) : 0) + (pf >= 0 && pane_other >= 0 ? panel_width(pane_other, 0) : 0) + 520;
+    int need = 70 + (pf >= 0 ? panel_width(pf, 0) : 0) + (pf >= 0 && pane_other >= 0 ? panel_width(pane_other, 0) : 0) +
+               (pf >= 0 && pane_other >= 0 ? TL_MIN_TWO : TL_MIN_ONE);
     if (min_for != need + (int)(ui_user * 1000) * 10000) {              /* the panel plus a usable timeline */
         min_for = need + (int)(ui_user * 1000) * 10000;
         SDL_SetWindowMinimumSize(win, (int)(need * ui_user), (int)(560 * ui_user));

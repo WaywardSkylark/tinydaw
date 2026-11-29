@@ -15,6 +15,7 @@
 #include "midifile.h"
 #include "compat.h"
 #include <ctype.h>
+#include <limits.h>
 #include <SDL.h>
 #include <SDL_ttf.h>
 #include <math.h>

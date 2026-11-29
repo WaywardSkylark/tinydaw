@@ -2,8 +2,8 @@
 """Writes tinydaw's example songs (examples/*.tdaw).
 
 The songs are made only from what tinydaw can make itself: Generator sounds with velocity layers
-and round-robins, drum patterns (velocity and chance on every step), note clips, sung lines with
-pitch curves, plain tones, pitched and reversed copies, automation, tempo and time signature
+and round-robins, drum patterns (velocity and chance on every step), note clips, lead melodies
+with pitch curves, plain tones, pitched and reversed copies, automation, tempo and time signature
 changes, named sections, and the mixer's effects and dynamics. A project stores recipes, so the files are small
 and every sound is rebuilt when a song opens.
 
@@ -321,13 +321,29 @@ class Song2(Song):
         return len(self.samples) - 1
 
     def vocal(self, name, words, notes, style=VS_CLEAR, singer=KAI, high=0, vibrato=0.45, volume=0.8, bends=()):
-        """notes: (MIDI note, start, length) in beats from the sound's start, one per syllable.
+        """A sung line (the Singer, through eSpeak NG). The example songs play their tunes with line() instead:
+        speech synthesis sung on notes sounds eerie in a finished song. notes: (MIDI note, start, length) in beats from the sound's start, one per syllable.
         bends: the pitch curve, (beat, semitones) points (see shape())."""
         end = max(st + ln for _, st, ln in notes)
         self.samples.append(dict(kind="vocal", name=name, frames=int((end * 60.0 / self.bpm + 0.25) * RATE),
                                  words=words, vnotes=notes, style=style, singer=singer, high=high,
                                  vibrato=vibrato, volume=volume, bends=sorted(bends)))
         return len(self.samples) - 1
+
+    def line(self, name, notes, preset=None, patch=None, macros=(0.5,) * 5, volume=0.8, octave=0, bends=(),
+             vel=0.8):
+        """A melody played by a Generator sound: notes (MIDI note, start, length) in beats, as for vocal().
+        Placing it with clip() writes a note clip of the notes in the stretch placed (offset, beats), with
+        the pitch curve (see shape()) on it."""
+        notes = [(n + 12 * octave, st, ln) for n, st, ln in notes]
+        fields, pnote, psec = PRESETS[preset] if preset else ({}, 60, 1.0)
+        root = pnote
+        longest = max(ln * 60.0 / self.bpm * 2 ** ((n - root) / 12) for n, st, ln in notes)
+        idx = self.synth(name, preset, patch=patch, seconds=max(psec, round(longest + 0.5, 1)), volume=volume,
+                         macros=macros)
+        self.samples[idx].update(line=notes, line_end=max(st + ln for _, st, ln in notes), line_bends=sorted(bends),
+                                 line_vel=vel)
+        return idx
 
     def variant2(self, name, src, semis=0, reverse=0):
         self.samples.append(dict(kind="variant", name=name, frames=self.samples[src]["frames"], src=src, semis=semis,
@@ -336,6 +352,22 @@ class Song2(Song):
 
     # ---- clips, in beats on the tempo map
     def clip(self, sample, track, at, beats=None, offset=0.0, gain=0.0, fade_in=0.0, fade_out=0.0):
+        smp = self.samples[sample]
+        if "line" in smp:                                # a melody: a note clip of the part placed
+            end = smp["line_end"] if beats is None else offset + beats
+            v = smp["line_vel"]
+            notes = [(n, st - offset, min(ln, end - st), v + (0.08 if ln >= 1 else -0.05 if ln < 0.5 else 0))
+                     for n, st, ln in smp["line"] if offset - 1e-6 <= st < end - 1e-6]
+            self.noteclip(sample, track, at, end - offset + (0.5 if beats is None else 0), notes)
+            idx = self._last[0]
+            c = self.clips[idx]
+            fi = self.frame(at + fade_in) - c[2] if fade_in else 0
+            fo = self.frame(at + end - offset) - self.frame(at + end - offset - fade_out) if fade_out else 0
+            self.clips[idx] = c[:5] + (gain, fi, fo) + c[8:]
+            pts = [(b - offset, st) for b, st in smp["line_bends"] if offset <= b <= end + 0.01]
+            if pts:
+                self.bend(pts, keep=1)
+            return
         frames = self.samples[sample]["frames"]
         start = self.frame(at)
         off = self.frame(offset) if offset else 0
@@ -478,7 +510,7 @@ def shape(notes, scoop=1.2, slide=True, fall=3.0):
             pts += [(st - 0.002, 0.0), (st, -scoop), (st + d, 0.0)]
         if slide and nxt and nxt[1] - end < 0.3 and nxt[0] != n and ln > 0.3:
             d = min(0.2, ln / 3)
-            pts += [(end - d, 0.0), (end - 0.002, float(nxt[0] - n))]
+            pts += [(end - d, 0.0), (end - 0.002, float(nxt[0] - n)), (max(end, nxt[1]) + 0.002, 0.0)]
         if fall and (not nxt or nxt[1] - end > 0.2) and ln >= 0.75:
             d = min(0.35, ln / 3)
             pts += [(end - d, 0.0), (end - 0.002, -fall), (end + 0.002, 0.0)]
@@ -501,7 +533,7 @@ def roll(s, sound, track, at, beats, step, gain0=-14.0, gain1=0.0, pitches=None)
 
 # ---------------------------------------------------------------- the songs
 # Every drum part is a pattern in the Drums panel (velocity and a chance on each step, swing), the
-# drums and keys have velocity layers and round-robins, the sung lines have pitch curves, and each
+# drums and keys have velocity layers and round-robins, the lead melodies have pitch curves, and each
 # song's parts are named on the arranger strip.
 
 def kit(s, layered):
@@ -544,9 +576,9 @@ def house():
     impact = s.synth("Impact", "Impact")
     hook_notes = [(76, 0, 1), (74, 1, 1.5), (72, 3, 0.5), (74, 3.5, 0.5), (76, 4, 1), (69, 5, 2.5),
                   (72, 8, 0.5), (74, 8.5, 0.5), (76, 9, 1.5), (79, 11, 0.5), (76, 11.5, 0.5), (74, 12, 0.5), (72, 12.5, 3)]
-    hook = s.vocal("Sung: late train", "Late train, car-ry me home. Ci-ty lights, I'm not a-lone.",
-                   [(n, st, ln * 0.95) for n, st, ln in hook_notes], singer=LUMI, high=1, vibrato=0.4,
-                   bends=shape([(n, st, ln * 0.95) for n, st, ln in hook_notes], scoop=1.0, fall=2.5))
+    hook = s.line("Hook: late train", [(n, st, ln * 0.95) for n, st, ln in hook_notes], "Flute lead",
+                  macros=(0.55, 0.5, 0.5, 0.5, 0.5), bends=shape([(n, st, ln * 0.95) for n, st, ln in hook_notes],
+                                                                  scoop=0.6, fall=1.5))
 
     t_kick = s.track("Kick", 0.9)
     t_drums = s.track("Drums", 0.7, pan=0.1, eq=(0, 0, 1), reverb=0.12)
@@ -554,7 +586,7 @@ def house():
     t_stab = s.track("Stabs", 0.65, pan=-0.15, delay=0.3, reverb=0.3, duck=0.5)
     t_pad = s.track("Pad", 0.55, pan=0.2, filt=1, cutoff=3200, reverb=0.55, duck=0.35)
     t_lead = s.track("Pluck", 0.5, pan=0.1, delay=0.4, reverb=0.3, duck=0.3)
-    t_vox = s.track("Vocal", 0.8, delay=0.2, reverb=0.35, duck=0.15)
+    t_vox = s.track("Flute", 0.45, pan=-0.1, delay=0.25, reverb=0.35, duck=0.15)
     t_fx = s.track("FX", 0.55, reverb=0.4)
     s.fx.update(div=4, fb=0.38, tone=0.55, dlevel=0.7, ping=1, size=0.7, damp=0.4, rlevel=0.8, sc=t_kick, release=150)
     s.dynamics = (1, -18.0, 2.5, 15.0, 180.0, 3.0, 1, -1.0)
@@ -641,9 +673,8 @@ def breakcore():
     riser = s.synth("Riser", "Riser", seconds=5)
     impact = s.synth("Impact", "Impact")
     robo_notes = [(63, 0, 0.5), (63, 0.5, 0.5), (70, 1, 1), (66, 2.5, 0.5), (68, 3, 1.5)]
-    robo = s.vocal("Sung: static bloom", "Stat-ic, bloom a-gain", robo_notes, style=VS_ROBOT, high=1, vibrato=0.1,
-                   bends=[(0.0, 0.0), (0.45, 0.0), (0.5, 7.0), (0.95, 0.0), (1.0, -3.0), (1.3, 0.0), (2.4, 0.0),
-                          (2.9, 2.0), (3.0, 0.0), (4.0, 0.0), (4.5, 12.0)])
+    robo = s.line("Hook: static bloom", robo_notes, "Pop pluck", octave=1, macros=(0.6, 0.5, 0.5, 0.5, 0.5),
+                  bends=[(0.0, -2.0), (0.08, 0.0), (0.98, 0.0), (1.0, -3.0), (1.15, 0.0), (4.0, 0.0), (4.5, 12.0)])
 
     t_kick = s.track("Kick", 0.85, drive=0.25)
     t_snare = s.track("Drums", 0.75, eq=(0, 1, 2), reverb=0.12)
@@ -651,7 +682,7 @@ def breakcore():
     t_pad = s.track("Pad", 0.62, filt=1, cutoff=900, reverb=0.5, duck=0.6)
     t_bass = s.track("Reese", 0.6, filt=1, cutoff=900, reso=0.3, drive=0.3, duck=0.7)
     t_bell = s.track("Bell", 0.45, pan=-0.2, delay=0.4, reverb=0.4)
-    t_vox = s.track("Voices", 0.55, pan=0.15, delay=0.3, reverb=0.25)
+    t_vox = s.track("Hook", 1.0, pan=0.15, delay=0.3, reverb=0.3)
     t_fx = s.track("FX", 0.6, reverb=0.35)
     s.fx.update(div=3, fb=0.45, tone=0.55, dlevel=0.6, ping=1, size=0.8, damp=0.35, rlevel=0.8, sc=t_kick, release=120)
     s.dynamics = (1, -22.0, 4.0, 6.0, 110.0, 7.0, 1, -1.0)   # Loud
@@ -730,7 +761,7 @@ def breakcore():
 def trap():
     s = Song2("Trap: Midnight Hollow", 140)
     # F minor: Fm - Db - Ab - Eb. Half-time: the clap on beat 3. An intro opening up under a filter,
-    # two drops with an 808 bassline and hat rolls, a break with a vocal tag, and a short outro.
+    # two drops with an 808 bassline and hat rolls, a break with a flute tag, and a short outro.
     b808 = s.synth("808", "808", seconds=1.8, macros=(0.5, 0.5, 0.6, 0.6, 0.5))
     kick = s.synth("Kick", "Boom bap kick", macros=(0.55, 0.3, 0.5, 0.55, 0.5))
     clap = s.synth("Clap", "Clap", macros=(0.6, 0.5, 0.6, 0.5, 0.5))
@@ -744,8 +775,7 @@ def trap():
     riser = s.synth("Riser", "Riser", seconds=4)
     impact = s.synth("Impact", "Impact")
     tag_notes = [(65, 0, 0.5), (63, 0.5, 1), (60, 2, 0.5), (58, 2.5, 1.5), (65, 5, 0.5), (68, 5.5, 1.5)]
-    tag = s.vocal("Sung: tag", "Mid-night, hol-low. Let's go!", tag_notes, style=VS_TALKBOX, high=0, vibrato=0.2,
-                  bends=shape(tag_notes, scoop=2.0, slide=True, fall=5.0))
+    tag = s.line("Flute: tag", tag_notes, "Flute lead", octave=1, bends=shape(tag_notes, scoop=1.0, slide=True, fall=2.0))
 
     t_808 = s.track("808", 0.75, drive=0.25)
     t_kick = s.track("Kick", 0.8)
@@ -753,7 +783,7 @@ def trap():
     t_hats = t_clap
     t_bell = s.track("Bell", 0.55, pan=-0.15, filt=1, cutoff=4000, delay=0.35, reverb=0.4, duck=0.3)
     t_pad = s.track("Pad", 0.5, filt=1, cutoff=1200, reverb=0.5, duck=0.5)
-    t_vox = s.track("Tag", 0.7, delay=0.4, reverb=0.35)
+    t_vox = s.track("Flute", 0.5, delay=0.4, reverb=0.35)
     t_fx = s.track("FX", 0.55, reverb=0.4)
     s.fx.update(div=4, fb=0.4, tone=0.5, dlevel=0.6, ping=1, size=0.7, damp=0.5, rlevel=0.7, sc=t_kick, release=200)
     s.dynamics = (1, -22.0, 4.0, 8.0, 120.0, 7.0, 1, -1.0)   # Loud
@@ -825,7 +855,7 @@ def trap():
 def synthwave():
     s = Song2("Synthwave: Neon Coastline", 100)
     # F# minor: F#m - D - A - E, a bar each. Gated snare, a pulsing bass and sixteenth arps under a
-    # retro lead, the pad and bass pumping with the kick, and a talkbox singing the chorus.
+    # retro lead, the pad and bass pumping with the kick, and a supersaw hook in the chorus.
     prog = [([54, 57, 61], 30), ([50, 54, 57], 26), ([49, 52, 57], 33), ([52, 56, 59], 28)]
     kick = s.synth("Kick", "Floor kick", macros=(0.55, 0.45, 0.6, 0.4, 0.5))
     snare = s.synth("Gated snare", "Break snare", seconds=0.5, macros=(0.5, 0.7, 0.8, 0.4, 0.5))
@@ -843,9 +873,8 @@ def synthwave():
     l2 = [(61, 8, 0.5), (61, 8.5, 0.5), (64, 9, 1), (66, 10, 1.5), (64, 12, 1), (61, 13, 0.5), (59, 13.5, 0.5),
           (57, 14, 0.5), (54, 14.5, 1.5)]
     vn = [(n, st, ln * 0.95) for n, st, ln in l1 + l2]
-    vox = s.vocal("Sung: neon coastline", "Ne-on coast-line, we drive through the night. "
-                  "Ne-on coast-line, hold on to the light.", vn, style=VS_TALKBOX, vibrato=0.25,
-                  bends=shape(vn, scoop=1.5, slide=True, fall=3.0))
+    vox = s.line("Hook: neon coastline", vn, "Supersaw", macros=(0.45, 0.5, 0.5, 0.5, 0.5),
+                 bends=shape(vn, scoop=0.8, slide=True, fall=1.5))
 
     t_kick = s.track("Kick", 0.85)
     t_drums = s.track("Drums", 0.7, eq=(0, 1, 1), reverb=0.35)
@@ -853,7 +882,7 @@ def synthwave():
     t_arp = s.track("Arp", 0.5, pan=-0.25, delay=0.45, reverb=0.25, duck=0.4)
     t_pad = s.track("Pad", 0.5, pan=0.2, filt=1, cutoff=2500, reverb=0.5, duck=0.6)
     t_lead = s.track("Lead", 0.55, pan=0.1, delay=0.35, reverb=0.35)
-    t_vox = s.track("Talkbox", 0.75, delay=0.25, reverb=0.3)
+    t_vox = s.track("Hook", 0.7, pan=-0.1, delay=0.25, reverb=0.35, duck=0.3)
     t_fx = s.track("FX", 0.5, reverb=0.5)
     s.fx.update(div=3, fb=0.45, tone=0.5, dlevel=0.6, ping=1, size=0.8, damp=0.3, rlevel=0.8, sc=t_kick, release=200)
     s.dynamics = (1, -18.0, 2.5, 15.0, 180.0, 3.0, 1, -1.0)
@@ -910,7 +939,7 @@ def synthwave():
 def techno():
     s = Song2("Techno: Concrete Hours", 130)
     # G minor. Four-on-the-floor, a rumbling bass, a stab every three sixteenths against the bar, an
-    # acid line whose filter opens over the peak, a robot voice, and the tempo pushed to 133 for the peak.
+    # acid line whose filter opens over the peak, a square-wave hook, and the tempo pushed to 133 for the peak.
     s.change(24, 133, 4, 4)
     kick = s.synth("Industrial kick", "Industrial kick")
     clap = s.synth("Clap", "Clap", macros=(0.45, 0.5, 0.6, 0.6, 0.5))
@@ -924,16 +953,15 @@ def techno():
     laser = s.synth("Laser sweep", "Laser sweep", seconds=2)
     impact = s.synth("Impact", "Impact")
     rv = [(55, 0, 0.5), (55, 0.5, 0.5), (58, 1, 1.5), (55, 3, 0.75)]
-    robot = s.vocal("Sung: keep moving", "Keep mov-ing on", rv, style=VS_ROBOT, vibrato=0.0,
-                    bends=[(0.0, 0.0), (0.4, 0.0), (0.5, -5.0), (0.95, 0.0), (1.0, 0.0), (2.0, 0.0), (2.4, 3.0),
-                           (3.0, 0.0), (3.4, 0.0), (3.7, -12.0)])
+    robot = s.line("Hook: keep moving", rv, "Square lead", octave=1, macros=(0.45, 0.5, 0.5, 0.5, 0.5),
+                   bends=[(0.0, 0.0), (2.0, 0.0), (2.4, 3.0), (3.0, 0.0), (3.4, 0.0), (3.7, -12.0)])
 
     t_kick = s.track("Kick", 0.9, drive=0.3)
     t_drums = s.track("Drums", 0.65, eq=(0, -1, 2), reverb=0.15)
     t_bass = s.track("Rumble", 0.7, filt=1, cutoff=300, reso=0.2, drive=0.4, duck=0.8, reverb=0.2)
     t_stab = s.track("Stab", 0.5, pan=0.2, filt=2, cutoff=400, delay=0.45, reverb=0.4, duck=0.4)
     t_acid = s.track("Acid", 0.5, pan=-0.15, filt=1, cutoff=600, reso=0.75, drive=0.5, delay=0.25, duck=0.5)
-    t_vox = s.track("Robot", 0.6, delay=0.5, reverb=0.4)
+    t_vox = s.track("Hook", 0.45, pan=-0.2, filt=1, cutoff=2400, delay=0.5, reverb=0.4, duck=0.4)
     t_fx = s.track("FX", 0.5, reverb=0.6)
     s.fx.update(div=5, fb=0.5, tone=0.4, dlevel=0.6, ping=1, size=0.85, damp=0.3, rlevel=0.75, sc=t_kick, release=140)
     s.dynamics = (1, -22.0, 4.0, 6.0, 110.0, 7.0, 1, -1.0)
@@ -995,8 +1023,8 @@ def techno():
 
 def pop():
     s = Song2("Pop: Paper Planes", 118)
-    # C major: C - G - Am - F. Piano verses, a supersaw chorus, Aria singing the verses and Lumi the
-    # chorus with Kai a third below, each line shaped with scoops, slides and fall-offs.
+    # C major: C - G - Am - F. Piano verses, a supersaw chorus, a retro lead on the verse tune and a
+    # bright "ee" lead on the chorus with soft oohs a third below, each line shaped with scoops and slides.
     prog = [([60, 64, 67], 36), ([59, 62, 67], 31), ([60, 64, 69], 33), ([60, 65, 69], 29)]
     kick = s.synth("Kick", "Floor kick", macros=(0.5, 0.5, 0.5, 0.35, 0.5))
     snap = s.synth("Snap", "Snap")
@@ -1017,9 +1045,8 @@ def pop():
     vnotes = []
     for i, (ps, rh) in enumerate(vlines):
         vnotes += [(p, i * 8 + st, ln * 0.95) for p, (st, ln) in zip(ps, rh)]
-    verse = s.vocal("Sung: verse", "Fold-ing up the morn-ing pa-per, write your name a-cross the wing. "
-                    "Throw it from the win-dow wait-ing, watch it catch the wind and sing.", vnotes, singer=AIRA,
-                    high=1, vibrato=0.4, bends=shape(vnotes, scoop=1.0, slide=True, fall=2.0))
+    verse = s.line("Verse lead", vnotes, "Retro lead", octave=1, macros=(0.45, 0.5, 0.5, 0.5, 0.5),
+                   bends=shape(vnotes, scoop=0.6, slide=True, fall=1.0))
     c7 = [(0, 0.5), (0.5, 0.5), (1, 1.5), (3, 0.5), (3.5, 0.5), (4, 0.5), (4.5, 3)]
     ca, cb = [72, 71, 72, 67, 69, 71, 72], [72, 71, 72, 76, 74, 72, 72]
     cnotes = []
@@ -1028,10 +1055,9 @@ def pop():
     C_MAJOR = [48, 50, 52, 53, 55, 57, 59, 60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79]
     below = lambda n: C_MAJOR[C_MAJOR.index(n) - 2] - 12 if n in C_MAJOR else n - 15
     hnotes = [(below(n), st, ln) for n, st, ln in cnotes]
-    words = "Pa-per planes, we're fly-ing high, pa-per planes a-cross the sky. " * 2
-    chorus = s.vocal("Sung: chorus", words, cnotes, singer=LUMI, high=1, vibrato=0.45,
-                     bends=shape(cnotes, scoop=1.2, slide=True, fall=0))
-    harm = s.vocal("Sung: chorus low", words, hnotes, singer=KAI, vibrato=0.35, bends=shape(hnotes, scoop=0, slide=True, fall=0))
+    chorus = s.line("Chorus lead", cnotes, "Ee lead", macros=(0.5, 0.5, 0.5, 0.5, 0.5),
+                    bends=shape(cnotes, scoop=0.8, slide=True, fall=0))
+    harm = s.line("Chorus oohs", hnotes, "Ooh pad", octave=1, patch=dict(attack=0.08, release=0.4), vel=0.7)
 
     t_kick = s.track("Kick", 0.85)
     t_drums = s.track("Drums", 0.65, eq=(0, 0, 1), reverb=0.2)
@@ -1039,8 +1065,8 @@ def pop():
     t_piano = s.track("Piano", 0.6, pan=-0.15, eq=(-2, 0, 1), reverb=0.3)
     t_pluck = s.track("Pluck", 0.45, pan=0.3, delay=0.4, reverb=0.25, duck=0.3)
     t_saw = s.track("Supersaw", 0.45, filt=1, cutoff=6000, reverb=0.4, duck=0.6)
-    t_vox = s.track("Vocal", 0.85, delay=0.15, reverb=0.3)
-    t_harm = s.track("Harmony", 0.5, pan=0.2, reverb=0.4)
+    t_vox = s.track("Lead", 0.55, delay=0.2, reverb=0.3, duck=0.2)
+    t_harm = s.track("Oohs", 0.35, pan=0.2, reverb=0.45, duck=0.3)
     t_fx = s.track("FX", 0.5, reverb=0.5)
     s.fx.update(div=3, fb=0.35, tone=0.6, dlevel=0.55, ping=1, size=0.7, damp=0.4, rlevel=0.75, sc=t_kick, release=170)
     s.dynamics = (1, -18.0, 2.5, 15.0, 180.0, 3.0, 1, -1.0)
@@ -1071,7 +1097,7 @@ def pop():
     for b in (12, 24):
         s.clip(chorus, t_vox, s.bar(b))
         s.clip(harm, t_harm, s.bar(b))
-    s.clip(chorus, t_vox, s.bar(20), beats=16, gain=-2, fade_out=2)   # the chorus alone, over the break
+    s.clip(chorus, t_vox, s.bar(20), beats=16, gain=-2, fade_out=2)   # the chorus tune alone, over the break
     s.clip(riser, t_fx, s.bar(10), beats=8, fade_in=4)
     s.clip(riser, t_fx, s.bar(22), beats=8, fade_in=4)
     for b in (12, 24):
@@ -1111,15 +1137,15 @@ def chiptune():
     coin = s.synth("Coin", "Coin")
     zap = s.synth("Laser zap", "Laser zap")
     sv = [(72, 0, 0.5), (76, 0.5, 1.5), (79, 2.5, 0.5), (84, 3, 0.5), (79, 3.5, 2)]
-    voice = s.vocal("Sung: press start", "Press start! Lev-el up!", sv, style=VS_ROBOT, high=1, vibrato=0.0,
-                    bends=[(0.0, -12.0), (0.3, 0.0), (2.0, 0.0), (2.4, 12.0), (2.5, 0.0), (5.0, 0.0), (5.5, 12.0)])
+    voice = s.line("Jingle: press start", sv, "Square lead", macros=(0.6, 0.3, 0.4, 0.5, 0.5),
+                   bends=[(0.0, -12.0), (0.3, 0.0), (2.0, 0.0), (2.4, 12.0), (2.5, 0.0), (5.0, 0.0), (5.5, 12.0)])
 
     t_lead = s.track("Lead", 0.6, pan=0.1, delay=0.2)
     t_arp = s.track("Arp", 0.45, pan=-0.3)
     t_bass = s.track("Bass", 0.65)
     t_drums = s.track("Drums", 0.7, eq=(0, 0, 1))
     t_fx = s.track("FX", 0.5, reverb=0.3)
-    t_vox = s.track("Voice", 0.6, delay=0.3, reverb=0.2)
+    t_vox = s.track("Jingle", 0.5, pan=-0.1, delay=0.3, reverb=0.2)
     s.fx.update(div=4, fb=0.3, tone=0.6, dlevel=0.5, ping=1, size=0.4, damp=0.5, rlevel=0.5)
     s.dynamics = (1, -16.0, 2.0, 10.0, 150.0, 3.0, 1, -1.0)
 
@@ -1195,7 +1221,7 @@ def chiptune():
 
 
 # ---------------------------------------------------------------- the songs made with the chord track
-# These lay down the sounds, the mix, the drums, the chords and key, the sections and any sung lines,
+# These lay down the sounds, the mix, the drums, the chords and key, the sections and any lead melodies,
 # then ask tinydaw (--part, --fills) to write the bass, chord and melody parts and the drum fills from
 # the chord track, the way Create > Parts does. Pitch curves (s.bend) bend clips the way Mixer > Clip does.
 
@@ -1220,7 +1246,7 @@ def harmony_loop(s, b0, b1, names, bars=1):
 def hiphop():
     s = Song2("Hip-hop: Rooftop Static", 90)
     # C minor: Cm9 - Abmaj7 - Fm9 - G7, a bar each. Swung boom-bap, soul-key stabs and an upright
-    # groove written from the chords, a flute answering in the hook, Kai on the hook, and the beat
+    # groove written from the chords, a flute answering in the hook, electric keys on the hook, and the beat
     # slowing to a stop at the end (a tape-style bend on the drums).
     kick = s.synth("Kick", "Boom bap kick", macros=(0.5, 0.45, 0.6, 0.45, 0.5))
     snare = s.synth("Snare", "Dusty snare", seconds=0.4)
@@ -1230,14 +1256,14 @@ def hiphop():
     crackle = s.synth("Vinyl", "Vinyl crackle", seconds=8)
     hook_notes = [(67, 0, 0.75), (70, 1, 0.5), (72, 1.5, 1.5), (70, 4, 0.75), (67, 5, 0.5), (65, 5.5, 1),
                   (63, 6.5, 1.25)]
-    hook = s.vocal("Sung: rooftop", "Up on the roof, the sta-tic hums", hook_notes, singer=KAI, vibrato=0.3,
-                   bends=shape(hook_notes, scoop=1.2, fall=2.5))
+    hook = s.line("Hook: rooftop", hook_notes, "Smooth keys", octave=1, macros=(0.5, 0.5, 0.5, 0.5, 0.5),
+                  bends=shape(hook_notes, scoop=0, slide=False, fall=0))
 
     t_drums = s.track("Drums", 0.8, eq=(1, 0, -1), reverb=0.12)
     t_keys = s.track("Keys", 0.6, filt=1, cutoff=3000, reso=0.1, drive=0.15, reverb=0.3)
     t_bass = s.track("Bass", 0.75, eq=(2, 0, -2))
     t_flute = s.track("Flute", 0.45, pan=0.3, delay=0.3, reverb=0.4)
-    t_vox = s.track("Vocal", 0.85, delay=0.15, reverb=0.3)
+    t_vox = s.track("Hook keys", 0.55, pan=-0.2, delay=0.2, reverb=0.35)
     t_vinyl = s.track("Vinyl", 0.3, filt=2, cutoff=600)
     s.fx.update(div=4, fb=0.3, tone=0.4, dlevel=0.5, ping=1, size=0.55, damp=0.5, rlevel=0.6)
     s.dynamics = (1, -18.0, 2.5, 15.0, 180.0, 3.0, 1, -1.0)
@@ -1279,7 +1305,7 @@ def rock():
     s = Song2("Rock: Paper Lanterns", 140)
     # D major: D - A - Bm - G in the verse, G - D - A - Bm in the chorus, and the last chorus a step up
     # in E (a key change). Doubled crunch guitars, a picked bass written from the chords, tom fills
-    # before each section, and Aria singing the chorus.
+    # before each section, and a singing lead guitar on the chorus tune.
     guitar_patch = dict(wave=0, wave2=1, mix2=0.55, voices=2, detune=9, filter=1, cutoff=2600, reso=0.2,
                         fenv=0.6, fdecay=0.25, attack=0.003, decay=0.35, sustain=0.75, release=0.12, drive=0.95)
     lead_patch = dict(guitar_patch, voices=1, vibrato=22, lfo_hz=5.5, cutoff=3400, mix2=0.4, sustain=0.85)
@@ -1293,17 +1319,15 @@ def rock():
     kit(s, (kick, snare, hat, tom, gtr, lead))
     cn = [(74, 0, 1), (73, 1, 0.5), (71, 1.5, 1.5), (69, 4, 1), (71, 5, 0.5), (73, 5.5, 2)]
     cn2 = [(n + 2, st, ln) for n, st, ln in cn]
-    chorus_v = s.vocal("Sung: lanterns", "Pa-per lan-terns, light the way", cn, singer=AIRA, high=1, vibrato=0.4,
-                       bends=shape(cn, scoop=1.0, fall=2.0))
-    chorus_up = s.vocal("Sung: lanterns (up)", "Pa-per lan-terns, light the way", cn2, singer=AIRA, high=1,
-                        vibrato=0.4, bends=shape(cn2, scoop=1.0, fall=2.0))
+    chorus_v = s.line("Melody: lanterns", cn, patch=lead_patch, volume=0.75, bends=shape(cn, scoop=1.0, fall=2.0))
+    chorus_up = s.line("Melody: lanterns (up)", cn2, patch=lead_patch, volume=0.75, bends=shape(cn2, scoop=1.0, fall=2.0))
 
     t_drums = s.track("Drums", 0.85, eq=(1, 0, 1), reverb=0.15)
     t_bass = s.track("Bass", 0.7, filt=1, cutoff=1600, drive=0.2)
     t_gl = s.track("Guitar L", 0.5, pan=-0.6, eq=(-2, 1, 0))
     t_gr = s.track("Guitar R", 0.5, pan=0.6, eq=(-2, 1, 0))
     t_lead = s.track("Lead guitar", 0.5, pan=0.1, delay=0.25, reverb=0.3)
-    t_vox = s.track("Vocal", 0.85, delay=0.12, reverb=0.3)
+    t_vox = s.track("Melody guitar", 0.5, pan=-0.1, delay=0.25, reverb=0.3)
     t_cym = s.track("Cymbals", 0.4, pan=-0.2, reverb=0.2)
     s.fx.update(div=4, fb=0.3, tone=0.5, dlevel=0.5, ping=0, size=0.65, damp=0.45, rlevel=0.7)
     s.dynamics = (1, -18.0, 2.5, 15.0, 180.0, 3.0, 1, -1.0)
@@ -1613,8 +1637,8 @@ def ambient():
 def disco():
     s = Song2("Disco: Mirror Ball", 120)
     # A minor: Am7 - D9 - Gmaj7 - Cmaj7, a bar each. Four on the floor with open hats on the off-beats, an
-    # octave bass, chord stabs and held strings, a supersaw hook, builds into each section, and Lumi
-    # singing the chorus.
+    # octave bass, chord stabs and held strings, a supersaw hook, builds into each section, and a bright
+    # "ee" lead on the chorus tune.
     kick = s.synth("Kick", "Floor kick")
     clap = s.synth("Clap", "Clap")
     hat = s.synth("Hat", "Trap hat", seconds=0.1)
@@ -1623,15 +1647,15 @@ def disco():
     riser = s.synth("Riser", "Riser", seconds=4)
     impact = s.synth("Impact", "Impact")
     hn = [(76, 0, 0.5), (76, 0.5, 0.5), (74, 1, 0.5), (72, 1.5, 1), (69, 3, 1), (72, 4, 0.5), (74, 4.5, 1), (76, 5.5, 2)]
-    hook = s.vocal("Sung: mirror ball", "Mir-ror ball, spin me round, turn the lights up", hn, singer=LUMI, high=1,
-                   vibrato=0.35, bends=shape(hn, scoop=1.0, fall=3.0))
+    hook = s.line("Hook: mirror ball", hn, "Ee lead", macros=(0.5, 0.5, 0.5, 0.5, 0.5),
+                  bends=shape(hn, scoop=0.8, fall=1.5))
     t_kick = s.track("Kick", 0.85)
     t_drums = s.track("Drums", 0.7, eq=(0, 1, 2), reverb=0.15)
     t_bass = s.track("Bass", 0.7, duck=0.5, drive=0.15)
     t_stab = s.track("Stabs", 0.5, pan=-0.2, delay=0.25, reverb=0.25, duck=0.4)
     t_str = s.track("Strings", 0.4, pan=0.2, reverb=0.5, duck=0.5)
     t_lead = s.track("Lead", 0.45, pan=0.1, delay=0.3, reverb=0.35)
-    t_vox = s.track("Vocal", 0.85, delay=0.2, reverb=0.35)
+    t_vox = s.track("Hook", 0.5, pan=-0.1, delay=0.25, reverb=0.35, duck=0.3)
     t_fx = s.track("FX", 0.45, reverb=0.5)
     s.fx.update(div=3, fb=0.35, tone=0.55, dlevel=0.5, ping=1, size=0.7, damp=0.4, rlevel=0.7, sc=t_kick, release=160)
     s.dynamics = (1, -18.0, 2.5, 15.0, 180.0, 3.0, 1, -1.0)

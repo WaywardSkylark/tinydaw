@@ -7,10 +7,35 @@ way they are.
 
 ## Unreleased
 
+### 2026-11-29: the example songs play their tunes instead of singing them
+
+Sung lines made with eSpeak NG sounded uncanny in finished songs, so the examples no longer use the Singer.
+
+- **What changed:** the ten songs that had sung lines (House, Hip-hop, Breakcore, Rock, Trap,
+  Synthwave, Techno, Pop, Chiptune, Disco) now play the same tunes, rhythms and pitch curves on
+  instruments that suit each genre: flute (House, Trap), a pluck (Breakcore), supersaw (Synthwave),
+  square lead (Techno, Chiptune), retro lead, "ee" lead and soft oohs (Pop), electric keys (Hip-hop),
+  lead guitar (Rock), "ee" lead (Disco). No example uses the Singer now. eSpeak NG's voice resynthesized
+  onto notes sits in the uncanny valley, and the songs are what people hear first. The Singer itself
+  is unchanged.
+- **How:** `Song2.line()` in `make_examples.py` makes a Generator sound with the melody attached.
+  `clip()` then writes it as a note clip of the stretch placed (`offset`, `beats`), with the pitch
+  curve as a clip bend. Track volumes were rebalanced by measuring each lead against the mix.
+  Every note was pitch-checked in the rendered stems.
+- **Found along the way:**
+  - `shape()` slid into the next note but never came back, so every note after a slide was bent
+    sharp or flat across its whole length (for example, two semitones ramping down). That made the
+    old sung lines sound off-key and drunk. It now returns to 0 at the next note.
+  - eSpeak NG 1.51 (Debian and Ubuntu, which the README's apt line installs) has no `-P`. It prints
+    an error, writes no WAV and still exits 0, so Clear vocals rendered as silence there.
+    `run_espeak` now asks again without `-P` when no file appears (POSIX only).
+  - `ui.h` includes `<limits.h>` (for `LONG_MAX`), which glibc's headers no longer pull in on their own.
+  - The regenerated files no longer carry a `sample file` line pointing at a sound on the original
+    author's disk.
+
 ### 2026-11-28: Plugins: their windows, instruments, macros, delay compensation, and VST3
 
-Asked for: everything left from the CLAP start: plugin windows, instruments, automation, delay
-compensation and VST3.
+Completes plugin hosting: plugin windows, instruments, automation, delay compensation and VST3.
 
 - **Split by format:** `plugin.c` is the shared part (scanning, parameter cache, queued notes and
   parameter changes, audio in pieces, timers and fds, windows). Each format is a `PlugOps` table
@@ -77,8 +102,7 @@ compensation and VST3.
 
 ### 2026-11-28: CLAP plugins, a start: effects in the rack
 
-Asked for: start on plug-in support ("whether they're used or not, they're very popular"). The user
-chose CLAP first, then VST3.
+The first step of plugin support: CLAP effects in the rack. VST3 followed.
 
 - **Host:** `src/plugin.c` / `plugin.h`. Scans the standard folders once, when the rack's add list is
   first drawn. Loads each `.clap` with dlopen/LoadLibrary, keeps libraries loaded for good, and dedupes
@@ -113,7 +137,7 @@ chose CLAP first, then VST3.
 
 ### 2026-11-28: Limits raised: storage that grows, and 64 tracks
 
-Asked for: removing the limits (16 tracks, 256 sounds, 2048 clips, 8192 notes).
+Removes the fixed limits (16 tracks, 256 sounds, 2048 clips, 8192 notes).
 
 - **The big lists** (sounds, clips, notes, automation, drum patterns, chords, pitch curves) moved out
   of `Project` into one block per project (`project_init`). It is reserved address space that takes
@@ -139,7 +163,7 @@ Asked for: removing the limits (16 tracks, 256 sounds, 2048 clips, 8192 notes).
 
 ### 2026-11-28: Drag a part from the Parts pane onto the timeline
 
-Asked for: dragging from the Parts pane to place on the timeline.
+A part can be dragged from the Parts pane onto the timeline.
 
 - A drag strip under Make it / Add fills, like the Beats tab's, starts a `D_PART` drag (`.sample` is
   the kind). While dragging, the timeline shows a ghost of where it will be written, and a label
@@ -155,8 +179,7 @@ Asked for: dragging from the Parts pane to place on the timeline.
 
 ### 2026-11-28: Buses and an effect rack
 
-Asked for: buses and a flexible effect chain ("the biggest musical gap"). The user chose "strip +
-effect rack" and "group + return buses".
+Buses and a flexible effect chain: the fixed strip plus an effect rack, and group and return buses.
 
 - **Rack:** `Rack` (up to 8 `RackFx`: kind, on, 6 knobs) on every track and bus, run after the fixed
   strip. Ten kinds in fx.c's `RACK_KINDS` table (names, ranges, formats, log scales, choices): EQ,
@@ -203,8 +226,7 @@ and caused stale-build mix-ups.
 
 ### 2026-11-28: Slot launch modes: loop, toggle, hold, once
 
-Asked for: toggle, loop and hold options in the session view. Once was added as the counterpart to
-loop, so slots match the pads' One-shot, Hold and Loop modes.
+Slots can loop, toggle, hold or play once, matching the pads' One-shot, Hold and Loop modes.
 
 - `Slot.mode` (LAUNCH_LOOP, TOGGLE, HOLD, ONCE), saved as a separate `slotmode t s m` line so older
   builds aren't confused. A button in the slot's corner cycles through the modes.
@@ -218,9 +240,9 @@ loop, so slots match the pads' One-shot, Hold and Loop modes.
 
 ### 2026-11-28: Session and timeline together or apart; slot copy, paste, import; examples with scenes
 
-Asked for: the session and the timeline playable on their own or together, with the user always aware
-of which, and a visible option for it; easier import, copy and paste of sounds to and from the session;
-the example songs' session view filled in as a demo.
+The session and the timeline play on their own or together, always shown and switched by a visible
+option. Sounds are easier to import, copy and paste to and from the session, and the example songs'
+session views are filled in as a demo.
 
 - **What plays** (`P.sess_mode`, live and not saved): SESS_BOTH (a track plays its slot or the timeline),
   SESS_ONLY_SESSION (only launched slots; the timeline is silent), SESS_ONLY_TIMELINE (the session
@@ -275,8 +297,7 @@ with the launch), a launch queued in the last bar of a loop, and slot lengths in
 
 ### 2026-11-28: Recent projects and a project browser
 
-Asked for: a way to find the dozens of .tdaw files in Music/tinydaw: a browser with a list,
-thumbnails of the first bars, and tags.
+A browser for the .tdaw files in Music/tinydaw: a list, thumbnails of the first bars, and tags.
 
 - **Browser** (`browse_draw`, a full-window view; Ctrl+O now opens it, and the system dialog is
   "Another file..." in it or "Open a file..." in the menu): tabs Recent, My projects (Music/tinydaw
@@ -302,9 +323,8 @@ thumbnails of the first bars, and tags.
 
 ### 2026-11-28: The session view (clip launcher)
 
-Asked for: an Ableton-style grid of scenes x tracks, launch a scene, jam, capture to the timeline.
-Agreed: the same tracks and mixer, and **per-track** playback (a track plays the timeline until a slot
-is launched on it).
+A grid of scenes by tracks: launch a scene, jam, and capture to the timeline. It uses the same tracks
+and mixer, with **per-track** playback (a track plays the timeline until a slot is launched on it).
 
 - **Layout:** tracks stay as rows (their headers and mixer controls stay put); scenes are columns.
   That's Ableton's grid turned sideways to fit tinydaw. Tab or the "Session view" button (where
@@ -343,13 +363,8 @@ is launched on it).
 
 ### 2026-11-28: Effect presets and macro knobs
 
-Asked for: presets for the delay, reverb and filter, tracks exposing a few macro knobs bound to effect
-parameters, and the whole track chain saved as a named preset. The user also proposed a session view
-/ clip launcher. That was agreed to come next, with **per-track** launching Ableton-style (a track
-plays the timeline until a slot is launched on it; "back to timeline" returns it). Design so far: same
-tracks and mixer; slots hold ordinary clips; a playing slot is rendered as a temporary repeated clip
-so the existing engine plays it; launches quantized to the bar; capture writes recorded launches onto
-the timeline as one undo step.
+Presets for the delay, reverb and filter, a few macro knobs per track bound to effect parameters, and
+the whole track chain saved as a named preset.
 
 - **Macros:** `Track.macro[4]`, each with a name, a value 0..1 and up to 4 `MacroLink`s
   (TP_* parameter, lo, hi). `TRACK_PARAMS` (fx.c) lists what can be linked and its range; cutoff is
@@ -373,8 +388,8 @@ the timeline as one undo step.
 
 ### 2026-11-27: Sixteen example songs, made with the new tools
 
-Asked for: replace Hip-hop, Rock and Experimental with new songs using the new tools, and fill the
-remaining example slots (the menu holds 16).
+Hip-hop, Rock and Experimental are replaced with new songs made with the new tools, and the remaining
+example slots are filled (the menu holds 16).
 
 - New: Hip-hop: Rooftop Static, Rock: Paper Lanterns (key change up a step), Experimental: Tidal
   Clockwork (5/4, 7/8, 6/8, 4/4, two key changes), Lo-fi: Window Rain, Drum & Bass: Night Bus,
@@ -400,9 +415,8 @@ remaining example slots (the menu holds 16).
 
 ### 2026-11-27: Pitch bend on any clip
 
-Asked for: the Singer's drawn pitch curve should work on everything, as one of the Mixer tools. The
-live wheel and stick bend was left as it is. For audio clips the user wanted both behaviours, as a
-toggle.
+The Singer's drawn pitch curve works on any clip, as one of the Mixer tools. The live wheel and stick
+bend are unchanged. Audio clips get both behaviours, as a toggle.
 
 - **Where:** Mixer > Clip > PITCH BEND (`clip_bend_editor` in main.c). Draw, Shift for semitones,
   right-click or Ctrl+drag to erase; presets Flat, Scoops, Fall-offs, Vibrato, Rise, Dive. On note

@@ -1,5 +1,5 @@
 tinydaw-project 1
-saved-by tinydaw 0.8.5 (examples/make_examples.py)
+saved-by tinydaw 0.8.9 (examples/make_examples.py)
 title Afrobeats: Golden Hour
 rate 48000
 bpm 104
@@ -250,9 +250,6 @@ sample layer 57434 Ee lead v3 r2
 layer 48 2 3 1
 hidden
 end
-sample file 24000 saw A2 1b
-path /home/ap/Music/tinydaw/Saved sounds/saw A2 1b.wav
-end
 drum 1 0 16 5 0 Golden
 drow 0 0 1 127:100 0:100 0:100 100:100 0:100 0:100 100:100 0:100 0:100 0:100 127:100 0:100 0:100 100:50 0:100 0:100
 drow 1 1 1 0:100 0:100 0:100 100:100 0:100 0:100 100:60 0:100 0:100 0:100 0:100 100:100 0:100 0:100 100:100 0:50
@@ -281,6 +278,8 @@ section 0 4 Intro
 section 4 8 Verse
 section 12 8 Hook
 section 20 8 Hook
+bus 0 1 0 0 0 0 Delay
+bus 1 1 0 0 0 0 Reverb
 scene 0 Intro
 scene 1 Verse
 scene 2 Hook

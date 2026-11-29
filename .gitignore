@@ -5,3 +5,7 @@
 *.wav
 *.bmp
 __pycache__/
+/tinydaw-trace
+/tinydaw-realtime
+/tinydaw-thread
+/build-*/

@@ -96,17 +96,17 @@ static void scan_file(const char *path)
     Steinberg_IPluginFactory *f = module_factory(path);
     if (!f) return;
     Steinberg_IPluginFactory2 *f2 = NULL;
-    if (V(f)->queryInterface(f, Steinberg_IPluginFactory2_iid, (void **)&f2) != OK) f2 = NULL;
+    if ((TR(NULL, "queryInterface", T_ANY, 0), V(f))->queryInterface(f, Steinberg_IPluginFactory2_iid, (void **)&f2) != OK) f2 = NULL;
     struct Steinberg_PFactoryInfo fi;
     memset(&fi, 0, sizeof fi);
-    V(f)->getFactoryInfo(f, &fi);
-    int n = V(f)->countClasses(f);
+    (TR(NULL, "getFactoryInfo", T_MAIN, 0), V(f))->getFactoryInfo(f, &fi);
+    int n = (TR(NULL, "countClasses", T_MAIN, 0), V(f))->countClasses(f);
     for (int i = 0; i < n; i++) {
         struct Steinberg_PClassInfo ci;
         struct Steinberg_PClassInfo2 c2;
         memset(&c2, 0, sizeof c2);
-        if (V(f)->getClassInfo(f, i, &ci) != OK || strcmp(ci.category, "Audio Module Class")) continue;
-        int has2 = f2 && V(f2)->getClassInfo2(f2, i, &c2) == OK;
+        if ((TR(NULL, "getClassInfo", T_MAIN, 0), V(f))->getClassInfo(f, i, &ci) != OK || strcmp(ci.category, "Audio Module Class")) continue;
+        int has2 = f2 && (TR(NULL, "getClassInfo2", T_MAIN, 0), V(f2))->getClassInfo2(f2, i, &c2) == OK;
         PlugInfo p;
         memset(&p, 0, sizeof p);
         cid_text(ci.cid, p.id);
@@ -119,7 +119,7 @@ static void scan_file(const char *path)
         p.effect = !p.instrument || (has2 && strstr(c2.subCategories, "Fx") != NULL);
         plug_found(&p);
     }
-    if (f2) V(f2)->release(f2);
+    if (f2) (TR(NULL, "release", T_ANY, 0), V(f2))->release(f2);
 }
 
 /* ---- the host's objects: each struct starts with its function table, then points back at its plugin */
@@ -128,7 +128,8 @@ typedef struct V3 V3;
 typedef struct { void *vtbl; V3 *v; } Obj;
 
 #define MAX_QUEUES (PLUG_MAX_PEND + 16)
-typedef struct { void *vtbl; V3 *v; Steinberg_Vst_ParamID id; int npoints; int32_t at[2]; double val[2]; } Queue;
+#define QPOINTS 32              /* a parameter's points in one process call (more: the last one moves) */
+typedef struct { void *vtbl; V3 *v; Steinberg_Vst_ParamID id; int npoints; int32_t at[QPOINTS]; double val[QPOINTS]; } Queue;
 typedef struct { void *vtbl; V3 *v; Queue *q; int nq, cap; } Changes;
 typedef struct { void *vtbl; V3 *v; struct Steinberg_Vst_Event ev[PLUG_MAX_NOTES]; int n; } Events;
 typedef struct { void *vtbl; V3 *v; unsigned char *buf; size_t n, cap, pos; } Stream;
@@ -143,7 +144,7 @@ struct V3 {
     int ctrl_separate;
     Steinberg_Vst_IConnectionPoint *cp_comp, *cp_ctrl;
     Steinberg_IPlugView *view;
-    Obj host, handler, frame, runloop;
+    Obj host, handler, frame, runloop, support, to_ctrl, to_comp;   /* (to_*: the connection proxies) */
     Changes in_changes, out_changes;
     Events in_events, out_events;
     Queue in_q[MAX_QUEUES], out_q[MAX_QUEUES];
@@ -152,9 +153,6 @@ struct V3 {
     float *in_ptr[8][16], *out_ptr[8][16];   /* each bus's channels (past the first bus: silence, or scratch) */
     float *zero, *scratch;
     int *steps;                         /* each parameter's steps (0: continuous) */
-    double *gui_val;                    /* a parameter moved in its window, waiting for the audio thread */
-    int *gui_dirty;
-    int want_restart;
     int has_gui;                        /* -1 until asked (asking makes a view) */
     FdReg fds[PLUG_MAX_FDS];
     TimerReg timers[PLUG_MAX_TIMERS];
@@ -169,7 +167,7 @@ static Steinberg_uint32 CALL ref1(void *self) { (void)self; return 1; }
 static tresult CALL host_qi(void *self, const Steinberg_TUID iid, void **obj);
 static tresult CALL host_name(void *self, Steinberg_Vst_String128 name)
 {
-    (void)self;
+    TR_IN(BACK(self)->pi, "IHostApplication.getName", T_MAIN);
     const char *s = "tinydaw";
     int i = 0;
     for (; s[i]; i++) name[i] = s[i];
@@ -318,7 +316,7 @@ static Steinberg_Vst_IMessageVtbl MESSAGE_VT = {m_qi, m_ref, m_release, m_get_id
 
 static tresult CALL host_create(void *self, Steinberg_TUID cid, Steinberg_TUID iid, void **obj)
 {
-    (void)self;
+    TR_IN(BACK(self)->pi, "IHostApplication.createInstance", T_MAIN);
     *obj = NULL;
     if (same(cid, Steinberg_Vst_IMessage_iid) && same(iid, Steinberg_Vst_IMessage_iid)) {
         Message *m = calloc(1, sizeof *m);
@@ -353,29 +351,25 @@ static tresult CALL h_qi(void *self, const Steinberg_TUID iid, void **obj)
     }
     return qi_none(self, iid, obj);
 }
-static tresult CALL h_begin(void *self, Steinberg_Vst_ParamID id) { (void)self, (void)id; return OK; }
-static tresult CALL h_end(void *self, Steinberg_Vst_ParamID id) { (void)self, (void)id; return OK; }
+static tresult CALL h_begin(void *self, Steinberg_Vst_ParamID id) { (void)id; TR_IN(BACK(self)->pi, "IComponentHandler.beginEdit", T_MAIN); return OK; }
+static tresult CALL h_end(void *self, Steinberg_Vst_ParamID id) { (void)id; TR_IN(BACK(self)->pi, "IComponentHandler.endEdit", T_MAIN); return OK; }
 static tresult CALL h_perform(void *self, Steinberg_Vst_ParamID id, Steinberg_Vst_ParamValue norm)
 {
+    TR_IN(BACK(self)->pi, "IComponentHandler.performEdit", T_MAIN);
     V3 *v = BACK(self);
     int i = plug_param_index(v->pi, id);
     if (i < 0) return Steinberg_kResultFalse;
     double plain = v->steps[i] ? norm * v->steps[i] : norm;
     v->pi->val[i] = plain;
-    v->gui_val[i] = norm;
-    __atomic_store_n(&v->gui_dirty[i], 1, __ATOMIC_RELEASE);
+    plug_send(v->pi, (PlugMsg){PM_PARAM, 0, i, plain});   /* (the controller knows already: it told us) */
     return OK;
 }
 static tresult CALL h_restart(void *self, Steinberg_int32 flags)
 {
+    TR_IN(BACK(self)->pi, "IComponentHandler.restartComponent", T_MAIN);
     V3 *v = BACK(self);
-    if (flags & (1 << 3 | 1 << 0)) v->want_restart = 1;      /* kLatencyChanged, kReloadComponent */
-    if (flags & (1 << 1)) {                                  /* kParamValuesChanged: read them again */
-        for (int i = 0; i < v->pi->np; i++) {
-            double n = V(v->ctrl)->getParamNormalized(v->ctrl, v->pi->pinfo[i].id);
-            v->pi->val[i] = v->steps[i] ? n * v->steps[i] : n;
-        }
-    }
+    if (flags & (1 << 3 | 1 << 0 | 1 << 2)) atomic_store(&v->pi->want_restart, 1);   /* kLatencyChanged, kReloadComponent, kIoChanged */
+    if (flags & (1 << 1)) atomic_store(&v->pi->want_rescan, 1);   /* kParamValuesChanged: read them again, at idle */
     return OK;
 }
 static Steinberg_Vst_IComponentHandlerVtbl HANDLER_VT = {h_qi, ref1, ref1, h_begin, h_perform, h_end, h_restart};
@@ -393,16 +387,17 @@ static void on_fd(PlugInst *pi, void *ctx, int fd, int flags)
 {
     (void)pi, (void)flags;
     Steinberg_Linux_IEventHandler *h = ctx;
-    V(h)->onFDIsSet(h, fd);
+    (TR(NULL, "onFDIsSet", T_MAIN, 0), V(h))->onFDIsSet(h, fd);
 }
 static void on_timer(PlugInst *pi, void *ctx, int id)
 {
     (void)pi, (void)id;
     Steinberg_Linux_ITimerHandler *h = ctx;
-    V(h)->onTimer(h);
+    (TR(NULL, "onTimer", T_MAIN, 0), V(h))->onTimer(h);
 }
 static tresult CALL rl_add_fd(void *self, struct Steinberg_Linux_IEventHandler *h, Steinberg_Linux_FileDescriptor fd)
 {
+    TR_IN(BACK(self)->pi, "IRunLoop.registerEventHandler", T_MAIN);
     V3 *v = BACK(self);
     for (int i = 0; i < PLUG_MAX_FDS; i++)
         if (!v->fds[i].h) {
@@ -414,6 +409,7 @@ static tresult CALL rl_add_fd(void *self, struct Steinberg_Linux_IEventHandler *
 }
 static tresult CALL rl_remove_fd(void *self, struct Steinberg_Linux_IEventHandler *h)
 {
+    TR_IN(BACK(self)->pi, "IRunLoop.unregisterEventHandler", T_MAIN);
     V3 *v = BACK(self);
     for (int i = 0; i < PLUG_MAX_FDS; i++)
         if (v->fds[i].h == h) {
@@ -424,6 +420,7 @@ static tresult CALL rl_remove_fd(void *self, struct Steinberg_Linux_IEventHandle
 }
 static tresult CALL rl_add_timer(void *self, struct Steinberg_Linux_ITimerHandler *h, Steinberg_Linux_TimerInterval ms)
 {
+    TR_IN(BACK(self)->pi, "IRunLoop.registerTimer", T_MAIN);
     V3 *v = BACK(self);
     for (int i = 0; i < PLUG_MAX_TIMERS; i++)
         if (!v->timers[i].h) {
@@ -436,6 +433,7 @@ static tresult CALL rl_add_timer(void *self, struct Steinberg_Linux_ITimerHandle
 }
 static tresult CALL rl_remove_timer(void *self, struct Steinberg_Linux_ITimerHandler *h)
 {
+    TR_IN(BACK(self)->pi, "IRunLoop.unregisterTimer", T_MAIN);
     V3 *v = BACK(self);
     for (int i = 0; i < PLUG_MAX_TIMERS; i++)
         if (v->timers[i].h == h) {
@@ -446,10 +444,62 @@ static tresult CALL rl_remove_timer(void *self, struct Steinberg_Linux_ITimerHan
 }
 static Steinberg_Linux_IRunLoopVtbl RUNLOOP_VT = {rl_qi, ref1, ref1, rl_add_fd, rl_remove_fd, rl_add_timer, rl_remove_timer};
 
+/* IPlugInterfaceSupport: which of the plugin's interfaces tinydaw uses */
+static tresult CALL sup_qi(void *self, const Steinberg_TUID iid, void **obj)
+{
+    if (same(iid, Steinberg_FUnknown_iid) || same(iid, Steinberg_Vst_IPlugInterfaceSupport_iid)) {
+        *obj = self;
+        return OK;
+    }
+    return qi_none(self, iid, obj);
+}
+static tresult CALL sup_is(void *self, const Steinberg_TUID iid)
+{
+    TR_IN(BACK(self)->pi, "IPlugInterfaceSupport.isPlugInterfaceSupported", T_MAIN);
+    const Steinberg_TUID *used[] = {&Steinberg_Vst_IComponent_iid, &Steinberg_Vst_IAudioProcessor_iid, &Steinberg_Vst_IEditController_iid,
+                                    &Steinberg_Vst_IConnectionPoint_iid, &Steinberg_IPlugView_iid};
+    for (size_t i = 0; i < sizeof used / sizeof used[0]; i++)
+        if (same(iid, *used[i])) return OK;
+    return Steinberg_kResultFalse;
+}
+static Steinberg_Vst_IPlugInterfaceSupportVtbl SUPPORT_VT = {sup_qi, ref1, ref1, sup_is};
+
+/* The component and the controller talk through these, as in the reference host's ConnectionProxy: a
+ * message is passed on only on the main thread (one sent while processing is refused, as the SDK does). */
+static tresult CALL cx_qi(void *self, const Steinberg_TUID iid, void **obj)
+{
+    if (same(iid, Steinberg_FUnknown_iid) || same(iid, Steinberg_Vst_IConnectionPoint_iid)) {
+        *obj = self;
+        return OK;
+    }
+    return qi_none(self, iid, obj);
+}
+static tresult CALL cx_connect(void *self, struct Steinberg_Vst_IConnectionPoint *o) { (void)self, (void)o; return OK; }
+static tresult CALL cx_notify(void *self, int to_ctrl, struct Steinberg_Vst_IMessage *m)
+{
+    if (!plug_on_main()) {                      /* refused before anything of the instance is touched: a plugin's */
+        TR_IN(NULL, "IConnectionPoint.notify", T_MAIN);   /* own thread may call this while it's being closed */
+        return Steinberg_kResultFalse;
+    }
+    V3 *v = BACK(self);
+    Steinberg_Vst_IConnectionPoint *to = to_ctrl ? v->cp_ctrl : v->cp_comp;
+    TR_IN(v->pi, "IConnectionPoint.notify", T_MAIN);
+    if (!to) return Steinberg_kResultFalse;
+    return (TR(v->pi, "notify", T_MAIN, 0), V(to))->notify(to, m);
+}
+static tresult CALL cx_notify_ctrl(void *self, struct Steinberg_Vst_IMessage *m) { return cx_notify(self, 1, m); }
+static tresult CALL cx_notify_comp(void *self, struct Steinberg_Vst_IMessage *m) { return cx_notify(self, 0, m); }
+static Steinberg_Vst_IConnectionPointVtbl TO_CTRL_VT = {cx_qi, ref1, ref1, cx_connect, cx_connect, cx_notify_ctrl};
+static Steinberg_Vst_IConnectionPointVtbl TO_COMP_VT = {cx_qi, ref1, ref1, cx_connect, cx_connect, cx_notify_comp};
+
 static tresult CALL host_qi(void *self, const Steinberg_TUID iid, void **obj)
 {
     if (same(iid, Steinberg_FUnknown_iid) || same(iid, Steinberg_Vst_IHostApplication_iid)) {
         *obj = self;
+        return OK;
+    }
+    if (same(iid, Steinberg_Vst_IPlugInterfaceSupport_iid)) {
+        *obj = &BACK(self)->support;
         return OK;
     }
 #ifndef _WIN32
@@ -478,11 +528,12 @@ static tresult CALL fr_qi(void *self, const Steinberg_TUID iid, void **obj)
 }
 static tresult CALL fr_resize(void *self, struct Steinberg_IPlugView *view, struct Steinberg_ViewRect *r)
 {
+    TR_IN(BACK(self)->pi, "IPlugFrame.resizeView", T_MAIN);
     V3 *v = BACK(self);
     v->pi->gui_resize_w = r->right - r->left;
     v->pi->gui_resize_h = r->bottom - r->top;
     v->pi->gui_resize = 1;
-    V(view)->onSize(view, r);
+    (TR(v ? v->pi : NULL, "onSize", T_MAIN, 0), V(view))->onSize(view, r);
     return OK;
 }
 static Steinberg_IPlugFrameVtbl FRAME_VT = {fr_qi, ref1, ref1, fr_resize};
@@ -507,8 +558,8 @@ static tresult CALL q_get(void *self, Steinberg_int32 i, Steinberg_int32 *at, St
 }
 static tresult CALL q_add(void *self, Steinberg_int32 at, Steinberg_Vst_ParamValue val, Steinberg_int32 *index)
 {
-    Queue *q = self;                    /* (a plugin reporting: only the last point counts for us) */
-    int k = q->npoints < 2 ? q->npoints++ : 1;
+    Queue *q = self;
+    int k = q->npoints < QPOINTS ? q->npoints++ : QPOINTS - 1;
     q->at[k] = at, q->val[k] = val;
     if (index) *index = k;
     return OK;
@@ -539,7 +590,7 @@ static struct Steinberg_Vst_IParamValueQueue *CALL c_add(void *self, const Stein
         }
     if (c->nq >= c->cap) return NULL;
     Queue *q = &c->q[c->nq];
-    *q = (Queue){&QUEUE_VT, c->v, *id, 0, {0}, {0}};
+    q->vtbl = &QUEUE_VT, q->v = c->v, q->id = *id, q->npoints = 0;
     if (index) *index = c->nq;
     c->nq++;
     return (struct Steinberg_Vst_IParamValueQueue *)q;
@@ -620,7 +671,7 @@ static Steinberg_IBStreamVtbl STREAM_VT = {s_qi, ref1, ref1, s_read, s_write, s_
 static int find_class(const PlugInfo *info, Steinberg_IPluginFactory *f, Steinberg_TUID cid)
 {
     struct Steinberg_PClassInfo ci;
-    if (V(f)->getClassInfo(f, info->index, &ci) != OK) return 0;
+    if ((TR(NULL, "getClassInfo", T_MAIN, 0), V(f))->getClassInfo(f, info->index, &ci) != OK) return 0;
     char id[64];
     cid_text(ci.cid, id);
     if (strcmp(id, info->id)) return 0;
@@ -637,24 +688,22 @@ static void load_state(V3 *v, const unsigned char *d, size_t n)
     memcpy(&b, d + 8 + a, 4);
     if (12 + (size_t)a + b > n) return;
     Stream s = {&STREAM_VT, v, (unsigned char *)d + 8, a, a, 0};
-    V(v->comp)->setState(v->comp, (struct Steinberg_IBStream *)&s);
+    (TR(NULL, "setState", T_MAIN, 0), V(v->comp))->setState(v->comp, (struct Steinberg_IBStream *)&s);
     if (v->ctrl) {
         s.pos = 0;
-        V(v->ctrl)->setComponentState(v->ctrl, (struct Steinberg_IBStream *)&s);
+        (TR(NULL, "setComponentState", T_MAIN, 0), V(v->ctrl))->setComponentState(v->ctrl, (struct Steinberg_IBStream *)&s);
         Stream c = {&STREAM_VT, v, (unsigned char *)d + 12 + a, b, b, 0};
-        if (b) V(v->ctrl)->setState(v->ctrl, (struct Steinberg_IBStream *)&c);
+        if (b) (TR(NULL, "setState", T_MAIN, 0), V(v->ctrl))->setState(v->ctrl, (struct Steinberg_IBStream *)&c);
     }
 }
 
 static void read_params(PlugInst *pi)
 {
     V3 *v = VV(pi);
-    int np = v->ctrl ? V(v->ctrl)->getParameterCount(v->ctrl) : 0;
+    int np = v->ctrl ? (TR(v ? v->pi : NULL, "getParameterCount", T_MAIN, 0), V(v->ctrl))->getParameterCount(v->ctrl) : 0;
     if (plug_params_alloc(pi, np) != 0) return;
     v->steps = calloc((size_t)(np ? np : 1), sizeof *v->steps);
-    v->gui_val = calloc((size_t)(np ? np : 1), sizeof *v->gui_val);
-    v->gui_dirty = calloc((size_t)(np ? np : 1), sizeof *v->gui_dirty);
-    if (!v->steps || !v->gui_val || !v->gui_dirty) {
+    if (!v->steps) {
         pi->np = 0;
         return;
     }
@@ -662,7 +711,7 @@ static void read_params(PlugInst *pi)
         struct Steinberg_Vst_ParameterInfo info;
         memset(&info, 0, sizeof info);
         PlugParam *q = &pi->pinfo[i];
-        if (V(v->ctrl)->getParameterInfo(v->ctrl, i, &info) != OK) {
+        if ((TR(v ? v->pi : NULL, "getParameterInfo", T_MAIN, 0), V(v->ctrl))->getParameterInfo(v->ctrl, i, &info) != OK) {
             q->hidden = 1;
             continue;
         }
@@ -677,7 +726,7 @@ static void read_params(PlugInst *pi)
         q->hidden = (info.flags & (Steinberg_Vst_ParameterInfo_ParameterFlags_kIsHidden |
                                    Steinberg_Vst_ParameterInfo_ParameterFlags_kIsReadOnly)) != 0 ||
                     !strncmp(q->name, "MIDI CC ", 8);   /* (a controller per channel, for MIDI mapping: thousands of them) */
-        double nrm = V(v->ctrl)->getParamNormalized(v->ctrl, info.id);
+        double nrm = (TR(v ? v->pi : NULL, "getParamNormalized", T_MAIN, 0), V(v->ctrl))->getParamNormalized(v->ctrl, info.id);
         pi->val[i] = v->steps[i] ? nrm * v->steps[i] : nrm;
     }
 }
@@ -687,8 +736,8 @@ static void set_buses(PlugInst *pi)
 {
     V3 *v = VV(pi);
     Steinberg_Vst_IComponent *c = v->comp;
-    v->nin = V(c)->getBusCount(c, Steinberg_Vst_MediaTypes_kAudio, Steinberg_Vst_BusDirections_kInput);
-    v->nout = V(c)->getBusCount(c, Steinberg_Vst_MediaTypes_kAudio, Steinberg_Vst_BusDirections_kOutput);
+    v->nin = (TR(v ? v->pi : NULL, "getBusCount", T_MAIN, 0), V(c))->getBusCount(c, Steinberg_Vst_MediaTypes_kAudio, Steinberg_Vst_BusDirections_kInput);
+    v->nout = (TR(v ? v->pi : NULL, "getBusCount", T_MAIN, 0), V(c))->getBusCount(c, Steinberg_Vst_MediaTypes_kAudio, Steinberg_Vst_BusDirections_kOutput);
     v->nin = v->nin > 8 ? 8 : v->nin;
     v->nout = v->nout > 8 ? 8 : v->nout;
     Steinberg_Vst_SpeakerArrangement in[8], out[8];
@@ -697,22 +746,22 @@ static void set_buses(PlugInst *pi)
         for (int b = 0; b < nb; b++) {
             struct Steinberg_Vst_BusInfo bi;
             memset(&bi, 0, sizeof bi);
-            V(c)->getBusInfo(c, Steinberg_Vst_MediaTypes_kAudio, dir, b, &bi);
+            (TR(v ? v->pi : NULL, "getBusInfo", T_MAIN, 0), V(c))->getBusInfo(c, Steinberg_Vst_MediaTypes_kAudio, dir, b, &bi);
             int ch = bi.channelCount < 0 ? 0 : bi.channelCount > 16 ? 16 : bi.channelCount;
             if (b == 0 && ch > 2) ch = 2;   /* the main bus: asked for as stereo (or mono) */
             (dir ? v->out_bus_ch : v->in_bus_ch)[b] = ch;
             (dir ? out : in)[b] = b > 0 ? (Steinberg_Vst_SpeakerArrangement)0 : ch == 1 ? Steinberg_Vst_SpeakerArr_kMono
                                 : ch == 2 ? Steinberg_Vst_SpeakerArr_kStereo : 0;
-            V(c)->activateBus(c, Steinberg_Vst_MediaTypes_kAudio, dir, b, 1);   /* all on: some expect it */
+            (TR(v ? v->pi : NULL, "activateBus", T_MAIN, S_INACTIVE), V(c))->activateBus(c, Steinberg_Vst_MediaTypes_kAudio, dir, b, 1);   /* all on: some expect it */
         }
     }
     if (v->proc && (v->nin || v->nout)) {      /* ask for the main buses' layout; others stay as they are */
-        for (int b = 1; b < v->nin; b++) V(v->proc)->getBusArrangement(v->proc, 0, b, &in[b]);
-        for (int b = 1; b < v->nout; b++) V(v->proc)->getBusArrangement(v->proc, 1, b, &out[b]);
-        V(v->proc)->setBusArrangements(v->proc, in, v->nin, out, v->nout);
+        for (int b = 1; b < v->nin; b++) (TR(v ? v->pi : NULL, "getBusArrangement", T_MAIN, 0), V(v->proc))->getBusArrangement(v->proc, 0, b, &in[b]);
+        for (int b = 1; b < v->nout; b++) (TR(v ? v->pi : NULL, "getBusArrangement", T_MAIN, 0), V(v->proc))->getBusArrangement(v->proc, 1, b, &out[b]);
+        (TR(v ? v->pi : NULL, "setBusArrangements", T_MAIN, S_INACTIVE), V(v->proc))->setBusArrangements(v->proc, in, v->nin, out, v->nout);
     }
-    int nev = V(c)->getBusCount(c, Steinberg_Vst_MediaTypes_kEvent, Steinberg_Vst_BusDirections_kInput);
-    for (int b = 0; b < nev; b++) V(c)->activateBus(c, Steinberg_Vst_MediaTypes_kEvent, Steinberg_Vst_BusDirections_kInput, b, b == 0);
+    int nev = (TR(v ? v->pi : NULL, "getBusCount", T_MAIN, 0), V(c))->getBusCount(c, Steinberg_Vst_MediaTypes_kEvent, Steinberg_Vst_BusDirections_kInput);
+    for (int b = 0; b < nev; b++) (TR(v ? v->pi : NULL, "activateBus", T_MAIN, S_INACTIVE), V(c))->activateBus(c, Steinberg_Vst_MediaTypes_kEvent, Steinberg_Vst_BusDirections_kInput, b, b == 0);
     pi->instrument = nev > 0;
     pi->in_ch = v->nin ? v->in_bus_ch[0] : 0;
     pi->out_ch = v->nout ? v->out_bus_ch[0] : 0;
@@ -730,11 +779,13 @@ static void set_buses(PlugInst *pi)
 static int start(PlugInst *pi)
 {
     V3 *v = VV(pi);
-    struct Steinberg_Vst_ProcessSetup ps = {Steinberg_Vst_ProcessModes_kRealtime, Steinberg_Vst_SymbolicSampleSizes_kSample32,
-                                            PLUG_MAX_FRAMES, pi->rate};
-    if (V(v->proc)->setupProcessing(v->proc, &ps) != OK) return 0;
+    struct Steinberg_Vst_ProcessSetup ps = {pi->offline ? Steinberg_Vst_ProcessModes_kOffline : Steinberg_Vst_ProcessModes_kRealtime,
+                                            Steinberg_Vst_SymbolicSampleSizes_kSample32, PLUG_MAX_FRAMES, pi->rate};
+    if ((TR(v ? v->pi : NULL, "setupProcessing", T_MAIN, S_INACTIVE), V(v->proc))->setupProcessing(v->proc, &ps) != OK) return 0;
+    pi->setup_done = 1;
+    TR(pi, "setActive(true)", T_MAIN, S_SETUP | S_INACTIVE);
     if (V(v->comp)->setActive(v->comp, 1) != OK) return 0;
-    pi->latency = (int)V(v->proc)->getLatencySamples(v->proc);
+    pi->latency = (int)(TR(v ? v->pi : NULL, "getLatencySamples", T_MAIN, S_SETUP), V(v->proc))->getLatencySamples(v->proc);
     return 1;
 }
 
@@ -757,37 +808,40 @@ static int v_open(PlugInst *pi, const PlugInfo *info, const void *state, size_t 
     v->handler = (Obj){&HANDLER_VT, v};
     v->frame = (Obj){&FRAME_VT, v};
     v->runloop = (Obj){&RUNLOOP_VT, v};
+    v->support = (Obj){&SUPPORT_VT, v};
+    v->to_ctrl = (Obj){&TO_CTRL_VT, v};
+    v->to_comp = (Obj){&TO_COMP_VT, v};
     v->in_changes = (Changes){&CHANGES_VT, v, v->in_q, 0, MAX_QUEUES};
     v->out_changes = (Changes){&CHANGES_VT, v, v->out_q, 0, MAX_QUEUES};
     v->in_events.vtbl = v->out_events.vtbl = &EVENTS_VT;
     v->zero = calloc(PLUG_MAX_FRAMES, sizeof(float));
     v->scratch = calloc(PLUG_MAX_FRAMES, sizeof(float));
     if (!v->zero || !v->scratch ||
-        V(f)->createInstance(f, cid, Steinberg_Vst_IComponent_iid, (void **)&v->comp) != OK || !v->comp ||
-        V(v->comp)->initialize(v->comp, (struct Steinberg_FUnknown *)&v->host) != OK) {
-        if (v->comp) V(v->comp)->release(v->comp);
+        (TR(v ? v->pi : NULL, "createInstance", T_MAIN, 0), V(f))->createInstance(f, cid, Steinberg_Vst_IComponent_iid, (void **)&v->comp) != OK || !v->comp ||
+        (TR(v ? v->pi : NULL, "initialize", T_MAIN, 0), V(v->comp))->initialize(v->comp, (struct Steinberg_FUnknown *)&v->host) != OK) {
+        if (v->comp) (TR(v ? v->pi : NULL, "release", T_ANY, 0), V(v->comp))->release(v->comp);
         v->comp = NULL;
         v_close(pi);
         snprintf(err, errlen, "%s wouldn't start", info->name);
         return -1;
     }
-    if (V(v->comp)->queryInterface(v->comp, Steinberg_Vst_IAudioProcessor_iid, (void **)&v->proc) != OK) v->proc = NULL;
-    if (V(v->comp)->queryInterface(v->comp, Steinberg_Vst_IEditController_iid, (void **)&v->ctrl) != OK) {
+    if ((TR(v ? v->pi : NULL, "queryInterface", T_ANY, 0), V(v->comp))->queryInterface(v->comp, Steinberg_Vst_IAudioProcessor_iid, (void **)&v->proc) != OK) v->proc = NULL;
+    if ((TR(v ? v->pi : NULL, "queryInterface", T_ANY, 0), V(v->comp))->queryInterface(v->comp, Steinberg_Vst_IEditController_iid, (void **)&v->ctrl) != OK) {
         v->ctrl = NULL;                 /* a separate controller: made from its own class, then connected */
         Steinberg_TUID ccid;
-        if (V(v->comp)->getControllerClassId(v->comp, ccid) == OK &&
-            V(f)->createInstance(f, ccid, Steinberg_Vst_IEditController_iid, (void **)&v->ctrl) == OK && v->ctrl) {
-            if (V(v->ctrl)->initialize(v->ctrl, (struct Steinberg_FUnknown *)&v->host) != OK) {
-                V(v->ctrl)->release(v->ctrl);
+        if ((TR(v ? v->pi : NULL, "getControllerClassId", T_MAIN, 0), V(v->comp))->getControllerClassId(v->comp, ccid) == OK &&
+            (TR(v ? v->pi : NULL, "createInstance", T_MAIN, 0), V(f))->createInstance(f, ccid, Steinberg_Vst_IEditController_iid, (void **)&v->ctrl) == OK && v->ctrl) {
+            if ((TR(v ? v->pi : NULL, "initialize", T_MAIN, 0), V(v->ctrl))->initialize(v->ctrl, (struct Steinberg_FUnknown *)&v->host) != OK) {
+                (TR(v ? v->pi : NULL, "release", T_ANY, 0), V(v->ctrl))->release(v->ctrl);
                 v->ctrl = NULL;
             } else {
                 v->ctrl_separate = 1;
-                if (V(v->comp)->queryInterface(v->comp, Steinberg_Vst_IConnectionPoint_iid, (void **)&v->cp_comp) == OK &&
-                    V(v->ctrl)->queryInterface(v->ctrl, Steinberg_Vst_IConnectionPoint_iid, (void **)&v->cp_ctrl) == OK) {
-                    V(v->cp_comp)->connect(v->cp_comp, v->cp_ctrl);
-                    V(v->cp_ctrl)->connect(v->cp_ctrl, v->cp_comp);
+                if ((TR(v ? v->pi : NULL, "queryInterface", T_ANY, 0), V(v->comp))->queryInterface(v->comp, Steinberg_Vst_IConnectionPoint_iid, (void **)&v->cp_comp) == OK &&
+                    (TR(v ? v->pi : NULL, "queryInterface", T_ANY, 0), V(v->ctrl))->queryInterface(v->ctrl, Steinberg_Vst_IConnectionPoint_iid, (void **)&v->cp_ctrl) == OK) {
+                    (TR(v ? v->pi : NULL, "connect", T_MAIN, 0), V(v->cp_comp))->connect(v->cp_comp, (Steinberg_Vst_IConnectionPoint *)&v->to_ctrl);
+                    (TR(v ? v->pi : NULL, "connect", T_MAIN, 0), V(v->cp_ctrl))->connect(v->cp_ctrl, (Steinberg_Vst_IConnectionPoint *)&v->to_comp);
                 } else {
-                    if (v->cp_comp) V(v->cp_comp)->release(v->cp_comp);
+                    if (v->cp_comp) (TR(v ? v->pi : NULL, "release", T_ANY, 0), V(v->cp_comp))->release(v->cp_comp);
                     v->cp_comp = v->cp_ctrl = NULL;
                 }
             }
@@ -798,7 +852,7 @@ static int v_open(PlugInst *pi, const PlugInfo *info, const void *state, size_t 
         snprintf(err, errlen, "%s has no audio processor", info->name);
         return -1;
     }
-    if (v->ctrl) V(v->ctrl)->setComponentHandler(v->ctrl, (struct Steinberg_Vst_IComponentHandler *)&v->handler);
+    if (v->ctrl) (TR(v ? v->pi : NULL, "setComponentHandler", T_MAIN, 0), V(v->ctrl))->setComponentHandler(v->ctrl, (struct Steinberg_Vst_IComponentHandler *)&v->handler);
     set_buses(pi);
     if (pi->out_ch < 1 || !start(pi)) {
         v_close(pi);
@@ -809,13 +863,13 @@ static int v_open(PlugInst *pi, const PlugInfo *info, const void *state, size_t 
     if (state && n) load_state(v, state, n);   /* after it knows the rate and block size: some need them */
     else if (v->ctrl) {                 /* the controller starts from the component's settings */
         Stream s = {&STREAM_VT, v, NULL, 0, 0, 0};
-        if (V(v->comp)->getState(v->comp, (struct Steinberg_IBStream *)&s) == OK) {
+        if ((TR(v ? v->pi : NULL, "getState", T_MAIN, 0), V(v->comp))->getState(v->comp, (struct Steinberg_IBStream *)&s) == OK) {
             s.pos = 0;
-            V(v->ctrl)->setComponentState(v->ctrl, (struct Steinberg_IBStream *)&s);
+            (TR(v ? v->pi : NULL, "setComponentState", T_MAIN, 0), V(v->ctrl))->setComponentState(v->ctrl, (struct Steinberg_IBStream *)&s);
         }
         free(s.buf);
     }
-    pi->latency = (int)V(v->proc)->getLatencySamples(v->proc);   /* (a state can change it) */
+    pi->latency = (int)(TR(v ? v->pi : NULL, "getLatencySamples", T_MAIN, S_SETUP), V(v->proc))->getLatencySamples(v->proc);   /* (a state can change it) */
     v->ctx.sampleRate = pi->rate;
     read_params(pi);
     return 0;
@@ -826,40 +880,44 @@ static void v_close(PlugInst *pi)
     V3 *v = VV(pi);
     if (!v) return;
     if (v->view) {
-        V(v->view)->removed(v->view);
-        V(v->view)->release(v->view);
+        (TR(v ? v->pi : NULL, "removed", T_MAIN, 0), V(v->view))->removed(v->view);
+        (TR(v ? v->pi : NULL, "release", T_ANY, 0), V(v->view))->release(v->view);
     }
-    if (v->comp && v->proc && pi->processing) V(v->proc)->setProcessing(v->proc, 0);
-    if (v->comp && pi->active) V(v->comp)->setActive(v->comp, 0);
+    if (v->comp && pi->active) {        /* (processing was stopped already: plug_close) */
+        TR(pi, "setActive(false)", T_MAIN, S_ACTIVE | S_NOT_PROC);
+        V(v->comp)->setActive(v->comp, 0);
+        pi->active = 0;
+    }
     if (v->cp_comp && v->cp_ctrl) {
-        V(v->cp_comp)->disconnect(v->cp_comp, v->cp_ctrl);
-        V(v->cp_ctrl)->disconnect(v->cp_ctrl, v->cp_comp);
+        (TR(v ? v->pi : NULL, "disconnect", T_MAIN, 0), V(v->cp_comp))->disconnect(v->cp_comp, (Steinberg_Vst_IConnectionPoint *)&v->to_ctrl);
+        (TR(v ? v->pi : NULL, "disconnect", T_MAIN, 0), V(v->cp_ctrl))->disconnect(v->cp_ctrl, (Steinberg_Vst_IConnectionPoint *)&v->to_comp);
     }
-    if (v->cp_comp) V(v->cp_comp)->release(v->cp_comp);
-    if (v->cp_ctrl) V(v->cp_ctrl)->release(v->cp_ctrl);
+    if (v->cp_comp) (TR(v ? v->pi : NULL, "release", T_ANY, 0), V(v->cp_comp))->release(v->cp_comp);
+    if (v->cp_ctrl) (TR(v ? v->pi : NULL, "release", T_ANY, 0), V(v->cp_ctrl))->release(v->cp_ctrl);
     if (v->ctrl) {
-        if (v->ctrl_separate) V(v->ctrl)->terminate(v->ctrl);
-        V(v->ctrl)->release(v->ctrl);
+        if (v->ctrl_separate) (TR(v ? v->pi : NULL, "terminate", T_MAIN, S_INACTIVE), V(v->ctrl))->terminate(v->ctrl);
+        (TR(v ? v->pi : NULL, "release", T_ANY, 0), V(v->ctrl))->release(v->ctrl);
     }
-    if (v->proc) V(v->proc)->release(v->proc);
+    if (v->proc) (TR(v ? v->pi : NULL, "release", T_ANY, 0), V(v->proc))->release(v->proc);
     if (v->comp) {
-        V(v->comp)->terminate(v->comp);
-        V(v->comp)->release(v->comp);
+        (TR(v ? v->pi : NULL, "terminate", T_MAIN, S_INACTIVE), V(v->comp))->terminate(v->comp);
+        (TR(v ? v->pi : NULL, "release", T_ANY, 0), V(v->comp))->release(v->comp);
     }
     free(v->zero);
     free(v->scratch);
     free(v->steps);
-    free(v->gui_val);
-    free(v->gui_dirty);
     free(v);
     pi->impl = NULL;
 }
 
-static void add_change(V3 *v, Steinberg_Vst_ParamID id, double norm)
+static void add_change(V3 *v, Steinberg_Vst_ParamID id, double norm, int at)   /* a point at `at` (in frame order) */
 {
     Steinberg_int32 k;
     Queue *q = (Queue *)c_add(&v->in_changes, &id, &k);
-    if (q) q->npoints = 1, q->at[0] = 0, q->val[0] = norm < 0 ? 0 : norm > 1 ? 1 : norm;
+    if (!q) return;
+    norm = norm < 0 ? 0 : norm > 1 ? 1 : norm;
+    if (q->npoints && q->at[q->npoints - 1] == at) q->val[q->npoints - 1] = norm;
+    else q_add(q, at, norm, NULL);
 }
 
 static void v_run(PlugInst *pi, int k, int n0, int n1, int first)
@@ -870,11 +928,10 @@ static void v_run(PlugInst *pi, int k, int n0, int n1, int first)
     if (first) {
         for (int j = 0; j < pi->npend; j++) {
             int i = pi->pend[j].param;
-            if (i >= 0 && i < pi->np) add_change(v, pi->pinfo[i].id, v->steps[i] ? pi->pend[j].v / v->steps[i] : pi->pend[j].v);
+            int at = pi->pend[j].frame >= k ? (k > 0 ? k - 1 : 0) : pi->pend[j].frame;
+            if (i >= 0 && i < pi->np) add_change(v, pi->pinfo[i].id, v->steps[i] ? pi->pend[j].v / v->steps[i] : pi->pend[j].v, at);
         }
         pi->npend = 0;
-        for (int i = 0; i < pi->np; i++)    /* moved in its window */
-            if (__atomic_exchange_n(&v->gui_dirty[i], 0, __ATOMIC_ACQUIRE)) add_change(v, pi->pinfo[i].id, v->gui_val[i]);
     }
     for (int i = n0; i < n1 && v->in_events.n < PLUG_MAX_NOTES; i++) {
         const PlugNote *nt = &pi->notes[i];
@@ -891,6 +948,7 @@ static void v_run(PlugInst *pi, int k, int n0, int n1, int first)
         v->in_events.ev[v->in_events.n++] = e;
     }
     if (!pi->processing) {
+        TR(pi, "setProcessing(true)", T_ANY, S_ACTIVE);
         V(v->proc)->setProcessing(v->proc, 1);   /* (some return an error and process anyway) */
         pi->processing = 1;
     }
@@ -898,19 +956,20 @@ static void v_run(PlugInst *pi, int k, int n0, int n1, int first)
     c->state = Steinberg_Vst_ProcessContext_StatesAndFlags_kTempoValid | Steinberg_Vst_ProcessContext_StatesAndFlags_kProjectTimeMusicValid |
                Steinberg_Vst_ProcessContext_StatesAndFlags_kTimeSigValid | Steinberg_Vst_ProcessContext_StatesAndFlags_kContTimeValid |
                (pi->playing ? Steinberg_Vst_ProcessContext_StatesAndFlags_kPlaying : 0);
-    c->projectTimeSamples = (Steinberg_Vst_TSamples)(pi->beats * 60.0 / pi->bpm * pi->rate);
+    c->projectTimeSamples = pi->song_frame;
     c->continousTimeSamples = pi->steady;
     c->projectTimeMusic = pi->beats;
     c->tempo = pi->bpm;
     c->timeSigNumerator = c->timeSigDenominator = 4;
     for (int b = 0; b < v->nout; b++) v->outs[b].silenceFlags = 0;
-    struct Steinberg_Vst_ProcessData d = {Steinberg_Vst_ProcessModes_kRealtime, Steinberg_Vst_SymbolicSampleSizes_kSample32, k,
+    struct Steinberg_Vst_ProcessData d = {pi->offline ? Steinberg_Vst_ProcessModes_kOffline : Steinberg_Vst_ProcessModes_kRealtime,
+                                         Steinberg_Vst_SymbolicSampleSizes_kSample32, k,
                                          v->nin, v->nout, v->ins, v->outs,
                                          (struct Steinberg_Vst_IParameterChanges *)&v->in_changes,
                                          (struct Steinberg_Vst_IParameterChanges *)&v->out_changes,
                                          (struct Steinberg_Vst_IEventList *)&v->in_events,
                                          (struct Steinberg_Vst_IEventList *)&v->out_events, c};
-    if (V(v->proc)->process(v->proc, &d) != OK) {   /* it failed: an effect lets the sound through, an instrument is silent */
+    if ((TR(v ? v->pi : NULL, "process", T_AUDIO, S_ACTIVE | S_PROC), V(v->proc))->process(v->proc, &d) != OK) {   /* it failed: an effect lets the sound through, an instrument is silent */
         for (int ch = 0; ch < 2; ch++)
             for (int i = 0; i < k; i++) pi->out[ch][i] = pi->in_ch ? pi->in[ch][i] : 0;
         return;
@@ -925,16 +984,9 @@ static void v_run(PlugInst *pi, int k, int n0, int n1, int first)
 static unsigned char *v_save(PlugInst *pi, size_t *n)
 {
     V3 *v = VV(pi);
-    if (pi->npend) {                    /* changes the audio hasn't carried yet (it's locked): tell the controller */
-        for (int j = 0; j < pi->npend; j++) {
-            int i = pi->pend[j].param;
-            if (v->ctrl && i >= 0 && i < pi->np)
-                V(v->ctrl)->setParamNormalized(v->ctrl, pi->pinfo[i].id, v->steps[i] ? pi->pend[j].v / v->steps[i] : pi->pend[j].v);
-        }
-    }
     Stream a = {&STREAM_VT, v, NULL, 0, 0, 0}, b = {&STREAM_VT, v, NULL, 0, 0, 0};
-    if (V(v->comp)->getState(v->comp, (struct Steinberg_IBStream *)&a) != OK) a.n = 0;
-    if (v->ctrl && V(v->ctrl)->getState(v->ctrl, (struct Steinberg_IBStream *)&b) != OK) b.n = 0;
+    if ((TR(v ? v->pi : NULL, "getState", T_MAIN, 0), V(v->comp))->getState(v->comp, (struct Steinberg_IBStream *)&a) != OK) a.n = 0;
+    if (v->ctrl && (TR(v ? v->pi : NULL, "getState", T_MAIN, 0), V(v->ctrl))->getState(v->ctrl, (struct Steinberg_IBStream *)&b) != OK) b.n = 0;
     unsigned char *out = malloc(12 + a.n + b.n);
     if (out) {
         uint32_t la = (uint32_t)a.n, lb = (uint32_t)b.n;
@@ -955,23 +1007,57 @@ static int v_value_text(const PlugInst *pi, int i, double val, char *buf, size_t
     V3 *v = VV(pi);
     Steinberg_Vst_String128 s;
     memset(s, 0, sizeof s);
-    if (!v->ctrl || V(v->ctrl)->getParamStringByValue(v->ctrl, pi->pinfo[i].id, v->steps[i] ? val / v->steps[i] : val, s) != OK)
+    if (!v->ctrl || (TR(v ? v->pi : NULL, "getParamStringByValue", T_MAIN, 0), V(v->ctrl))->getParamStringByValue(v->ctrl, pi->pinfo[i].id, v->steps[i] ? val / v->steps[i] : val, s) != OK)
         return 0;
     from16(s, buf, n);
     return buf[0] != 0;
 }
 
-static void v_idle(PlugInst *pi, void (*lock)(int on))
+static void v_idle(PlugInst *pi)
 {
     V3 *v = VV(pi);
-    if (!v->want_restart) return;       /* (a latency change and the like): stop it, start it again */
-    v->want_restart = 0;
-    if (lock) lock(1);
-    if (pi->processing) V(v->proc)->setProcessing(v->proc, 0);
+    if (!atomic_exchange(&pi->want_rescan, 0)) return;
+    for (int i = 0; i < pi->np; i++) {
+        double n = (TR(pi, "getParamNormalized", T_MAIN, 0), V(v->ctrl))->getParamNormalized(v->ctrl, pi->pinfo[i].id);
+        pi->val[i] = v->steps[i] ? n * v->steps[i] : n;
+    }
+    plug_values_reread(pi);
+}
+
+static void v_stop(PlugInst *pi)
+{
+    V3 *v = VV(pi);
+    TR(pi, "setProcessing(false)", T_ANY, S_ACTIVE);
+    V(v->proc)->setProcessing(v->proc, 0);
     pi->processing = 0;
-    V(v->comp)->setActive(v->comp, 0);
+}
+
+static int v_restart(PlugInst *pi)     /* the reference host's order: setActive(false), then set up and start again */
+{
+    V3 *v = VV(pi);
+    if (pi->active) {
+        TR(pi, "setActive(false)", T_MAIN, S_ACTIVE | S_NOT_PROC);
+        V(v->comp)->setActive(v->comp, 0);
+        pi->active = 0;
+    }
+    pi->setup_done = 0;
+    set_buses(pi);                      /* (kIoChanged: the buses may be new) */
     pi->active = start(pi);
-    if (lock) lock(0);
+    return pi->active;
+}
+
+static long v_tail(PlugInst *pi)
+{
+    V3 *v = VV(pi);
+    if (!pi->setup_done) return 0;
+    uint32_t t = (TR(pi, "getTailSamples", T_MAIN, S_SETUP), V(v->proc))->getTailSamples(v->proc);
+    return t == Steinberg_Vst_kInfiniteTail || t >= INT32_MAX ? PLUG_TAIL_INFINITE : (long)t;
+}
+
+static void v_ui_param(PlugInst *pi, int i, double v_)   /* the controller learns of it now (the UI thread) */
+{
+    V3 *v = VV(pi);
+    if (v->ctrl) (TR(pi, "setParamNormalized", T_MAIN, 0), V(v->ctrl))->setParamNormalized(v->ctrl, pi->pinfo[i].id, v->steps[i] ? v_ / v->steps[i] : v_);
 }
 
 /* its window */
@@ -980,10 +1066,10 @@ static int v_has_gui(PlugInst *pi)
     V3 *v = VV(pi);
     if (v->has_gui >= 0) return v->has_gui;
     v->has_gui = 0;
-    Steinberg_IPlugView *view = v->ctrl ? V(v->ctrl)->createView(v->ctrl, "editor") : NULL;
+    Steinberg_IPlugView *view = v->ctrl ? (TR(v ? v->pi : NULL, "createView", T_MAIN, 0), V(v->ctrl))->createView(v->ctrl, "editor") : NULL;
     if (!view) return 0;
-    v->has_gui = V(view)->isPlatformTypeSupported(view, VIEW_TYPE) == OK;
-    V(view)->release(view);
+    v->has_gui = (TR(v ? v->pi : NULL, "isPlatformTypeSupported", T_MAIN, 0), V(view))->isPlatformTypeSupported(view, VIEW_TYPE) == OK;
+    (TR(v ? v->pi : NULL, "release", T_ANY, 0), V(view))->release(view);
     return v->has_gui;
 }
 
@@ -992,15 +1078,15 @@ static int v_gui_open(PlugInst *pi, uintptr_t parent, int *w, int *h)
     V3 *v = VV(pi);
     *w = *h = 0;
     if (!v->ctrl || !parent) return 0;  /* (VST3 windows always go inside ours) */
-    Steinberg_IPlugView *view = V(v->ctrl)->createView(v->ctrl, "editor");
+    Steinberg_IPlugView *view = (TR(v ? v->pi : NULL, "createView", T_MAIN, 0), V(v->ctrl))->createView(v->ctrl, "editor");
     if (!view) return 0;
-    V(view)->setFrame(view, (struct Steinberg_IPlugFrame *)&v->frame);
-    if (V(view)->isPlatformTypeSupported(view, VIEW_TYPE) != OK || V(view)->attached(view, (void *)parent, VIEW_TYPE) != OK) {
-        V(view)->release(view);
+    (TR(v ? v->pi : NULL, "setFrame", T_MAIN, 0), V(view))->setFrame(view, (struct Steinberg_IPlugFrame *)&v->frame);
+    if ((TR(v ? v->pi : NULL, "isPlatformTypeSupported", T_MAIN, 0), V(view))->isPlatformTypeSupported(view, VIEW_TYPE) != OK || (TR(v ? v->pi : NULL, "attached", T_MAIN, 0), V(view))->attached(view, (void *)parent, VIEW_TYPE) != OK) {
+        (TR(v ? v->pi : NULL, "release", T_ANY, 0), V(view))->release(view);
         return 0;
     }
     struct Steinberg_ViewRect r = {0, 0, 400, 300};
-    V(view)->getSize(view, &r);
+    (TR(v ? v->pi : NULL, "getSize", T_MAIN, 0), V(view))->getSize(view, &r);
     *w = r.right - r.left, *h = r.bottom - r.top;
     v->view = view;
     return 1;
@@ -1010,25 +1096,27 @@ static void v_gui_close(PlugInst *pi)
 {
     V3 *v = VV(pi);
     if (!v->view) return;
-    V(v->view)->removed(v->view);
-    V(v->view)->release(v->view);
+    (TR(v ? v->pi : NULL, "removed", T_MAIN, 0), V(v->view))->removed(v->view);
+    (TR(v ? v->pi : NULL, "release", T_ANY, 0), V(v->view))->release(v->view);
     v->view = NULL;
 }
 
-static int v_gui_resizable(PlugInst *pi) { return VV(pi)->view && V(VV(pi)->view)->canResize(VV(pi)->view) == OK; }
+static int v_gui_resizable(PlugInst *pi) { return VV(pi)->view && (TR((PlugInst *)pi, "canResize", T_MAIN, 0), V(VV(pi)->view))->canResize(VV(pi)->view) == OK; }
 
 static void v_gui_set_size(PlugInst *pi, int *w, int *h)
 {
     V3 *v = VV(pi);
     struct Steinberg_ViewRect r = {0, 0, *w, *h};
-    if (V(v->view)->canResize(v->view) == OK) {
-        V(v->view)->checkSizeConstraint(v->view, &r);
-        V(v->view)->onSize(v->view, &r);
+    if ((TR(v ? v->pi : NULL, "canResize", T_MAIN, 0), V(v->view))->canResize(v->view) == OK) {
+        (TR(v ? v->pi : NULL, "checkSizeConstraint", T_MAIN, 0), V(v->view))->checkSizeConstraint(v->view, &r);
+        (TR(v ? v->pi : NULL, "onSize", T_MAIN, 0), V(v->view))->onSize(v->view, &r);
     } else {
-        V(v->view)->getSize(v->view, &r);
+        (TR(v ? v->pi : NULL, "getSize", T_MAIN, 0), V(v->view))->getSize(v->view, &r);
     }
     *w = r.right - r.left, *h = r.bottom - r.top;
 }
 
-const PlugOps PLUG_VST3_OPS = {scan_file, v_open, v_close, v_run, v_save, v_value_text, v_idle,
-                               v_gui_open, v_gui_close, v_gui_resizable, v_gui_set_size, v_has_gui};
+const PlugOps PLUG_VST3_OPS = {.scan_file = scan_file, .open = v_open, .close = v_close, .run = v_run, .save = v_save,
+                               .value_text = v_value_text, .idle = v_idle, .stop = v_stop, .restart = v_restart,
+                               .flush = NULL, .ui_param = v_ui_param, .tail = v_tail, .gui_open = v_gui_open, .gui_close = v_gui_close,
+                               .gui_resizable = v_gui_resizable, .gui_set_size = v_gui_set_size, .has_gui = v_has_gui};

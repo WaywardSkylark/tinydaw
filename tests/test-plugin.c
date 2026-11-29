@@ -74,13 +74,16 @@ static clap_process_status g_process(const clap_plugin_t *p, const clap_process_
             g->dpos = (g->dpos + 1) % 64;
             pr->audio_outputs[0].data32[0][i] = pr->audio_outputs[0].data32[1][i] = late;
         }
+        for (; e < ne; e++) one(g, pr->in_events->get(pr->in_events, e));
         return CLAP_PROCESS_CONTINUE;
     }
-    take(g, pr->in_events);
-    float k = (float)pow(10, g->gain_db / 20);
-    for (uint32_t c = 0; c < 2; c++)
-        for (uint32_t i = 0; i < pr->frames_count; i++)
-            pr->audio_outputs[0].data32[c][i] = pr->audio_inputs[0].data32[c][i] * k;
+    uint32_t ne = pr->in_events->size(pr->in_events), e = 0;   /* each change at its own frame */
+    for (uint32_t i = 0; i < pr->frames_count; i++) {
+        for (; e < ne && pr->in_events->get(pr->in_events, e)->time <= i; e++) one(g, pr->in_events->get(pr->in_events, e));
+        float k = (float)pow(10, g->gain_db / 20);
+        for (uint32_t c = 0; c < 2; c++) pr->audio_outputs[0].data32[c][i] = pr->audio_inputs[0].data32[c][i] * k;
+    }
+    for (; e < ne; e++) one(g, pr->in_events->get(pr->in_events, e));
     return CLAP_PROCESS_CONTINUE;
 }
 
@@ -118,18 +121,35 @@ static void pa_flush(const clap_plugin_t *p, const clap_input_events_t *in, cons
 }
 static const clap_plugin_params_t PARAMS = {pa_count, pa_info, pa_get, pa_text, pa_value, pa_flush};
 
-/* state: the gain as text */
+/* state: the gain as text. Streams may take or give a few bytes a call, so both loop; a load that changes
+ * the gain tells the host to read the values again (params.rescan). */
 static bool st_save(const clap_plugin_t *p, const clap_ostream_t *s)
 {
     char buf[64];
     int n = snprintf(buf, sizeof buf, "gain %.17g", ((Gain *)p->plugin_data)->gain_db);
-    return s->write(s, buf, (uint64_t)n) == n;
+    for (int done = 0; done < n;) {
+        int64_t k = s->write(s, buf + done, (uint64_t)(n - done));
+        if (k <= 0) return false;
+        done += (int)k;
+    }
+    return true;
 }
 static bool st_load(const clap_plugin_t *p, const clap_istream_t *s)
 {
+    Gain *g = p->plugin_data;
     char buf[64] = "";
-    int64_t n = s->read(s, buf, sizeof buf - 1);
-    return n > 0 && sscanf(buf, "gain %lf", &((Gain *)p->plugin_data)->gain_db) == 1;
+    size_t got = 0;
+    for (int64_t k; got < sizeof buf - 1 && (k = s->read(s, buf + got, sizeof buf - 1 - got)) != 0; got += (size_t)k)
+        if (k < 0) return false;
+    buf[got] = 0;
+    double v;
+    if (sscanf(buf, "gain %lf", &v) != 1 || !(v >= -24 && v <= 24)) return false;
+    if (v != g->gain_db) {
+        g->gain_db = v;
+        const clap_host_params_t *hp = g->host->get_extension(g->host, CLAP_EXT_PARAMS);
+        if (hp && hp->rescan) hp->rescan(g->host, CLAP_PARAM_RESCAN_VALUES);
+    }
+    return true;
 }
 static const clap_plugin_state_t STATE = {st_save, st_load};
 

@@ -157,7 +157,7 @@ void inst_note(int note, int vel, int down)
 {
     PlugInst *pi = live_instrument();
     if (pi) {
-        plug_note(pi, 0, note, vel / 127.0f, down);
+        plug_note_ui(pi, note, vel / 127.0f, down);
         if (down) rec_push_vel(-1, note, 1, vel);
         else rec_push(-1, note, 0);
         return;
@@ -2329,7 +2329,7 @@ void macro_set(Macro *m, const char *name, float value)
 
 void macro_link(Macro *m, int param, float lo, float hi)
 {
-    if (m->nlinks < MACRO_LINKS) m->link[m->nlinks++] = (MacroLink){param, lo, hi};
+    if (m->nlinks < MACRO_LINKS) m->link[m->nlinks++] = (MacroLink){param, lo, hi, 0, 0};
 }
 
 /* a track's chain, everything but its name, level, pan, mute and solo, set to a built-in preset */
@@ -2489,7 +2489,7 @@ int preset_read(int kind, const char *name, Track *t, MasterFx *fx)
     while (fgets(line_, sizeof line_, f)) {
         int m, nm = 0;
         float v;
-        MacroLink l;
+        MacroLink l = {0};
         if (kind == PK_TRACK)
             if (sscanf(line_, "chain %d %f %f %f %f %f %f %f %f %f %f", &t->filter, &t->cutoff, &t->reso, &t->eq[0], &t->eq[1],
                        &t->eq[2], &t->drive, &t->delay_send, &t->reverb_send, &t->duck, &t->width) == 11) {
@@ -2738,6 +2738,15 @@ int macros_section(int x, int y, int w, Track *t)
         for (int k = 0; k < mc->nlinks; k++) {    /* each link: what it turns, from where to where */
             MacroLink *l = &mc->link[k];
             int lw = (w - 30 - 8) / 3;
+            if (l->has_pid) {                  /* a plugin parameter: where its id is in the plugin's list now */
+                int i0, at;
+                PlugInst *lp = track_param_plugin(MX, t, l->param, &i0);
+                if (lp && (at = plug_param_index(lp, l->pid)) >= 0 && at != i0) {
+                    LOCK();
+                    l->param += at - i0;
+                    UNLOCK();
+                }
+            }
             static int psel[TRACK_MACROS][MACRO_LINKS];
             psel[m][k] = 0;
             for (int c = 0; c < nch; c++)
@@ -2746,8 +2755,12 @@ int macros_section(int x, int y, int w, Track *t)
                 float lo, hi;
                 int lg;
                 param_info(t, ids[psel[m][k]], NULL, 0, &lo, &hi, &lg, NULL);
+                int idx;
+                PlugInst *lp = track_param_plugin(MX, t, ids[psel[m][k]], &idx);
                 LOCK();
                 l->param = ids[psel[m][k]];
+                l->has_pid = plug_param(lp, idx) != NULL;   /* a plugin's: kept by its id */
+                l->pid = l->has_pid ? plug_param(lp, idx)->id : 0;
                 l->lo = lo + (hi - lo) * (lg ? 0.01f : 0.25f);
                 l->hi = lg ? hi * 0.6f : lo + (hi - lo) * 0.75f;
                 UNLOCK();
@@ -2776,7 +2789,7 @@ int macros_section(int x, int y, int w, Track *t)
             float cur = *track_param(t, p);
             LOCK();
             mc->link[mc->nlinks++] = (MacroLink){p, cur, pi->log ? (cur * 4 < pi->hi ? cur * 4 : pi->hi)
-                                                                  : (cur + (pi->hi - pi->lo) * 0.5f < pi->hi ? cur + (pi->hi - pi->lo) * 0.5f : pi->hi)};
+                                                                  : (cur + (pi->hi - pi->lo) * 0.5f < pi->hi ? cur + (pi->hi - pi->lo) * 0.5f : pi->hi), 0, 0};
             if (mc->nlinks == 1) mc->value = 0;
             UNLOCK();
         }
@@ -2901,7 +2914,7 @@ int plugin_window_event(const SDL_Event *e)
 
 void plugins_tick(void)
 {
-    plug_idle(ui_lock);
+    plug_idle();
     mixer_plugins_sync(MX, &P, ui_lock);
     for (int r = 0; r < MAX_PLUGS; r++) {
         if (!pwin[r].w) continue;
@@ -2919,15 +2932,16 @@ void plugins_capture(void)
         PlugInst *pi = mixer_plugin(MX, i);
         if (!pi) continue;
         size_t n = 0;
-        LOCK();                                     /* (it may flush parameter changes the audio hasn't carried) */
-        unsigned char *st = plug_save(pi, &n);
-        UNLOCK();
+        unsigned char *st = plug_save(pi, &n, ui_lock);   /* (no lock unless it has to carry changes itself) */
         if (!st) continue;
         free(P.plugs[i].state);
         P.plugs[i].state = st;
         P.plugs[i].nstate = n;
     }
 }
+
+/* The interface moving a plugin's parameter (a slider, the stress test). */
+void plugin_ui_set(PlugInst *pi, int i, double v) { plug_set_ui(pi, i, v); }   /* (lock-free: queued) */
 
 /* a plugin slot's parameters as sliders, or why it isn't playing */
 static int plugin_params(int x, int y, int w, const RackFx *f, int key, int s)
@@ -2954,11 +2968,7 @@ static int plugin_params(int x, int y, int w, const RackFx *f, int key, int s)
         SDL_Rect kr = {x + 16 + (k % per) * (kw + 6), y + (k / per) * 30, kw, 26};
         number_text(kr, q->name, v, q->min, q->max, q->stepped ? 1 : (q->max - q->min) / 400, shown);
         if (q->stepped) *v = round(*v);
-        if (*v != plug_get(pi, i)) {
-            LOCK();
-            plug_set(pi, i, *v);
-            UNLOCK();
-        }
+        if (*v != plug_get(pi, i)) plugin_ui_set(pi, i, *v);
         k++;
     }
     if (!k) text(x + 16, y + 2, "No settings to show", DIM);

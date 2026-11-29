@@ -1,6 +1,7 @@
 /* tinydaw: hosting plugins, CLAP (plug_clap.c) and VST3 (plug_vst3.c), behind one interface (plugin.c).
- * Everything here runs on the main thread except plug_process and plug_note from the mixer, which the
- * audio thread calls (the UI calls plug_set and plug_note holding the audio lock). */
+ * docs/plugin-contract.md says which thread may call what. In short: the main thread opens, closes,
+ * saves and shows them; whatever thread holds the audio role (plug_audio_enter) processes them; the two
+ * never wait for each other over parameter changes or notes (lock-free queues: *_ui and *_audio). */
 #ifndef PLUGIN_H
 #define PLUGIN_H
 
@@ -21,6 +22,13 @@ typedef struct {
 /* Looks through the standard folders for both formats (and CLAP_PATH / VST3_PATH, and `extra` if
  * given). Loads each file to ask what's in it, so it's done once, when plugins are first wanted. */
 int plug_scan(const char *extra);
+/* Scanning out of process: each plugin file is looked at by `exe --scan-plugin FILE` (a crash or a hang there
+ * blocklists the file instead of taking tinydaw down), and what it finds is kept in `cache` until the file
+ * changes. Without this (tools), files are loaded in-process. */
+void plug_set_scanner(const char *exe, const char *cache);
+int plug_scan_child(const char *path);          /* --scan-plugin: print what's in one file; the exit status */
+int plug_blocked_count(void);
+const char *plug_blocked(int i);                /* a file that crashed or hung when scanned */
 int plug_count(void);
 const PlugInfo *plug_info(int i);
 int plug_find(const char *id);  /* its index, or -1 */
@@ -35,27 +43,40 @@ typedef struct {
 
 /* A running copy of plugin `id`, restored from `state` (n bytes, may be NULL), ready to process at `rate`.
  * NULL when it isn't installed or won't start; err says why. */
-PlugInst *plug_open(const char *id, double rate, const void *state, size_t n, char *err, size_t errlen);
-void plug_close(PlugInst *pi);
+PlugInst *plug_open(const char *id, double rate, const void *state, size_t n, int offline, char *err, size_t errlen);
+/* How long it keeps sounding after its input stops, in frames (PLUG_TAIL_INFINITE: until it's switched off). */
+#define PLUG_TAIL_INFINITE 0x7fffffff
+long plug_tail(PlugInst *pi);
+void plug_close(PlugInst *pi);   /* the main thread, with no other thread able to process it */
 const char *plug_id(const PlugInst *pi);
 int plug_is_instrument(const PlugInst *pi);     /* takes notes (and maybe no audio) */
 
-/* The audio thread: runs n frames of interleaved stereo through it, in place (an instrument with no
- * audio input writes its sound over them). beats and bpm say where the song is; playing whether it's
- * moving. Notes queued by plug_note are played at their frames within these n. */
-void plug_process(PlugInst *pi, float *stereo, int n, double beats, double bpm, int playing);
-/* A note on (vel > 0) or off, `frame` frames into the next plug_process call. */
-void plug_note(PlugInst *pi, int frame, int key, float vel, int on);
+/* The audio role: runs n frames of interleaved stereo through it, in place (an instrument with no audio
+ * input writes its sound over them). beats and bpm say where the song is; playing whether it's moving.
+ * Changes and notes the interface sent, and notes queued by plug_note_audio, go in with these n. */
+void plug_notes_release(PlugInst *pi);   /* note-offs for every key that's on (the audio role) */
+void plug_process(PlugInst *pi, float *stereo, int n, long frame, double beats, double bpm, int playing);   /* frame: the song's, exact */
+void plug_note_audio(PlugInst *pi, int frame, int key, float vel, int on);   /* `frame` into the next call */
+void plug_set_audio(PlugInst *pi, int i, double v);                          /* reaches it in the next call */
+void plug_set_audio_at(PlugInst *pi, int i, double v, int frame);            /* at `frame` into the next call */
+double plug_get_audio(const PlugInst *pi, int i);
 
-/* Its state as the plugin saves it (malloc'd, *n bytes), or NULL. Call holding the audio lock. */
-unsigned char *plug_save(PlugInst *pi, size_t *n);
+/* The interface (or the MIDI thread, for notes): queued for the next plug_process, without waiting. */
+void plug_set_ui(PlugInst *pi, int i, double v);
+void plug_note_ui(PlugInst *pi, int key, float vel, int on);
+
+/* Its state as the plugin saves it (malloc'd, *n bytes), or NULL. The main thread; it waits briefly for
+ * the audio thread to carry changes already sent. If none does, it takes lock(1)/lock(0) to carry them. */
+unsigned char *plug_save(PlugInst *pi, size_t *n, void (*lock)(int on));
+
+/* A plugin that asked for a restart (its latency or ports changed). plug_restart does it: the main thread,
+ * with no other thread able to process it (take it out of its mixer first). 1 if it came back. */
+int plug_wants_restart(const PlugInst *pi);
+int plug_restart(PlugInst *pi);
 int plug_nparams(const PlugInst *pi);
 const PlugParam *plug_param(const PlugInst *pi, int i);
 int plug_param_index(const PlugInst *pi, uint32_t id);   /* -1 if it has no such parameter */
-double plug_get(const PlugInst *pi, int i);         /* its value as last set or reported */
-/* Sets a parameter. It reaches the plugin on the next plug_process: the UI calls this holding the
- * audio lock, the mixer from the audio thread. */
-void plug_set(PlugInst *pi, int i, double v);
+double plug_get(const PlugInst *pi, int i);         /* the interface's copy: as last set or reported */
 void plug_value_text(const PlugInst *pi, int i, double v, char *buf, size_t n);   /* "-6.0 dB", as the plugin says */
 int plug_latency(const PlugInst *pi);           /* frames it delays the sound by (as of its last start) */
 
@@ -70,8 +91,13 @@ void plug_gui_set_size(PlugInst *pi, int *w, int *h);   /* the window was resize
 int plug_gui_take_resize(PlugInst *pi, int *w, int *h); /* the plugin asked for a new size */
 int plug_gui_take_closed(PlugInst *pi);                  /* the plugin closed its window itself */
 
-/* The main thread, each frame: timers, file descriptors and callbacks plugins asked for, and restarts
- * (which deactivate a plugin, so they take the audio lock: lock(1) / lock(0)). */
-void plug_idle(void (*lock)(int on));
+/* The main thread, each frame: values plugins reported, and the timers, file descriptors and callbacks
+ * they asked for. */
+void plug_idle(void);
+
+/* The audio role (docs/plugin-contract.md): a thread holds it while it runs a mixer, whichever OS thread
+ * that is. Calls nest. */
+void plug_audio_enter(void);
+void plug_audio_leave(void);
 
 #endif

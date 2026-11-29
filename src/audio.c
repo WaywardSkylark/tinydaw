@@ -1,6 +1,7 @@
 /* tinydaw audio engine: sample storage, tone generation, file import, sample-rate changes,
  * mixing and export. libsndfile reads and writes files; libsamplerate converts rates. */
 #include "daw.h"
+#include "plugin.h"
 #include "compat.h"
 
 #include <math.h>
@@ -20,7 +21,7 @@
 #define PI 3.14159265358979323846
 #define CLIP_FADE 64        /* frames of fade at clip edges, so cuts don't click */
 
-int g_rate = 48000;
+_Atomic int g_rate = 48000;
 
 const char *WAVE_NAMES[WAVE_COUNT] = {"sine", "square", "saw", "tri", "noise", "kick", "snare", "hat"};
 const int PROJECT_RATES[6] = {44100, 48000, 88200, 96000, 176400, 192000};
@@ -1130,20 +1131,52 @@ void export_effective(const ExportOptions *o, int *rate, int *bits)
 /* Renders [a, b) through a fresh mixer, exactly like playback. With tail > 0, up to that many
  * extra frames are rendered for delay and reverb to ring out, trimmed where it goes silent;
  * *len gets the final length. */
+/* tail < 0: exactly [a, b) (a loop). Otherwise at least `tail` more (the built-in effects'), and as long as a
+ * plugin reports it keeps sounding (its tail and latency). Real plugins often report no tail at all (a reverb
+ * saying 0), so with plugins it also goes on until a second of silence (under -80 dB): at most a minute. */
 static float *render_range(const Project *p, long a, long b, int only_track, long tail, long *len)
 {
+    Mixer *m = mixer_new();
+    if (!m) return NULL;
+    mixer_plugins_sync(m, p, NULL);              /* its own copies of the plugins, from their saved state */
+    {   /* Some plugins only apply their state, and learn their latency, once they process: a block of
+         * silence while stopped, then whatever restart they asked for (latency.changed, kLatencyChanged)
+         * is done before anything's rendered, so delay compensation knows every latency from frame 0. */
+        float settle[2 * 256] = {0};            /* (exports run on the main thread: its callbacks run here) */
+        for (int k = 0; k < 3; k++) {           /* (a plugin may ask for its main-thread callback first) */
+            plug_audio_enter();                 /* the block in the audio role, the callbacks in the main one */
+            mixer_run(m, (Project *)p, a, 0, settle, 256, only_track, 0);
+            plug_audio_leave();
+            plug_idle();
+        }
+        mixer_plugins_sync(m, p, NULL);
+    }
+    long until = b - a;                          /* render at least this far */
+    if (tail >= 0) {
+        long pt = mixer_plugins_tail(m);
+        pt = pt >= PLUG_TAIL_INFINITE || pt > 60L * SR ? 60L * SR : pt;
+        until += pt > tail ? pt : tail;
+    }
+    int listen = tail >= 0 && p->nplugs > 0;     /* then on until it's quiet */
+    tail = listen ? 60L * SR : tail < 0 ? 0 : until - (b - a);
     long n = b - a + tail;
     float *buf = calloc((size_t)n * 2, sizeof(float));
-    Mixer *m = mixer_new();
-    if (!buf || !m) {
-        free(buf);
+    if (!buf) {
         mixer_free(m);
         return NULL;
     }
-    mixer_plugins_sync(m, p, NULL);              /* its own copies of the plugins, from their saved state */
+    plug_audio_enter();                          /* this thread renders: it takes the audio role (no one else has these copies) */
+    long quiet = 0;
     for (long pos = 0; pos < n; pos += 4096) {
         int k = n - pos < 4096 ? (int)(n - pos) : 4096;
         mixer_run(m, (Project *)p, a + pos, 1, buf + 2 * pos, k, only_track, 0);
+        if (!listen || pos + k <= until) continue;
+        for (int i = 0; i < k; i++)               /* past every reported tail: stop after a second of silence */
+            quiet = fabsf(buf[2 * (pos + i)]) > 1e-4f || fabsf(buf[2 * (pos + i) + 1]) > 1e-4f ? 0 : quiet + 1;
+        if (quiet >= SR) {
+            n = pos + k;
+            break;
+        }
     }
     for (long i = 0; i < 2 * n; i++) buf[i] *= p->master;
     if (only_track < 0 && (p->fx.comp_on || p->fx.limit_on)) {   /* the mix, through the master's dynamics */
@@ -1159,7 +1192,8 @@ static float *render_range(const Project *p, long a, long b, int only_track, lon
             free(all);
         }
     }
-    mixer_free(m);
+    mixer_free(m);                               /* (closing its plugins stops their processing: still the audio role) */
+    plug_audio_leave();
     for (long i = 0; i < 2 * n; i++) buf[i] = soft_clip(buf[i]);
     long end = n;
     if (tail > 0) {                              /* trim the tail once it's inaudible */
@@ -1376,7 +1410,7 @@ int project_export(const Project *p, const ExportOptions *o, const char *base, c
             snprintf(path, sizeof path, "%s.%s", base, f->ext);
         }
         long len;
-        long tail = !o->loop_only && project_has_tails(p) ? 6L * SR : 0;
+        long tail = o->loop_only ? -1 : project_has_tails(p) ? 6L * SR : 0;
         float *buf = render_range(p, a, b, t, tail, &len);
         if (!buf) {
             snprintf(msg, msglen, "out of memory");

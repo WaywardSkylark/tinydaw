@@ -68,11 +68,13 @@ float *test_render(Project *p, long a, long n, int only)
     float *b = calloc((size_t)n * 2, sizeof(float));
     Mixer *m = mixer_new();
     mixer_plugins_sync(m, p, NULL);
+    plug_audio_enter();
     for (long pos = 0; pos < n; pos += 1024) {
         int k = n - pos < 1024 ? (int)(n - pos) : 1024;
         mixer_run(m, p, a + pos, 1, b + 2 * pos, k, only, 0);
     }
-    mixer_free(m);
+    mixer_free(m);                              /* (stopping its plugins: still the audio role) */
+    plug_audio_leave();
     return b;
 }
 
@@ -3912,7 +3914,7 @@ int selftest(void)
               "a macro sets what it's linked to (cutoff on a log scale), turning the filter on");
         LOCK();
         P.tracks[0].macro[0] = tt.macro[0];
-        P.tracks[0].macro[1] = (Macro){"Gone", 0, 1, {{TP_VOLUME, 1, 0}}};
+        P.tracks[0].macro[1] = (Macro){"Gone", 0, 1, {{TP_VOLUME, 1, 0, 0, 0}}};
         P.tracks[0].macro[1].value = 1;          /* turned right up: volume 0 */
         UNLOCK();
         float *silent = test_render(&P, 0, 4 * beat_frames(), 0);
@@ -3966,7 +3968,7 @@ int selftest(void)
               "a built-in preset sets the track's chain and macros, keeps its level, in one undo step");
         LOCK();
         P.tracks[1].eq[1] = 4.5f;
-        P.tracks[1].macro[2] = (Macro){"Mine", 0.25f, 1, {{TP_WIDTH, 0.5f, 1.9f}}};
+        P.tracks[1].macro[2] = (Macro){"Mine", 0.25f, 1, {{TP_WIDTH, 0.5f, 1.9f, 0, 0}}};
         UNLOCK();
         int wrote = preset_write(PK_TRACK, "My chain", &P.tracks[1], &P.fx) == 0;
         plist[PK_TRACK].n = 0;
@@ -4788,7 +4790,7 @@ int selftest(void)
         Macro *mc = &P.tracks[2].macro[0];
         memset(mc, 0, sizeof *mc);
         mc->nlinks = 1;
-        mc->link[0] = (MacroLink){TP_RACK + 0 * FXR_PARAMS + 0, 0.1f, 4};   /* the phaser's rate, on a log scale */
+        mc->link[0] = (MacroLink){TP_RACK + 0 * FXR_PARAMS + 0, 0.1f, 4, 0, 0};   /* the phaser's rate, on a log scale */
         mc->value = 0.5f;
         UNLOCK();
         macros_apply(&P.tracks[2], NULL);
@@ -5065,7 +5067,14 @@ int selftest(void)
     {
         char *base = SDL_GetBasePath(), dir[1100];
         snprintf(dir, sizeof dir, "%sbuild", base ? base : "");
+        SDL_setenv("TINYDAW_SCAN_TIMEOUT_MS", "2000", 1);
         plug_scan(dir);                                 /* beside tinydaw, or in build/ under it */
+        int crash = 0, hang = 0;
+        for (int i = 0; i < plug_blocked_count(); i++) {
+            crash |= strstr(plug_blocked(i), "tinydaw-crash.clap") != NULL;
+            hang |= strstr(plug_blocked(i), "tinydaw-hang.clap") != NULL;
+        }
+        check(crash && hang, "plugins that crash or hang while scanned are left out, and tinydaw goes on");
         plug_scan(base ? base : ".");
         SDL_free(base);
         int gi = plug_find("org.tinydaw.test-gain");
@@ -5087,9 +5096,7 @@ int selftest(void)
         PlugInst *pi = mixer_plugin(MX, ref);
         check(pi && plug_nparams(pi) == 1 && !strcmp(plug_param(pi, 0)->name, "Gain"),
               "a plugin in a rack opens for playback, with its parameter");
-        LOCK();
-        plug_set(pi, 0, -12);
-        UNLOCK();
+        plug_set_ui(pi, 0, -12);
         frame();
         plugins_capture();
         float *wet = test_render(&P, 0, len, -1);
@@ -5195,7 +5202,7 @@ int selftest(void)
         P.tracks[0].rack.fx[0] = (RackFx){FXR_PLUGIN, 1, {(float)ref}};
         P.tracks[0].rack.n = 1;
         P.tracks[0].macro[0].nlinks = 1;
-        P.tracks[0].macro[0].link[0] = (MacroLink){TP_PLUG + 0 * 4096 + 0, -24, 0};
+        P.tracks[0].macro[0].link[0] = (MacroLink){TP_PLUG + 0 * 4096 + 0, -24, 0, 7, 1};
         P.tracks[0].macro[0].value = 0;
         UNLOCK();
         frame();
@@ -5277,9 +5284,7 @@ int selftest(void)
         if (pi) plug_value_text(pi, 0, 0.25, txt, sizeof txt);
         check(pi && plug_nparams(pi) == 1 && !strcmp(plug_param(pi, 0)->name, "Gain") && !strcmp(txt, "-12.0 dB"),
               "it opens for playback, with its parameter and the plugin's own text for it");
-        LOCK();
-        plug_set(pi, 0, 0.25);
-        UNLOCK();
+        plug_set_ui(pi, 0, 0.25);
         frame();
         plugins_capture();
         float *w = test_render(&P, 0, len, -1);
@@ -5302,6 +5307,48 @@ int selftest(void)
         free(U);
         remove(tp);
         free(dry);
+        new_project();
+        frame();
+    }
+
+    /* ---- Plugins: automation lands at its frame (a macro's lane steps at frame 1037: not on a block or a step) */
+    {
+        static const char *const NAMES[2] = {"tinydaw test gain", "tinydaw test vst3 gain"};
+        for (int fmt = 0; fmt < 2; fmt++) {
+            new_project();
+            GenParams tg = {WAVE_SAW, 57, 4.0, 0.9, 1, 1, 440};
+            int snd = sample_generate(&P, &tg);
+            clip_add(snd, 0, 0, 0, SR);
+            int gi = -1;
+            for (int i = 0; i < plug_count(); i++)
+                if (plug_info(i)->format == fmt && !strcmp(plug_info(i)->name, NAMES[fmt])) gi = i;
+            long X = 1037;
+            LOCK();
+            int ref = gi >= 0 ? plugref_add(&P, plug_info(gi)->id, plug_info(gi)->name) : -1;
+            P.tracks[0].rack.fx[0] = (RackFx){FXR_PLUGIN, 1, {(float)ref}};
+            P.tracks[0].rack.n = 1;
+            P.tracks[0].macro[0].nlinks = 1;            /* -24 dB until X, then 0 dB (CLAP's Gain in dB; VST3's 0..1) */
+            P.tracks[0].macro[0].link[0] = fmt == 0 ? (MacroLink){TP_PLUG, -24, 0, 7, 1} : (MacroLink){TP_PLUG, 0, 0.5f, 0, 1};
+            P.autos[P.nautos++] = (AutoPoint){0, AUTO_MACRO1, X - 1, 0.0f};
+            P.autos[P.nautos++] = (AutoPoint){0, AUTO_MACRO1, X, 1.0f};
+            auto_sort(&P);
+            UNLOCK();
+            frame();
+            float *dry = test_render(&P, 0, 4000, -1);
+            LOCK();
+            P.tracks[0].rack.fx[0].on = 0;
+            UNLOCK();
+            float *plain = test_render(&P, 0, 4000, -1);
+            long at = -1;                               /* the first frame played at full gain */
+            for (long i = 200; i < 4000 && at < 0; i++)
+                if (fabsf(plain[2 * i]) > 0.05f && fabsf(dry[2 * i] / plain[2 * i] - 1) < 0.01f) at = i;
+            free(dry);
+            free(plain);
+            char what[120];
+            snprintf(what, sizeof what, "%s: a change automated at frame %ld reaches it at that frame", PLUG_FORMAT_NAMES[fmt], X);
+            check(at == X, what);
+            if (at != X) printf("    (it came at %ld)\n", at);
+        }
         new_project();
         frame();
     }

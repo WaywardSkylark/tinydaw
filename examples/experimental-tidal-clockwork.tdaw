@@ -1,5 +1,5 @@
 tinydaw-project 1
-saved-by tinydaw 0.8.5 (examples/make_examples.py)
+saved-by tinydaw 0.8.9 (examples/make_examples.py)
 title Experimental: Tidal Clockwork
 rate 48000
 bpm 108
@@ -190,9 +190,6 @@ sample layer 57434 Flute lead v3 r2
 layer 32 2 3 1
 hidden
 end
-sample file 24000 saw A2 1b
-path /home/ap/Music/tinydaw/Saved sounds/saw A2 1b.wav
-end
 drum 1 0 32 3 0 Clock (5/4)
 drow 0 0 1 100:100 0:100 100:60 0:100 100:100 0:100 100:60 0:100 100:100 0:100 100:60 0:100 100:100 0:100 100:60 0:100 100:100 0:100 100:100 0:100 100:100 0:100 100:100 0:100 100:100 0:100 100:100 0:100 100:100 0:100 100:100 0:100
 drow 1 1 0.9 127:100 0:100 0:100 0:100 0:100 0:100 100:100 0:100 0:100 0:100 127:100 0:100 0:100 0:100 0:100 0:100 100:100 0:100 0:100 0:100 127:100 0:100 0:100 0:100 0:100 0:100 100:100 0:100 0:100 0:100 127:100 0:100
@@ -213,6 +210,8 @@ section 0 8 Clockwork (5/4)
 section 8 8 Tide (7/8)
 section 16 8 Waltz (6/8)
 section 24 8 Home
+bus 0 1 0 0 0 0 Delay
+bus 1 1 0 0 0 0 Reverb
 scene 0 Clockwork (5/4)
 scene 1 Tide (7/8)
 scene 2 Waltz (6/8)

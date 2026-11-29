@@ -175,7 +175,18 @@ static int run_espeak(const char *voice, int speed, int pitch, const char *txt, 
     if (rc != 0) return -1;
     int status = 0;
     if (waitpid(pid, &status, 0) < 0) return -1;
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : -1;
+    if (!(WIFEXITED(status) && WEXITSTATUS(status) == 0)) return -1;
+    if (pitch >= 0 && access(wav, R_OK) != 0) {  /* eSpeak NG before 1.52 has no -P: ask again without it */
+        argv[14] = NULL;
+        posix_spawn_file_actions_init(&fa);
+        posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
+        posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
+        rc = posix_spawn(&pid, espeak_exe, &fa, NULL, argv, environ);
+        posix_spawn_file_actions_destroy(&fa);
+        if (rc != 0 || waitpid(pid, &status, 0) < 0) return -1;
+        if (!(WIFEXITED(status) && WEXITSTATUS(status) == 0)) return -1;
+    }
+    return access(wav, R_OK) == 0 ? 0 : -1;
 }
 #endif
 

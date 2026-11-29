@@ -7,6 +7,32 @@ way they are.
 
 ## Unreleased
 
+### 2026-11-29: the example songs play their tunes instead of singing them
+
+Asked for: the example songs' voices sounded uncanny and ominous; remake them.
+
+- **What changed:** the ten songs that had sung lines (House, Hip-hop, Breakcore, Rock, Trap,
+  Synthwave, Techno, Pop, Chiptune, Disco) now play the same tunes, rhythms and pitch curves on
+  instruments that suit each genre: flute (House, Trap), a pluck (Breakcore), supersaw (Synthwave),
+  square lead (Techno, Chiptune), retro lead, "ee" lead and soft oohs (Pop), electric keys (Hip-hop),
+  lead guitar (Rock), "ee" lead (Disco). No example uses the Singer now. eSpeak NG's voice resynthesized
+  onto notes sits in the uncanny valley, and the songs are what people hear first. The Singer itself
+  is unchanged.
+- **How:** `Song2.line()` in `make_examples.py` makes a Generator sound with the melody attached.
+  `clip()` then writes it as a note clip of the stretch placed (`offset`, `beats`), with the pitch
+  curve as a clip bend. Track volumes were rebalanced by measuring each lead against the mix.
+  Every note was pitch-checked in the rendered stems.
+- **Found along the way:**
+  - `shape()` slid into the next note but never came back, so every note after a slide was bent
+    sharp or flat across its whole length (for example, two semitones ramping down). That made the
+    old sung lines sound off-key and drunk. It now returns to 0 at the next note.
+  - eSpeak NG 1.51 (Debian and Ubuntu, which the README's apt line installs) has no `-P`. It prints
+    an error, writes no WAV and still exits 0, so Clear vocals rendered as silence there.
+    `run_espeak` now asks again without `-P` when no file appears (POSIX only).
+  - `ui.h` includes `<limits.h>` (for `LONG_MAX`), which glibc's headers no longer pull in on their own.
+  - The regenerated files no longer carry a `sample file` line pointing at a sound on the original
+    author's disk.
+
 ### 2026-11-28: Plugins: their windows, instruments, macros, delay compensation, and VST3
 
 Asked for: everything left from the CLAP start: plugin windows, instruments, automation, delay

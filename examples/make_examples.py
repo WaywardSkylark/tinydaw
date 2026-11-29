@@ -1710,7 +1710,11 @@ def afrobeats():
 
 if __name__ == "__main__":
     import subprocess
+    import tempfile
     tinydaw = os.path.join(ROOT, "tinydaw.exe" if os.name == "nt" else "tinydaw")
+    # an empty Saved sounds folder: tinydaw adds everything in the user's to a song it saves, and the
+    # examples must hold only what they make themselves (no paths from the machine that wrote them)
+    env = dict(os.environ, TINYDAW_SAVED_DIR=tempfile.mkdtemp(prefix="tinydaw-examples-"))
     for name, song in (("house-late-train", house()), ("hiphop-rooftop-static", hiphop()),
                        ("experimental-tidal-clockwork", experimental()), ("breakcore-static-bloom", breakcore()),
                        ("rock-paper-lanterns", rock()), ("trap-midnight-hollow", trap()),
@@ -1722,7 +1726,7 @@ if __name__ == "__main__":
         path = os.path.join(HERE, name + ".tdaw")
         song.write(path)
         # tinydaw writes the parts and fills from the chord track, and a session scene for each section
-        r = subprocess.run([tinydaw, path] + song.cli + ["--scenes", "--save", path], capture_output=True, text=True)
+        r = subprocess.run([tinydaw, path] + song.cli + ["--scenes", "--save", path], capture_output=True, text=True, env=env)
         if r.returncode:
             raise SystemExit("%s: %s" % (name, r.stderr.strip()))
         lines = open(path).read().split("\n")       # tinydaw's save has no title: put it back

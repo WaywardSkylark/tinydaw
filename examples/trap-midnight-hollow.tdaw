@@ -1,5 +1,5 @@
 tinydaw-project 1
-saved-by tinydaw 0.8.5 (examples/make_examples.py)
+saved-by tinydaw 0.9.0 (examples/make_examples.py)
 title Trap: Midnight Hollow
 rate 48000
 bpm 140
@@ -261,9 +261,6 @@ vbend 6.6500001 0
 vbend 6.99800014 -5
 vbend 7.00199986 0
 end
-sample file 24000 saw A2 1b
-path /home/ap/Music/tinydaw/Saved sounds/saw A2 1b.wav
-end
 drum 1 1 32 1 0 Drop A kick
 drow 0 1 1 127:100 0:100 0:100 0:100 0:100 0:100 0:100 62:100 0:100 0:100 0:100 0:100 0:100 0:100 0:100 0:100 127:100 0:100 0:100 0:100 0:100 0:100 0:100 62:100 0:100 100:100 0:100 0:100 0:100 0:100 0:100 0:100
 drum 2 2 32 4 0 Drop A
@@ -282,6 +279,8 @@ section 4 8 Drop
 section 12 4 Break
 section 16 12 Drop
 section 28 2 Outro
+bus 0 1 0 0 0 0 Delay
+bus 1 1 0 0 0 0 Reverb
 scene 0 Intro
 scene 1 Drop
 scene 2 Break

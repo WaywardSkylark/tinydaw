@@ -1,5 +1,5 @@
 tinydaw-project 1
-saved-by tinydaw 0.8.5 (examples/make_examples.py)
+saved-by tinydaw 0.9.0 (examples/make_examples.py)
 title Ambient: Slow Tide
 rate 48000
 bpm 70
@@ -161,15 +161,14 @@ sample layer 143585 Choir aah v3 r2
 layer 26 2 3 1
 hidden
 end
-sample file 24000 saw A2 1b
-path /home/ap/Music/tinydaw/Saved sounds/saw A2 1b.wav
-end
 drum 1 0 16 2 0 Tide
 drow 0 0 1 127:100 0:100 0:100 0:100 0:100 0:100 0:100 0:100 100:60 0:100 0:100 0:100 0:100 0:100 0:100 0:100
 drow 1 1 1 0:100 0:100 100:70 0:100 0:100 0:100 100:50 0:100 0:100 0:100 100:70 0:100 0:100 0:100 100:50 0:100
 section 0 4 Low water
 section 4 16 Tide
 section 20 4 Ebb
+bus 0 1 0 0 0 0 Delay
+bus 1 1 0 0 0 0 Reverb
 scene 0 Low water
 scene 1 Tide
 scene 2 Ebb

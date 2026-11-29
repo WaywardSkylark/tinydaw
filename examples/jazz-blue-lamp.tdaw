@@ -1,5 +1,5 @@
 tinydaw-project 1
-saved-by tinydaw 0.8.5 (examples/make_examples.py)
+saved-by tinydaw 0.9.0 (examples/make_examples.py)
 title Jazz: Blue Lamp
 rate 48000
 bpm 132
@@ -197,9 +197,6 @@ sample layer 57434 Flute lead v3 r2
 layer 36 2 3 1
 hidden
 end
-sample file 24000 saw A2 1b
-path /home/ap/Music/tinydaw/Saved sounds/saw A2 1b.wav
-end
 drum 1 0 16 4 0.33 Swing
 drow 0 0 1 100:100 0:100 0:100 0:100 100:100 0:100 100:40 100:100 0:100 0:100 0:100 0:100 100:100 0:100 100:40 100:100
 drow 1 1 1 0:100 0:100 0:100 0:100 100:100 0:100 0:100 0:100 0:100 0:100 0:100 0:100 100:100 0:100 0:100 0:100
@@ -233,6 +230,8 @@ section 4 8 Head
 section 12 8 Solo
 section 20 8 Head
 section 28 8 Out (Db)
+bus 0 1 0 0 0 0 Delay
+bus 1 1 0 0 0 0 Reverb
 scene 0 Intro
 scene 1 Head
 scene 2 Solo

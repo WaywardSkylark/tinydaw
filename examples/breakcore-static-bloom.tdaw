@@ -1,5 +1,5 @@
 tinydaw-project 1
-saved-by tinydaw 0.8.5 (examples/make_examples.py)
+saved-by tinydaw 0.9.0 (examples/make_examples.py)
 title Breakcore: Static Bloom
 rate 48000
 bpm 86
@@ -236,9 +236,6 @@ vbend 3 0
 vbend 4 0
 vbend 4.5 12
 end
-sample file 24000 saw A2 1b
-path /home/ap/Music/tinydaw/Saved sounds/saw A2 1b.wav
-end
 drum 1 0 32 1 0 Break A kick
 drow 0 0 1 127:100 0:100 100:100 0:100 0:100 0:100 0:100 0:100 0:100 0:100 127:100 127:100 0:100 0:100 0:100 0:100 127:100 0:100 100:100 0:100 0:100 0:100 0:100 0:100 0:100 0:100 100:100 0:100 0:100 0:100 0:100 0:100
 drum 2 1 32 2 0 Break A
@@ -258,6 +255,8 @@ section 0 4 Intro
 section 4 16 Break
 section 20 4 7/8
 section 24 12 Finale
+bus 0 1 0 0 0 0 Delay
+bus 1 1 0 0 0 0 Reverb
 scene 0 Intro
 scene 1 Break
 scene 2 7/8

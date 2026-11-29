@@ -1127,6 +1127,14 @@ int snap_arrow_x(void);
 float *test_render(Project *p, long a, long n, int only);
 double test_rms(const float *b, long a, long e, int ch);
 int selftest(void);
+int stress_plugins(double seconds);
+int null_tests(const char *dir);
+int reference_render(const char *dir);
+extern float *rt_capture;
+extern long rt_capture_len, rt_capture_pos;
+void plugin_ui_set(PlugInst *pi, int i, double v);         /* stress.c */
+typedef struct { Uint64 last_start, count, slow, stalled, hist[400]; double max_took, period; } AudioTiming;
+extern AudioTiming audio_timing;
 TTF_Font *open_font(int size);
 void play_scratch(float *buf, long frames);
 GenParams chord_params(double beats);

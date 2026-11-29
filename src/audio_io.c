@@ -1,7 +1,48 @@
 /* tinydaw: audio devices, the microphone and the demo. */
 #include "ui.h"
 
+/* How the callback keeps up (for --stress-plugins): how many, how long the slowest took, how many took
+ * longer than their buffer lasts, and how many came more than two buffers after the one before (stalled,
+ * say by the interface holding the audio lock). */
+AudioTiming audio_timing;
+
+/* --null-tests: the callback's output while playing, from the first block that plays (set under the lock). */
+float *rt_capture;
+long rt_capture_len, rt_capture_pos;
+
+/* Built with SAN=realtime, the callback is a real-time region: RealtimeSanitizer reports anything in it
+ * (tinydaw's or a plugin's) that could block: allocating, locking, waiting. */
+#if defined(__has_feature)
+#if __has_feature(realtime_sanitizer)
+#define REALTIME __attribute__((nonblocking))
+#endif
+#endif
+#ifndef REALTIME
+#define REALTIME
+#endif
+
+static void audio_cb_body(void *ud, Uint8 *stream, int len) REALTIME;
+
 void audio_cb(void *ud, Uint8 *stream, int len)
+{
+    Uint64 t0 = SDL_GetPerformanceCounter(), f = SDL_GetPerformanceFrequency();
+    plug_audio_enter();                         /* this thread runs the plugins now (docs/plugin-contract.md) */
+    audio_cb_body(ud, stream, len);
+    plug_audio_leave();
+    Uint64 t1 = SDL_GetPerformanceCounter();
+    AudioTiming *a = &audio_timing;
+    double period = (double)len / (2 * sizeof(float)) / SR, took = (double)(t1 - t0) / f;
+    if (a->last_start && (double)(t0 - a->last_start) / f > 2 * period) a->stalled++;
+    if (took > period) a->slow++;
+    if (took > a->max_took) a->max_took = took;
+    int bin = (int)(took / period * 100);              /* a histogram, in hundredths of a buffer */
+    a->hist[bin < 0 ? 0 : bin > 399 ? 399 : bin]++;
+    a->last_start = t0;
+    a->period = period;
+    a->count++;
+}
+
+static void audio_cb_body(void *ud, Uint8 *stream, int len)
 {
     (void)ud;
     float *out = (float *)stream;
@@ -58,6 +99,8 @@ void audio_cb(void *ud, Uint8 *stream, int len)
         }
     }
     for (int i = 0; i < 2 * frames; i++) out[i] = soft_clip(out[i]);
+    if (rt_capture && P.playing)
+        for (int i = 0; i < 2 * frames && rt_capture_pos < 2 * rt_capture_len; i++) rt_capture[rt_capture_pos++] = out[i];
     for (int i = 0; i < frames; i++) {          /* for the meters and the visualizer */
         vis_ring[2 * vis_pos] = out[2 * i];
         vis_ring[2 * vis_pos + 1] = out[2 * i + 1];

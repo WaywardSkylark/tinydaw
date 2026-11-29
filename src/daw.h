@@ -2,6 +2,7 @@
 #ifndef DAW_H
 #define DAW_H
 
+#include <stdatomic.h>
 #include <stddef.h>
 
 #ifndef TINYDAW_VERSION
@@ -10,7 +11,7 @@
 
 /* The project sample rate. It can change at runtime (project_set_rate), so it is a
  * variable; SR is kept as a short name for it. */
-extern int g_rate;
+extern _Atomic int g_rate;   /* (the engine's rate: read by the audio thread while a load may set it) */
 #define SR g_rate
 
 /* How much a project can hold. The big lists live in one block of address space per project that is
@@ -294,7 +295,9 @@ typedef struct {
 
 #define TRACK_MACROS 4
 #define MACRO_LINKS 4
-typedef struct { int param; float lo, hi; } MacroLink;          /* param: TP_* */
+/* param: TP_*. A plugin's parameter (TP_PLUG + slot * 4096 + its place in the list) also keeps the plugin's
+ * own id for it (has_pid), which is what finds it: a plugin update may reorder its list, never its ids. */
+typedef struct { int param; float lo, hi; unsigned pid; int has_pid; } MacroLink;
 typedef struct {
     char name[16];          /* "" = unused */
     float value;            /* 0..1 */
@@ -434,7 +437,7 @@ typedef struct {
     int nchanges;
     double a4;              /* tuning reference for new sounds */
     float master;
-    long playhead;
+    _Atomic long playhead;      /* (the audio thread moves it while the interface reads it: atomic, relaxed enough on every CPU) */
     int playing;
     int loop;
     long loop_start, loop_end;
@@ -616,6 +619,7 @@ int mixer_rate(const Mixer *m);
 struct PlugInst;
 void mixer_plugins_sync(Mixer *m, const Project *p, void (*lock)(int on));
 struct PlugInst *mixer_plugin(const Mixer *m, int ref);   /* the running copy of p->plugs[ref], or NULL */
+long mixer_plugins_tail(Mixer *m);              /* the longest tail of its plugins (with their latency), frames */
 struct PlugInst *track_param_plugin(const Mixer *m, const Track *t, int tp, int *index);   /* a TP_PLUG's plugin */
 int plugref_add(Project *p, const char *id, const char *name);   /* a new entry in p->plugs; its index or -1 */
 /* Adds [start, start + frames) to out. clips = 0 mixes only live voices (stopped transport);

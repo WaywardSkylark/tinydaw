@@ -130,7 +130,10 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
             if (!mc->name[0] && !mc->nlinks) continue;
             fprintf(f, "macro %d %.6g %s\n", m, mc->value, mc->name);
             for (int k = 0; k < mc->nlinks; k++)
-                fprintf(f, "mlink %d %d %.9g %.9g\n", m, mc->link[k].param, mc->link[k].lo, mc->link[k].hi);
+                if (mc->link[k].has_pid)        /* (older builds read the first four and ignore the id) */
+                    fprintf(f, "mlink %d %d %.9g %.9g %u\n", m, mc->link[k].param, mc->link[k].lo, mc->link[k].hi, mc->link[k].pid);
+                else
+                    fprintf(f, "mlink %d %d %.9g %.9g\n", m, mc->link[k].param, mc->link[k].lo, mc->link[k].hi);
         }
         if (tr->out) fprintf(f, "trackout %d\n", tr->out);   /* (into a bus) */
         if (tr->instrument) fprintf(f, "trackinst %d\n", tr->instrument - 1);   /* a plugin plays its notes */
@@ -413,7 +416,9 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
         } else if (!strcmp(word, "loop")) {
             ok = sscanf(line, "loop %d %ld %ld", &p->loop, &p->loop_start, &p->loop_end) == 3;
         } else if (!strcmp(word, "playhead")) {
-            ok = sscanf(line, "playhead %ld", &p->playhead) == 1;
+            long ph = 0;
+            ok = sscanf(line, "playhead %ld", &ph) == 1;
+            p->playhead = ph;
         } else if (!strcmp(word, "instrument")) {
             ok = sscanf(line, "instrument %d %d %d", &p->inst_sample, &p->inst_root, &p->inst_track) >= 2;
         } else if (!strcmp(word, "fx")) {
@@ -507,8 +512,9 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
             }
         } else if (!strcmp(word, "mlink")) {
             int m = -1;
-            MacroLink l;
+            MacroLink l = {0};
             ok = ntracks > 0 && sscanf(line, "mlink %d %d %f %f", &m, &l.param, &l.lo, &l.hi) == 4 && m >= 0 &&
+                 ((l.has_pid = sscanf(line, "mlink %*d %*d %*f %*f %u", &l.pid) == 1), 1) &&
                  m < TRACK_MACROS && track_param_valid(l.param);
             Macro *mc = ok ? &p->tracks[ntracks - 1].macro[m] : NULL;
             if (mc && mc->nlinks < MACRO_LINKS) mc->link[mc->nlinks++] = l;

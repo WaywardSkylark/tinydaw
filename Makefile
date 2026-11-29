@@ -15,19 +15,56 @@ LDLIBS   = $(shell pkg-config --libs $(PKGS)) -lm -lpthread -ldl
 CFLAGS  += -DTINYDAW_VERSION='"$(VERSION)"'
 VERNUM   = $(subst ., ,$(VERSION))
 
-SRC = src/arrange.c src/audio_io.c src/console.c src/drums_ui.c src/edit_input.c src/editor.c src/files.c src/history.c src/live.c src/main.c src/panels.c src/roll.c src/selftest.c src/session.c src/theory_ui.c src/ui_core.c src/visual.c src/audio.c src/fx.c src/analysis.c src/scenes.c src/theory.c src/project.c src/midi.c src/synth.c src/voice.c src/midifile.c src/loudness.c src/harmony.c src/parts.c src/bend.c src/plugin.c src/plug_clap.c src/plug_vst3.c
+SRC = src/arrange.c src/audio_io.c src/console.c src/drums_ui.c src/edit_input.c src/editor.c src/files.c src/history.c src/live.c src/main.c src/panels.c src/roll.c src/selftest.c src/session.c src/theory_ui.c src/ui_core.c src/visual.c src/audio.c src/fx.c src/analysis.c src/scenes.c src/theory.c src/project.c src/midi.c src/synth.c src/voice.c src/midifile.c src/loudness.c src/harmony.c src/parts.c src/bend.c src/plugin.c src/plug_clap.c src/plug_vst3.c src/stress.c
 HDR = src/daw.h src/theory.h src/midi.h src/scenes.h src/midifile.h src/ui.h src/plugin.h src/plugin_impl.h
 
-OBJ = $(SRC:src/%.c=build/%.o)
+# Checked builds, each in a folder of its own: make TRACE=1 checks every plugin call against
+# docs/plugin-contract.md; make SAN=realtime or SAN=thread builds with clang's sanitizers.
+OBJDIR = build
+EXE = tinydaw
+ifeq ($(TRACE),1)
+CFLAGS  += -DPLUG_TRACE
+OBJDIR   = build-trace
+EXE      = tinydaw-trace
+endif
+# make FUZZ=1 fuzz: libFuzzer (with AddressSanitizer and UBSan) on the project loader's plugin-state paths
+ifeq ($(FUZZ),1)
+SAN      = fuzzer-no-link,address,undefined
+endif
+ifneq ($(SAN),)
+CC       = clang
+CFLAGS  += -fsanitize=$(SAN) -fno-omit-frame-pointer -Wno-function-effects
+LDLIBS  += -fsanitize=$(SAN)
+OBJDIR   = build-$(SAN)
+EXE      = tinydaw-$(SAN)
+endif
+ifeq ($(FUZZ),1)
+OBJDIR   = build-fuzz
+EXE      = build-fuzz/fuzz-project
+endif
+
+OBJ = $(SRC:src/%.c=$(OBJDIR)/%.o)
 
 TEST_VST3 = build/tinydaw-test.vst3/Contents/x86_64-linux/tinydaw-test.so
 
-tinydaw: $(OBJ) build/tinydaw-test.clap $(TEST_VST3)
+ifeq ($(FUZZ),1)
+fuzz: $(EXE)
+$(EXE): $(filter-out $(OBJDIR)/main.o,$(OBJ)) tests/fuzz-project.c build/tinydaw-test.clap $(TEST_VST3)
+	$(CC) $(CFLAGS) -fsanitize=fuzzer -Isrc -o $@ tests/fuzz-project.c $(filter-out $(OBJDIR)/main.o,$(OBJ)) $(LDLIBS) -fsanitize=fuzzer
+else
+$(EXE): $(OBJ) build/tinydaw-test.clap $(TEST_VST3) build/tinydaw-crash.clap build/tinydaw-hang.clap
 	$(CC) $(CFLAGS) -o $@ $(OBJ) $(LDLIBS)
+endif
 
 # a tiny CLAP plugin (a gain) that the self-test hosts
 build/tinydaw-test.clap: tests/test-plugin.c | build
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Ithird_party/clap/include -Ithird_party/vst3 -shared -fPIC -o $@ $<
+
+# and two that misbehave while scanned (a crash, a hang)
+build/tinydaw-crash.clap: tests/test-bad.c | build
+	$(CC) -O0 -std=gnu11 -Ithird_party/clap/include -shared -fPIC -o $@ $<
+build/tinydaw-hang.clap: tests/test-bad.c | build
+	$(CC) -O0 -std=gnu11 -DHANG -Ithird_party/clap/include -shared -fPIC -o $@ $<
 
 # and a VST3 one, as a bundle
 $(TEST_VST3): tests/test-vst3.c | build
@@ -35,17 +72,21 @@ $(TEST_VST3): tests/test-vst3.c | build
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Ithird_party/vst3 -shared -fPIC -fvisibility=hidden -o $@ $< -lm
 
 # each file compiled on its own: make -j builds them side by side, and an edit rebuilds only its file
-build/%.o: src/%.c $(HDR) src/compat.h VERSION | build
+$(OBJDIR)/%.o: src/%.c $(HDR) src/plug_trace.h src/compat.h VERSION | $(OBJDIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 # the self-test is one long function: optimizing it hard only makes it slow to build
-build/selftest.o: CFLAGS += -O1
+$(OBJDIR)/selftest.o: CFLAGS += -O1
 
+$(OBJDIR):
+	mkdir -p $@
+ifneq ($(OBJDIR),build)
 build:
 	mkdir -p build
+endif
 
 clean:
-	rm -rf tinydaw build
+	rm -rf tinydaw tinydaw-trace tinydaw-realtime tinydaw-thread build build-trace build-realtime build-thread build-fuzz
 
 .PHONY: clean
 
@@ -59,7 +100,14 @@ WINPKGS   = sdl2 SDL2_ttf sndfile samplerate
 
 WIN_TEST_VST3 = win/build/tinydaw-test.vst3/Contents/x86_64-win/tinydaw-test.vst3
 
-windows: win/build/tinydaw.exe win/build/tinydaw-test.clap $(WIN_TEST_VST3)
+windows: win/build/tinydaw.exe win/build/tinydaw-test.clap $(WIN_TEST_VST3) win/build/tinydaw-crash.clap win/build/tinydaw-hang.clap
+
+win/build/tinydaw-crash.clap: tests/test-bad.c
+	mkdir -p win/build
+	$(WINCC) -O0 -std=gnu11 -Ithird_party/clap/include -shared -o $@ $<
+win/build/tinydaw-hang.clap: tests/test-bad.c
+	mkdir -p win/build
+	$(WINCC) -O0 -std=gnu11 -DHANG -Ithird_party/clap/include -shared -o $@ $<
 
 $(WIN_TEST_VST3): tests/test-vst3.c
 	mkdir -p $(dir $@)

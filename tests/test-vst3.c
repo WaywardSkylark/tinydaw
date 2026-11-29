@@ -102,17 +102,20 @@ static tresult CALL p_process(void *s, struct Steinberg_Vst_ProcessData *d)
 {
     Gain *g = FROM(s, proc);
     struct Steinberg_Vst_IParameterChanges *pc = d->inputParameterChanges;
-    for (int i = 0; pc && i < pc->lpVtbl->getParameterCount(pc); i++) {
-        struct Steinberg_Vst_IParamValueQueue *q = pc->lpVtbl->getParameterData(pc, i);
-        Steinberg_int32 at, n = q->lpVtbl->getPointCount(q);
-        double v;
-        if (q->lpVtbl->getParameterId(q) == 0 && n > 0 && q->lpVtbl->getPoint(q, n - 1, &at, &v) == OK) g->norm = v;
-    }
+    struct Steinberg_Vst_IParamValueQueue *q = NULL;      /* the gain's points: it steps at each one's offset */
+    for (int i = 0; pc && i < pc->lpVtbl->getParameterCount(pc); i++)
+        if (pc->lpVtbl->getParameterData(pc, i)->lpVtbl->getParameterId(pc->lpVtbl->getParameterData(pc, i)) == 0)
+            q = pc->lpVtbl->getParameterData(pc, i);
+    Steinberg_int32 np = q ? q->lpVtbl->getPointCount(q) : 0, p = 0, at = 0;
+    double v = 0;
     if (d->numInputs < 1 || d->numOutputs < 1) return OK;
-    float k = (float)pow(10, db(g->norm) / 20);
-    for (int c = 0; c < 2; c++)
-        for (int i = 0; i < d->numSamples; i++)
+    for (int i = 0; i < d->numSamples; i++) {
+        while (p < np && q->lpVtbl->getPoint(q, p, &at, &v) == OK && at <= i) g->norm = v, p++;
+        float k = (float)pow(10, db(g->norm) / 20);
+        for (int c = 0; c < 2; c++)
             d->outputs[0].Steinberg_Vst_AudioBusBuffers_channelBuffers32[c][i] = d->inputs[0].Steinberg_Vst_AudioBusBuffers_channelBuffers32[c][i] * k;
+    }
+    while (p < np && q->lpVtbl->getPoint(q, p, &at, &v) == OK) g->norm = v, p++;
     return OK;
 }
 static Steinberg_uint32 CALL p_tail(void *s) { (void)s; return 0; }
@@ -152,7 +155,19 @@ static tresult CALL e_to_text(void *s, Steinberg_Vst_ParamID id, Steinberg_Vst_P
     out[k] = 0;
     return OK;
 }
-static tresult CALL e_from_text(void *s, Steinberg_Vst_ParamID id, Steinberg_Vst_TChar *t, Steinberg_Vst_ParamValue *v) { (void)s, (void)id, (void)t, (void)v; return NO; }
+static tresult CALL e_from_text(void *s, Steinberg_Vst_ParamID id, Steinberg_Vst_TChar *t, Steinberg_Vst_ParamValue *v)
+{
+    (void)s;
+    if (id != 0 || !t || !v) return NO;
+    char b[32];
+    int k = 0;
+    for (; t[k] && k < 31; k++) b[k] = t[k] < 128 ? (char)t[k] : '?';
+    b[k] = 0;
+    double d;
+    if (sscanf(b, "%lf", &d) != 1 || d < -24 || d > 24) return NO;   /* ("-6.0 dB", or just the number) */
+    *v = (d + 24) / 48;
+    return OK;
+}
 static Steinberg_Vst_ParamValue CALL e_to_plain(void *s, Steinberg_Vst_ParamID id, Steinberg_Vst_ParamValue v) { (void)s, (void)id; return db(v); }
 static Steinberg_Vst_ParamValue CALL e_to_norm(void *s, Steinberg_Vst_ParamID id, Steinberg_Vst_ParamValue v) { (void)s, (void)id; return (v + 24) / 48; }
 static Steinberg_Vst_ParamValue CALL e_get(void *s, Steinberg_Vst_ParamID id) { return id == 0 ? FROM(s, ctrl)->norm : 0; }

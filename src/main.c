@@ -41,12 +41,33 @@ int main(int argc, char **argv)
         freopen("CONOUT$", "w", stderr);
     }
 #endif
+    if (argc == 3 && !strcmp(argv[1], "--scan-plugin")) return plug_scan_child(argv[2]);   /* (the scanner: one file) */
     const char *export_path = NULL, *shot = NULL, *save_path = NULL;
     int demo = 0, test = 0, format_given = 0;
     const char *beat_arg = NULL;
     int has_parts = 0, want_scenes = 0;
     project_init(&P);
     export_defaults(&EXO);
+    {                                           /* plugins are scanned by this program, one file a process */
+        char exe[1100] = "", cache[1100], dir[900];
+#ifdef _WIN32
+        GetModuleFileNameA(NULL, exe, sizeof exe);
+#else
+        ssize_t k = readlink("/proc/self/exe", exe, sizeof exe - 1);
+        exe[k > 0 ? k : 0] = 0;
+#endif
+        int testing = 0;
+        for (int a = 1; a < argc; a++) testing |= !strcmp(argv[a], "--selftest") || !strcmp(argv[a], "--stress-plugins") || !strcmp(argv[a], "--null-tests") || !strcmp(argv[a], "--reference");
+        if (testing) {                          /* (tests: a cache of their own) */
+            const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+            snprintf(cache, sizeof cache, "%s/tinydaw-test-plugins-%u.cache", td, (unsigned)time(NULL));
+        } else {
+            user_dir("config", dir, sizeof dir);
+            ensure_dir(dir);
+            snprintf(cache, sizeof cache, "%s/plugins.cache", dir);
+        }
+        plug_set_scanner(exe, cache);
+    }
 
     static const char *usage =
         "usage: tinydaw [options] [project.tdaw] [audio files...]\n"
@@ -68,8 +89,10 @@ int main(int argc, char **argv)
         "    --quality Q          lossy quality 0..1\n"
         "    --mono --stems --loop --normalize --no-dither\n";
     /* options that take a value */
+    double stress_seconds = 0;
+    const char *null_dir = NULL, *ref_dir = NULL;                /* --null-tests DIR: renders to compare (a dev tool) */                  /* --stress-plugins: a timed session with real plugins (a dev tool) */
     static const char *with_value[] = {"--save", "--export", "--screenshot", "--format", "--bits", "--rate",
-                                       "--quality", "--project-rate", "--beat", "--part", "--fills"};
+                                       "--quality", "--project-rate", "--beat", "--part", "--fills", "--stress-plugins", "--null-tests", "--reference"};
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
         int takes = 0;
@@ -80,6 +103,9 @@ int main(int argc, char **argv)
         }
         if (!strcmp(a, "--demo")) demo = 1;
         else if (!strcmp(a, "--selftest")) test = 1;
+        else if (!strcmp(a, "--stress-plugins")) test = 1, stress_seconds = atof(v);
+        else if (!strcmp(a, "--null-tests")) test = 1, null_dir = v;
+        else if (!strcmp(a, "--reference")) test = 1, ref_dir = v;
         else if (!strcmp(a, "--beat")) beat_arg = v;
         else if (!strcmp(a, "--part") || !strcmp(a, "--fills")) has_parts = 1;
         else if (!strcmp(a, "--scenes")) want_scenes = 1;
@@ -290,7 +316,7 @@ int main(int argc, char **argv)
 
     if (test) {
         layout();
-        int rc = selftest();
+        int rc = ref_dir ? reference_render(ref_dir) : null_dir ? null_tests(null_dir) : stress_seconds > 0 ? stress_plugins(stress_seconds) : selftest();
         SDL_Quit();
         return rc;
     }

@@ -9,3 +9,4 @@ __pycache__/
 /tinydaw-realtime
 /tinydaw-thread
 /build-*/
+/win/selftest-windows.log

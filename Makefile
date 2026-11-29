@@ -100,6 +100,10 @@ WINPKGS   = sdl2 SDL2_ttf sndfile samplerate
 
 WIN_TEST_VST3 = win/build/tinydaw-test.vst3/Contents/x86_64-win/tinydaw-test.vst3
 
+# the Windows build's self-test on a real Windows PC over SSH (WINTEST_HOST, default lenovo): see win/test-on-windows.sh
+windows-test: windows
+	win/test-on-windows.sh
+
 windows: win/build/tinydaw.exe win/build/tinydaw-test.clap $(WIN_TEST_VST3) win/build/tinydaw-crash.clap win/build/tinydaw-hang.clap
 
 win/build/tinydaw-crash.clap: tests/test-bad.c
@@ -128,4 +132,4 @@ win/build/tinydaw.exe: $(SRC) $(HDR) src/compat.h VERSION win/tinydaw.rc win/tin
 dist-windows: windows
 	python3 -I win/package.py $(VERSION)
 
-.PHONY: windows dist-windows
+.PHONY: windows dist-windows windows-test

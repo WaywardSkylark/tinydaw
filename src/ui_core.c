@@ -862,6 +862,8 @@ int notes_humanize(int pattern, const unsigned char *mask, double ms)
         nt->vel = v < 0.05f ? 0.05f : v > 1 ? 1 : v;
         long len = (long)llround(nt->length * (1 + 0.05 * u[2]));
         nt->length = len < SR / 100 ? SR / 100 : len;
+        if (nt->fade_in > nt->length) nt->fade_in = nt->length;
+        if (nt->fade_out > nt->length) nt->fade_out = nt->length;
         n++;
     }
     UNLOCK();

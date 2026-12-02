@@ -222,6 +222,7 @@ typedef struct {
     int pattern, note;
     long start, length;
     float vel;              /* 0..1 */
+    long fade_in, fade_out; /* frames from the note's start and end (0 = as before) */
 } Note;
 
 /* Automation: points on a track's lane for one parameter, kept sorted by track, param, at.

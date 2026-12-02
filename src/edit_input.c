@@ -47,6 +47,8 @@ void update_drag(void)
     case D_NMOVE:
     case D_NLEN:
     case D_NBAND:
+    case D_NFIN:
+    case D_NFOUT:
     case D_VEL:
         roll_drag();
         break;
@@ -232,7 +234,9 @@ void end_drag(void)
         numedit_begin(drag.num, drag.nmin, drag.nmax);
     }
     SDL_Rect area = {L.tl_x, L.lanes_y, L.tl_w, lanes_h()};
-    if (drag.kind == D_NMOVE || drag.kind == D_NLEN || drag.kind == D_NBAND || drag.kind == D_VEL) roll_drag_end();
+    if (drag.kind == D_NMOVE || drag.kind == D_NLEN || drag.kind == D_NBAND || drag.kind == D_NFIN ||
+        drag.kind == D_NFOUT || drag.kind == D_VEL)
+        roll_drag_end();
     if (drag.kind == D_LIB && (pads_drop(drag.sample) || drums_drop(drag.sample))) {
         /* dropped onto a pad, the instrument slot or a drum pattern */
     } else if (drag.kind == D_LIB && session_view && hit(area)) {
@@ -283,7 +287,9 @@ void tempo_apply(double from)
             if (shared) {                        /* copies not selected keep their timing */
                 int id = pattern_new_id(&P), nn = P.nnotes;
                 for (int i = 0; i < nn; i++)
-                    if (P.notes[i].pattern == pat) note_add(id, P.notes[i].note, P.notes[i].start, P.notes[i].length, P.notes[i].vel);
+                    if (P.notes[i].pattern == pat)
+                        note_add_fades(id, P.notes[i].note, P.notes[i].start, P.notes[i].length, P.notes[i].vel,
+                                       P.notes[i].fade_in, P.notes[i].fade_out);
                 pat = id;
             }
             int done = 0;                        /* a pattern several selected clips share: once */

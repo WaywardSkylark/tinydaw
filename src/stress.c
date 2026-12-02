@@ -34,7 +34,7 @@ static void notes(int track, int snd, long bar, int step16, const int *keys, int
     int pat = pattern_new_id(&P);
     P.clips[P.nclips++] = (Clip){snd, track, 0, 0, 8 * bar, 0, 0, 0, pat, 60, 0};
     for (long f = 0, k = 0; f < 8 * bar; f += bar / 16 * step16, k++)
-        P.notes[P.nnotes++] = (Note){pat, keys[k % nkeys], f, bar / 16 * step16 * 3 / 4, 0.8f};
+        P.notes[P.nnotes++] = (Note){pat, keys[k % nkeys], f, bar / 16 * step16 * 3 / 4, 0.8f, 0, 0};
     UNLOCK();
 }
 

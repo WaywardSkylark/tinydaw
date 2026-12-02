@@ -915,6 +915,10 @@ int project_set_rate(Project *p, int rate, char *msg, size_t msglen)
         p->notes[i].start = llround(p->notes[i].start * ratio);
         p->notes[i].length = llround(p->notes[i].length * ratio);
         if (p->notes[i].length < 1) p->notes[i].length = 1;
+        p->notes[i].fade_in = llround(p->notes[i].fade_in * ratio);
+        p->notes[i].fade_out = llround(p->notes[i].fade_out * ratio);
+        if (p->notes[i].fade_in > p->notes[i].length) p->notes[i].fade_in = p->notes[i].length;
+        if (p->notes[i].fade_out > p->notes[i].length) p->notes[i].fade_out = p->notes[i].length;
     }
     for (int i = 0; i < p->nautos; i++) p->autos[i].at = llround(p->autos[i].at * ratio);
     for (int c = 0; c < p->nclips; c++) {

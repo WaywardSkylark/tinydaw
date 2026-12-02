@@ -5552,6 +5552,165 @@ int selftest(void)
         frame();
     }
 
+    /* ---- Timeline: a click in the lanes puts the playhead there (clips still select, a drag still
+     * boxes), S slices every clip crossing it, the scrollbar scrolls the view, and playing follows
+     * the playhead until Shift+F (or scrolling by hand) stops it. */
+    {
+        new_project();
+        session_view = 0;
+        roll_clip = -1;
+        snap_i = 3;
+        view_start = 0;
+        follow_playhead = 1;
+        frame();
+        long bf = beat_frames();
+        GenParams tg = {WAVE_SINE, 69, 2.0, 0.5, 5, 50, 440};
+        int snd = sample_generate(&P, &tg);
+        int c0 = clip_add(snd, 0, 4 * bf, 0, 4 * bf);
+        int c1 = clip_add(snd, 1, 4 * bf, 0, 4 * bf);
+        int c2 = clip_add(snd, 2, 0, 0, 2 * bf);
+        frame();
+
+        /* a click on empty lane space: the playhead there and the selection cleared */
+        sel_only(c0);
+        LOCK();
+        P.playhead = 0;
+        UNLOCK();
+        int ex = (int)frame_to_x(6 * bf);
+        sim(ex, lane_y(2), 1, 0, 0, 0);
+        sim(ex, lane_y(2), 0, 1, 0, 0);
+        check(P.playhead == x_to_frame(ex) && sel_count() == 0,
+              "a click on empty lane space puts the playhead there and clears the selection");
+
+        /* a click on a clip still selects it, and leaves the playhead alone */
+        LOCK();
+        P.playhead = 0;
+        UNLOCK();
+        SDL_Rect cr = clip_rect(&P.clips[c0]);
+        sim(cr.x + cr.w / 2, cr.y + cr.h / 2, 1, 0, 0, 0);
+        sim(cr.x + cr.w / 2, cr.y + cr.h / 2, 0, 1, 0, 0);
+        check(sel_count() == 1 && selected == c0 && P.playhead == 0, "a click on a clip selects it and leaves the playhead");
+
+        /* the ruler still works, and a box drag from empty space doesn't move the playhead */
+        sim(L.tl_x + 200, L.top + 10, 1, 0, 0, 0);
+        sim(L.tl_x + 200, L.top + 10, 0, 1, 0, 0);
+        check(labs(P.playhead - x_to_frame(L.tl_x + 200)) <= 1, "and the ruler still puts it where it is clicked");
+        sel_clear();
+        LOCK();
+        P.playhead = 0;
+        UNLOCK();
+        sim_drag((int)frame_to_x(3 * bf), lane_y(0) - L.lane_h / 2 + 3, (int)frame_to_x(9 * bf), lane_y(1) + 10, 0);
+        check(sel_count() >= 2 && P.playhead == 0, "a box drag from empty space still selects, without moving the playhead");
+
+        /* the horizontal scrollbar: a click either side of the handle pages the view */
+        pps = 400;
+        view_start = 0;
+        frame();
+        int sby = lanes_bottom() + L.sb / 2;
+        check(L.sb > 0 && lanes_bottom() == H - L.status - L.sb, "the timeline keeps a strip at the bottom for its scrollbar");
+        sim(L.tl_x + L.tl_w - 4, sby, 1, 0, 0, 0);
+        sim(L.tl_x + L.tl_w - 4, sby, 0, 1, 0, 0);
+        double paged = view_start;
+        check(paged > 0, "clicking the scrollbar past the handle scrolls the timeline right");
+        sim(L.tl_x + 5, sby, 1, 0, 0, 0);
+        sim(L.tl_x + 5, sby, 0, 1, 0, 0);
+        check(view_start < paged, "clicking it before the handle scrolls back");
+
+        /* the wheel over the lanes also scrolls it */
+        view_start = 0;
+        frame();
+        mx = L.tl_x + 100, my = lane_y(0), mods = 0, wheel_y = 1;
+        frame();
+        check(view_start > 0, "the wheel over the timeline scrolls it sideways");
+
+        /* dragging the scrollbar's handle scrolls by hand */
+        view_start = 0;
+        frame();
+        double vsecs = L.tl_w / pps, csecs = (double)project_end(&P) / SR;
+        int trk_w = L.tl_w - 6, tw = (int)((double)trk_w * vsecs / csecs);
+        if (tw < 30) tw = 30;
+        if (tw > trk_w) tw = trk_w;
+        sim_drag(L.tl_x + 3 + tw / 2, sby, L.tl_x + 3 + tw / 2 + 60, sby, 0);
+        check(view_start > 0, "dragging the scrollbar's handle scrolls the timeline");
+
+        /* playing: the view follows the playhead inside a margin, until Shift+F turns that off */
+        pps = 110;
+        view_start = 0;
+        follow_playhead = 1;
+        LOCK();
+        P.playing = 1;
+        P.playhead = 10 * bf;
+        UNLOCK();
+        frame();
+        double margin = L.tl_w / 10.0 < 24 ? 24 : L.tl_w / 10.0;
+        double phx = frame_to_x(P.playhead);
+        check(phx >= L.tl_x + margin - 2 && phx <= L.tl_x + L.tl_w - margin + 2,
+              "while playing the view follows the playhead, keeping it inside a margin");
+        SDL_Keysym fk = {0};
+        fk.sym = SDLK_f;
+        fk.mod = KMOD_SHIFT;
+        key(fk);
+        check(!follow_playhead, "Shift+F turns following off");
+        view_start = 0;
+        LOCK();
+        P.playhead = 10 * bf;
+        UNLOCK();
+        frame();
+        check(view_start == 0 && !follow_playhead, "with following off the playing view stays where it was put");
+        LOCK();
+        P.playing = 0;
+        UNLOCK();
+        follow_playhead = 1;
+
+        /* the rendered sound: a slice leaves everything but the built-in 64-frame edge fade as it was */
+        LOCK();
+        P.playhead = 6 * bf;
+        UNLOCK();
+        long cut = 6 * bf, len = 2000, base = cut - 1000;
+        float *before = test_render(&P, base, len, 0);
+        int n0 = P.nclips;
+        SDL_Keysym sk = {0};
+        sk.sym = SDLK_s;
+        key(sk);
+        check(P.nclips == n0 + 2 && P.clips[c0].length == 2 * bf && P.clips[c0].start == 4 * bf &&
+                  P.clips[c1].length == 2 * bf && P.clips[c2].start == 0 && P.clips[c2].length == 2 * bf,
+              "S slices every clip crossing the playhead");
+        check(P.nclips == n0 + 2 && P.clips[n0].start == cut && P.clips[n0].offset == 2 * bf &&
+                  P.clips[n0].length == 2 * bf && P.clips[n0].sample == snd && P.clips[n0].track == 0 &&
+                  P.clips[n0 + 1].start == cut && P.clips[n0 + 1].track == 1,
+              "each right-hand piece carries on from where its left-hand piece stops");
+        float *after = test_render(&P, base, len, 0);
+        double away = 0, jump_before = 0, jump_after = 0;
+        for (long i = 1; i < len; i++) {
+            long f = base + i;
+            for (int ch = 0; ch < 2; ch++) {
+                double db = fabs((double)after[2 * i + ch] - after[2 * (i - 1) + ch]);
+                double da = fabs((double)before[2 * i + ch] - before[2 * (i - 1) + ch]);
+                if (labs(f - cut) > 128) {
+                    double d = fabs((double)after[2 * i + ch] - before[2 * i + ch]);
+                    if (d > away) away = d;
+                }
+                if (f >= cut - 200 && f < cut + 200) {
+                    if (db > jump_after) jump_after = db;
+                    if (da > jump_before) jump_before = da;
+                }
+            }
+        }
+        check(away < 1e-6, "a slice leaves the rendered sound unchanged away from the cut");
+        check(jump_after <= jump_before * 1.1 + 1e-6, "and the cut has no click: the engine's edge fade only smooths it");
+        free(before);
+        free(after);
+        n0 = P.nclips;
+        key(sk);
+        check(P.nclips == n0, "a second slice at the same playhead finds no clip crossing it");
+
+        new_project();
+        view_start = 0;
+        pps = 110;
+        follow_playhead = 1;
+        frame();
+    }
+
     printf("%d failed\n", failures);
     return failures ? 1 : 0;
 }

@@ -758,7 +758,7 @@ int part_make(int kind, int again)
     P.clips[c].root = sample_root(&P.samples[s]);
     for (int i = 0; i < n && P.nnotes < MAX_NOTES; i++) {
         long f0 = meter_beats_frame(&P, pn[i].at), f1 = meter_beats_frame(&P, pn[i].at + pn[i].len);
-        P.notes[P.nnotes++] = (Note){P.clips[c].pattern, pn[i].note, f0 - fa, f1 - f0 > 1 ? f1 - f0 : 1, pn[i].vel};
+        P.notes[P.nnotes++] = (Note){P.clips[c].pattern, pn[i].note, f0 - fa, f1 - f0 > 1 ? f1 - f0 : 1, pn[i].vel, 0, 0};
     }
     UNLOCK();
     pt_last[kind].clip = c;

@@ -1480,6 +1480,110 @@ int selftest(void)
         frame();
     }
 
+    /* ---- note fades: lengths in the note and the .tdaw, dragged in the roll, and heard in the mix ---- */
+    {
+        /* a note clip of a steady sine, faded in and out: the same rendered-audio ramp the effect tests use */
+        Project *T = malloc(sizeof *T);
+        project_init(T);
+        GenParams sine = {WAVE_SINE, 69, 2.0, 0.5, 0, 0, 440};
+        int ss = sample_generate(T, &sine);
+        long sl = T->samples[ss].frames;
+        T->clips[T->nclips++] = (Clip){ss, 0, 0, 0, sl, 0, 0, 0, 1, sample_root(&T->samples[ss]), 0};
+        T->notes[T->nnotes++] = (Note){1, 69, 0, sl, 0.8f, 0, 0};
+        Note *nt = &T->notes[0];
+        float *dry = test_render(T, 0, sl, -1);
+        double mid = test_rms(dry, sl / 3, sl / 3 + SR / 20, 2);
+        nt->fade_in = sl / 2;
+        float *fin = test_render(T, 0, sl, -1);
+        check(test_rms(fin, 0, SR / 20, 2) < mid * 0.15 &&
+                  test_rms(fin, sl / 2, sl / 2 + SR / 20, 2) > mid * 0.8,
+              "a note's fade-in ramps its sound up from silence");
+        nt->fade_in = 0;
+        nt->fade_out = sl / 2;
+        float *fout = test_render(T, 0, sl, -1);
+        check(test_rms(fout, sl - SR / 20, sl, 2) < mid * 0.15 &&
+                  test_rms(fout, SR / 20, SR / 10, 2) > mid * 0.8,
+              "a note's fade-out ramps it down to silence");
+        nt->fade_in = sl / 3;
+        nt->fade_out = sl / 4;
+        char nf[1100], no[1100], fmsg[300];
+        const char *nd = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        unsigned nseed = (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL);
+        snprintf(nf, sizeof nf, "%s/tinydaw-fade-%u.tdaw", nd, nseed);
+        snprintf(no, sizeof no, "%s/tinydaw-fade-%u.old.tdaw", nd, nseed);
+        int saved = project_save(T, nf, fmsg, sizeof fmsg) == 0;
+        Project *U = malloc(sizeof *U);
+        int loaded = saved && project_load(U, nf, fmsg, sizeof fmsg) == 0;
+        check(loaded && U->nnotes == 1 && U->notes[0].fade_in == nt->fade_in && U->notes[0].fade_out == nt->fade_out,
+              "note fades save and open again");
+
+        /* a note line from before the fades: rewrite the saved file without the two extra fields */
+        FILE *in = fopen(nf, "r"), *out = in ? fopen(no, "w") : NULL;
+        if (in && out) {
+            char line[4096];
+            while (fgets(line, sizeof line, in)) {
+                int pat, note;
+                long st, ln;
+                float v;
+                if (!strncmp(line, "note ", 5) &&
+                    sscanf(line, "note %d %d %ld %ld %f", &pat, &note, &st, &ln, &v) == 5) {
+                    fprintf(out, "note %d %d %ld %ld %.6g\n", pat, note, st, ln, v);
+                    continue;
+                }
+                fputs(line, out);
+            }
+            fclose(in);
+            fclose(out);
+        } else if (in) {
+            fclose(in);
+        }
+        Project *V = malloc(sizeof *V);
+        int oldok = project_load(V, no, fmsg, sizeof fmsg) == 0;
+        float *oldb = oldok ? test_render(V, 0, sl, -1) : NULL;
+        double oldmid = oldb ? test_rms(oldb, sl / 3, sl / 3 + SR / 20, 2) : 0;
+        check(oldok && V->nnotes == 1 && V->notes[0].fade_in == 0 && V->notes[0].fade_out == 0 &&
+                  fabs(oldmid / mid - 1) < 1e-6,
+              "a note line saved before the fades opens without them, and sounds the same");
+        free(oldb);
+        if (oldok) project_free(V);
+        free(V);
+        if (loaded) project_free(U);
+        free(U);
+        remove(nf);
+        remove(no);
+        free(dry);
+        free(fin);
+        free(fout);
+        project_free(T);
+        free(T);
+
+        /* the roll's fade lane: the in and out handles drag the two lengths */
+        int cn0 = P.nclips, nn0 = P.nnotes;
+        long bf2 = beat_frames(), at2 = (project_end(&P) / (4 * bf2) + 2) * 4 * bf2;
+        int keep_inst = P.inst_sample;
+        P.inst_sample = -1;
+        int c2 = new_note_clip(P.ntracks > 0 ? P.ntracks - 1 : 0, at2 + bf2);
+        P.inst_sample = keep_inst;
+        if (c2 >= 0) {
+            int pat2 = P.clips[c2].pattern, ni = note_add(pat2, P.clips[c2].root, 0, bf2, 0.8f);
+            frame();
+            int fyy = roll_fade.y + 12, bp = (int)(bf2 / (double)SR * pps);
+            int xin = (int)frame_to_x(roll_origin());
+            sim_drag(xin, fyy, xin + bp / 2, fyy, 0);
+            check(P.notes[ni].fade_in > bf2 / 3, "dragging the fade lane's in handle sets a note's fade-in");
+            int xout = (int)frame_to_x(roll_origin() + P.notes[ni].start + P.notes[ni].length - P.notes[ni].fade_out);
+            sim_drag(xout, fyy, xout - bp / 3, fyy, 0);
+            check(P.notes[ni].fade_out > bf2 / 4, "dragging the fade lane's out handle sets a note's fade-out");
+            roll_close();
+        }
+        LOCK();
+        P.nclips = cn0;
+        P.nnotes = nn0;
+        UNLOCK();
+        memset(nsel, 0, sizeof nsel);
+        frame();
+    }
+
     /* the full-screen show: every scene draws, arrows step through them, cycling moves on */
     {
         show_open = 1;
@@ -3481,8 +3585,8 @@ int selftest(void)
         long b4 = meter_bar_frame(&P, 2) - meter_bar_frame(&P, 1);
         int am[3] = {57, 60, 64}, fa[3] = {57, 60, 65};
         for (int j = 0; j < 3; j++) {
-            P.notes[P.nnotes++] = (Note){pat, am[j], 0, b4, 0.8f};
-            P.notes[P.nnotes++] = (Note){pat, fa[j], b4, b4, 0.8f};
+            P.notes[P.nnotes++] = (Note){pat, am[j], 0, b4, 0.8f, 0, 0};
+            P.notes[P.nnotes++] = (Note){pat, fa[j], b4, b4, 0.8f, 0, 0};
         }
         P.clips[pc].length = 2 * b4;
         UNLOCK();
@@ -3786,7 +3890,7 @@ int selftest(void)
         LOCK();
         P.clips[nc].pattern = pattern_new_id(&P);
         P.clips[nc].root = 57;
-        P.notes[P.nnotes++] = (Note){P.clips[nc].pattern, 57, 0, (long)(1.5 * sec), 0.8f};
+        P.notes[P.nnotes++] = (Note){P.clips[nc].pattern, 57, 0, (long)(1.5 * sec), 0.8f, 0, 0};
         UNLOCK();
         float *r0 = test_render(&P, 0, 2 * sec, 0);
         int z0 = ZC(r0, sec / 4, (3 * sec) / 4);
@@ -3918,7 +4022,7 @@ int selftest(void)
         LOCK();
         P.clips[e1].pattern = pattern_new_id(&P);
         P.clips[e1].root = 57;
-        for (int k = 0; k < 3; k++) P.notes[P.nnotes++] = (Note){P.clips[e1].pattern, 57 + k, k * sec / 2, sec / 4, 0.8f};
+        for (int k = 0; k < 3; k++) P.notes[P.nnotes++] = (Note){P.clips[e1].pattern, 57 + k, k * sec / 2, sec / 4, 0.8f, 0, 0};
         UNLOCK();
         cb_preset(CBP_SCOOP);
         eb = bend_find_c(&P, P.clips[e1].bend);
@@ -5120,7 +5224,7 @@ int selftest(void)
         const Sample *first = &T->samples[0];
         for (int i = 0; i < 5000; i++)
             T->clips[T->nclips++] = (Clip){i % 300, i % MAX_TRACKS, (long)i * 1000, 0, 900, 0, 0, 0, 1, 60, 0};
-        for (int i = 0; i < 20000; i++) T->notes[T->nnotes++] = (Note){1, 36 + i % 48, (long)i * 500, 400, 0.8f};
+        for (int i = 0; i < 20000; i++) T->notes[T->nnotes++] = (Note){1, 36 + i % 48, (long)i * 500, 400, 0.8f, 0, 0};
         for (int i = 0; i < 6000; i++) T->autos[T->nautos++] = (AutoPoint){i % 8, AUTO_VOLUME, (long)i * 100, 0.5f};
         T->ntracks = MAX_TRACKS;
         check(nsnd == 300 && &T->samples[0] == first, "300 sounds fit, and adding them doesn't move the first");
@@ -5244,7 +5348,7 @@ int selftest(void)
         P.tracks[0].instrument = ref + 1;
         int pat = pattern_new_id(&P);
         P.clips[P.nclips++] = (Clip){snd, 0, 0, 0, 2 * half, 0, 0, 0, pat, 60, 0};
-        P.notes[P.nnotes++] = (Note){pat, 69, 0, half, 1.0f};
+        P.notes[P.nnotes++] = (Note){pat, 69, 0, half, 1.0f, 0, 0};
         UNLOCK();
         frame();
         PlugInst *pi = mixer_plugin(MX, ref);
@@ -5332,7 +5436,7 @@ int selftest(void)
         P.tracks[0].instrument = ref + 1;
         int pat = pattern_new_id(&P);
         P.clips[P.nclips++] = (Clip){snd, 0, 0, 0, SR, 0, 0, 0, pat, 60, 0};
-        P.notes[P.nnotes++] = (Note){pat, 69, at, nl, 1.0f};
+        P.notes[P.nnotes++] = (Note){pat, 69, at, nl, 1.0f, 0, 0};
         P.clips[P.nclips++] = (Clip){snd, 1, at, 0, nl, 0, 0, 0, 0, 0, 0};   /* and an audio clip starting at the same frame */
         UNLOCK();
         frame();

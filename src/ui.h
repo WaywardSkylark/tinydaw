@@ -58,7 +58,7 @@ typedef struct { SDL_Rect r; char s[40]; } T_tlog;
 enum { D_NONE, D_LIBPEND, D_LIB, D_MOVE, D_TRIML, D_TRIMR, D_PLAYHEAD, D_LOOP, D_NUM, D_NOTE, D_TVOL, D_BEAT,
        D_FADEIN, D_FADEOUT, D_BAND, D_SCROLL, D_SCROLLH, D_AUTO, D_NMOVE, D_NLEN, D_NBAND, D_VEL, D_SLIDE, D_ED, D_FADER,
        D_DRUM, D_SEC, D_SECNEW, D_SECEND, D_BEND, D_BENDX, D_CHD, D_CHDNEW, D_CHDEND, D_CBEND, D_CBENDX, D_SLOT, D_SCENE,
-       D_PART, D_TH, D_THPEND };
+       D_PART, D_TH, D_THPEND, D_NFIN, D_NFOUT };
 /* Pop-out windows: the clip editor and the mixing console. Each has its own renderer and mouse;
  * a drag belongs to the window it started in (drag_pop, -1 = the main window). */
 typedef struct { int mx, my, ldown, lpress, lrel, rpress, wheel_x, wheel_y, ldouble; } PopIn;
@@ -279,7 +279,7 @@ typedef struct { long start, length; int note; } T_norig;
  * bar (labelled when there's room for its number), 1 a beat of its time signature, 2 a finer
  * grid line (every `sub` quarter notes, 0 for none). Lines thin out when they'd crowd. */
 typedef void (*GridFn)(int x, int bar, int kind, int labelled, void *ud);
-typedef struct { SDL_Rect area; } TlGrid;
+typedef struct { SDL_Rect area; int top; } TlGrid;
 typedef struct { int clip, pattern; } T_pt_last;
 typedef struct { int id, src, from, steps, bar; } T_fl_made;
 /* what was played, for Capture: a slot on a track over [from, to) of the timeline, its passes counted
@@ -559,7 +559,7 @@ extern double sv_last_beat;
 extern char audio_out[256];
 extern int settings_scroll, settings_content_h;
 extern SDL_atomic_t theme_probe;
-extern SDL_Rect roll_grid, roll_keys, roll_vel, roll_ruler;
+extern SDL_Rect roll_grid, roll_keys, roll_vel, roll_fade, roll_ruler;
 extern int roll_voice;
 extern T_norig norig[MAX_NOTES];
 extern unsigned char nband_base[MAX_NOTES];
@@ -1021,6 +1021,7 @@ int black_key(int note);
 void draw_clip_drums(const Clip *c, SDL_Rect r, int body_y, int body_h, Col col);
 void draw_clip_notes(const Clip *c, SDL_Rect r, int body_y, int body_h, Col col);
 int note_add(int pattern, int note, long start, long len, float vel);
+int note_add_fades(int pattern, int note, long start, long len, float vel, long fade_in, long fade_out);
 void note_delete(int i);
 void roll_open(int c);
 void roll_quiet(void);
@@ -1047,7 +1048,6 @@ void roll_drag_end(void);
 int roll_key(SDL_Keysym k);
 void grid_walk(int xmin, int xmax, double sub, GridFn fn, void *ud);
 void tl_grid_fn(int x, int bar, int kind, int labelled, void *ud);
-void roll_grid_fn(int x, int bar, int kind, int labelled, void *ud);
 void piano_roll(void);
 void track_headers(void);
 void fmt_clock(double secs, int fine, char *buf, size_t n);

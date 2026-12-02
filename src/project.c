@@ -256,7 +256,8 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
     }
     for (int i = 0; i < p->nnotes; i++) {
         const Note *n = &p->notes[i];
-        fprintf(f, "note %d %d %ld %ld %.6g\n", n->pattern, n->note, n->start, n->length, n->vel);
+        fprintf(f, "note %d %d %ld %ld %.6g %ld %ld\n", n->pattern, n->note, n->start, n->length, n->vel,
+                n->fade_in, n->fade_out);
     }
     for (int i = 0; i < p->nautos; i++) {
         const AutoPoint *a = &p->autos[i];
@@ -754,12 +755,19 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
             }
         } else if (!strcmp(word, "note")) {
             Note n = {0};
-            ok = sscanf(line, "note %d %d %ld %ld %f", &n.pattern, &n.note, &n.start, &n.length, &n.vel) == 5 &&
-                 n.pattern > 0 && n.note >= 0 && n.note < 128;
+            /* the two fades are last, so a song saved before they existed still opens (as no fades) */
+            int got = sscanf(line, "note %d %d %ld %ld %f %ld %ld", &n.pattern, &n.note, &n.start, &n.length,
+                             &n.vel, &n.fade_in, &n.fade_out);
+            ok = got >= 5 && n.pattern > 0 && n.note >= 0 && n.note < 128;
             if (ok && p->nnotes < MAX_NOTES) {
                 if (n.start < 0) n.start = 0;
                 if (n.length < 1) n.length = 1;
                 n.vel = n.vel < 0 ? 0 : n.vel > 1 ? 1 : n.vel;
+                if (got < 7) n.fade_in = n.fade_out = 0;
+                if (n.fade_in < 0) n.fade_in = 0;
+                if (n.fade_out < 0) n.fade_out = 0;
+                if (n.fade_in > n.length) n.fade_in = n.length;
+                if (n.fade_out > n.length) n.fade_out = n.length;
                 p->notes[p->nnotes++] = n;
             }
         } else if (!strcmp(word, "auto")) {

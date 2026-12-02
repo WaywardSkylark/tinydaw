@@ -3,7 +3,7 @@
 
 /* ---------------------------------------------------------------- the piano roll */
 
-SDL_Rect roll_grid, roll_keys, roll_vel, roll_ruler;
+SDL_Rect roll_grid, roll_keys, roll_vel, roll_fade, roll_ruler;
 
 int roll_voice = -1;             /* the note being heard while clicking or dragging */
 T_norig norig[MAX_NOTES];
@@ -90,6 +90,31 @@ int roll_note_at(void)                   /* the note under the mouse, or -1 */
 
 int roll_row_note(int y) { return roll_top - (y - roll_grid.y) / roll_kh; }
 
+/* The note whose fade handle in the fade lane is nearest the mouse, and which one (0 in, 1 out). */
+static int roll_fade_at(int *which)
+{
+    int best = -1, bestk = 0;
+    double bestd = 1e18;
+    long origin = roll_origin();
+    for (int i = 0; i < P.nnotes; i++) {
+        const Note *n = &P.notes[i];
+        if (n->pattern != roll_pattern) continue;
+        double x0 = frame_to_x(origin + n->start), x1 = frame_to_x(origin + n->start + n->length);
+        if (mx < x0 - 4 || mx > x1 + 4) continue;
+        double xi = frame_to_x(origin + n->start + n->fade_in);
+        double xo = frame_to_x(origin + n->start + n->length - n->fade_out);
+        double di = fabs(mx - xi), dod = fabs(mx - xo);
+        double d = di < dod ? di : dod;
+        if (d < bestd) {
+            bestd = d;
+            best = i;
+            bestk = di < dod ? 0 : 1;
+        }
+    }
+    if (which) *which = bestk;
+    return best;
+}
+
 int nsel_count(void)
 {
     int n = 0;
@@ -141,7 +166,7 @@ void roll_duplicate_selected(void)       /* copies straight after the selection 
     memset(nsel, 0, sizeof nsel);
     for (int k = 0; k < n; k++) {
         Note o = P.notes[idx[k]];
-        int j = note_add(o.pattern, o.note, o.start + shift, o.length, o.vel);
+        int j = note_add_fades(o.pattern, o.note, o.start + shift, o.length, o.vel, o.fade_in, o.fade_out);
         if (j >= 0) nsel[j] = 1;
     }
     roll_fit_clip();
@@ -152,7 +177,9 @@ void roll_make_unique(void)              /* this clip gets its own copy of the n
 {
     int old = roll_pattern, id = pattern_new_id(&P), n = P.nnotes;
     for (int i = 0; i < n; i++)
-        if (P.notes[i].pattern == old) note_add(id, P.notes[i].note, P.notes[i].start, P.notes[i].length, P.notes[i].vel);
+        if (P.notes[i].pattern == old)
+            note_add_fades(id, P.notes[i].note, P.notes[i].start, P.notes[i].length, P.notes[i].vel,
+                           P.notes[i].fade_in, P.notes[i].fade_out);
     LOCK();
     P.clips[roll_clip].pattern = id;
     UNLOCK();
@@ -384,6 +411,8 @@ void roll_drag(void)                     /* the roll's drags, called from update
             if (nsel[i]) {
                 long len = norig[i].length + dl;
                 P.notes[i].length = len < min ? min : len;
+                if (P.notes[i].fade_in > P.notes[i].length) P.notes[i].fade_in = P.notes[i].length;
+                if (P.notes[i].fade_out > P.notes[i].length) P.notes[i].fade_out = P.notes[i].length;
             }
         UNLOCK();
         break;
@@ -394,6 +423,24 @@ void roll_drag(void)                     /* the roll's drags, called from update
             SDL_Rect r = note_rect(i), o;
             nsel[i] = P.notes[i].pattern == roll_pattern && (nband_base[i] || SDL_IntersectRect(&band, &r, &o));
         }
+        break;
+    }
+    case D_NFIN:
+    case D_NFOUT: {                             /* drag a note's fade handle in the fade lane */
+        long d = (long)llround(x_to_frame_raw(mx) - x_to_frame_raw(drag.sx));
+        long want = drag.a + (drag.kind == D_NFIN ? d : -d);
+        if (want < 0) want = 0;
+        int only_sel = nsel_count() > 0;
+        LOCK();
+        for (int i = 0; i < P.nnotes; i++) {
+            Note *n = &P.notes[i];
+            if (n->pattern != roll_pattern || (only_sel && !nsel[i])) continue;
+            long v = want > n->length ? n->length : want;
+            if (drag.kind == D_NFIN) n->fade_in = v;
+            else n->fade_out = v;
+        }
+        UNLOCK();
+        status("Fade %s %.0f ms", drag.kind == D_NFIN ? "in" : "out", want * 1000.0 / SR);
         break;
     }
     case D_VEL: {                               /* paint: every note the mouse passes over */
@@ -516,29 +563,17 @@ void grid_walk(int xmin, int xmax, double sub, GridFn fn, void *ud)
 void tl_grid_fn(int x, int bar, int kind, int labelled, void *ud)
 {
     const SDL_Rect *area = &((TlGrid *)ud)->area;
-    if (kind == 2) return;
-    line(x, area->y, x, area->y + area->h, kind == 0 ? LINE : tone(LINE, 0.62f));
-    line(x, L.top + 24 - (kind == 0 ? 8 : 4), x, L.top + 24, DIM);
-    if (kind == 0 && labelled) {
-        char buf[24];
-        snprintf(buf, sizeof buf, "%d", bar + 1);
-        text(x + 4, L.top + 3, buf, DIM);
-    }
-}
-
-void roll_grid_fn(int x, int bar, int kind, int labelled, void *ud)
-{
-    (void)ud;
+    int top = ((TlGrid *)ud)->top;
     if (kind == 2) {
-        line(x, roll_grid.y, x, roll_grid.y + roll_grid.h, alpha(LINE, 70));
+        line(x, area->y, x, area->y + area->h, alpha(LINE, 70));
         return;
     }
-    line(x, roll_grid.y, x, roll_vel.y + roll_vel.h, kind == 0 ? tone(LINE, 1.3f) : tone(LINE, 0.75f));
+    line(x, area->y, x, area->y + area->h, kind == 0 ? LINE : tone(LINE, 0.62f));
+    line(x, top + 24 - (kind == 0 ? 8 : 4), x, top + 24, DIM);
     if (kind == 0 && labelled) {
         char buf[24];
         snprintf(buf, sizeof buf, "%d", bar + 1);
-        text(x + 4, roll_ruler.y + 3, buf, DIM);
-        line(x, roll_ruler.y + 12, x, roll_ruler.y + roll_ruler.h, DIM);
+        text(x + 4, top + 3, buf, DIM);
     }
 }
 
@@ -616,11 +651,12 @@ void piano_roll(void)
         return;
     }
 
-    /* areas */
-    roll_ruler = (SDL_Rect){L.tl_x, top + 40, W - L.tl_x, 22};
-    int vh = 76;
+    /* areas: the arrange view's ruler, the fade lane above the velocity lane, then the keys */
+    roll_ruler = (SDL_Rect){L.tl_x, top + 40, W - L.tl_x, L.ruler};
+    int vh = 76, fh = 64;
     roll_vel = (SDL_Rect){L.tl_x, bottom - vh, W - L.tl_x, vh};
-    roll_grid = (SDL_Rect){L.tl_x, roll_ruler.y + roll_ruler.h, W - L.tl_x, roll_vel.y - roll_ruler.y - roll_ruler.h};
+    roll_fade = (SDL_Rect){L.tl_x, roll_vel.y - fh, W - L.tl_x, fh};
+    roll_grid = (SDL_Rect){L.tl_x, roll_ruler.y + roll_ruler.h, W - L.tl_x, roll_fade.y - roll_ruler.y - roll_ruler.h};
     roll_keys = (SDL_Rect){x0, roll_grid.y, L.tl_x - x0, roll_grid.h};
     int rows = roll_grid.h / roll_kh + 1;
     if (roll_top < 0) {                         /* centre on the notes, or on the root */
@@ -657,7 +693,11 @@ void piano_roll(void)
             text(L.tl_x - text_w(buf) - 8, y + (roll_kh - font_h) / 2, buf, note % 12 == 0 ? rgb(20, 20, 26) : rgb(110, 110, 120));
         }
     }
-    grid_walk(L.tl_x, W, snap_beats() > 0 ? snap_beats() : 0, roll_grid_fn, NULL);   /* bars, beats, the snap grid */
+    {                                           /* bars and beats, as the arrange view reads them */
+        TlGrid tg = {{L.tl_x, roll_grid.y, W - L.tl_x, roll_vel.y + roll_vel.h - roll_grid.y}, roll_ruler.y};
+        grid_walk(L.tl_x, W, snap_beats() > 0 ? snap_beats() : 0, tl_grid_fn, &tg);
+        time_scale((SDL_Rect){L.tl_x, roll_ruler.y + 24, W - L.tl_x, roll_ruler.h - 24});
+    }
     int cx0 = (int)frame_to_x(c->start), cx1 = (int)frame_to_x(c->start + c->length);   /* outside the clip: dimmed */
     if (cx0 > L.tl_x) fill((SDL_Rect){L.tl_x, roll_grid.y, cx0 - L.tl_x, roll_grid.h}, alpha(DARK, 110));
     if (cx1 < W) fill((SDL_Rect){cx1, roll_grid.y, W - cx1, roll_grid.h}, alpha(DARK, 110));
@@ -674,6 +714,14 @@ void piano_roll(void)
         fill(r, tone(tc, 0.55f + 0.5f * n->vel));
         outline(r, nsel[i] ? rgb(255, 255, 255) : shade(tc, 0.55f));
         if (nsel[i]) outline((SDL_Rect){r.x + 1, r.y + 1, r.w - 2, r.h - 2}, rgb(255, 255, 255));
+        if (n->fade_in > 0) {                   /* the fade, drawn on the note as a ramp */
+            int fx = (int)frame_to_x(origin + n->start + n->fade_in);
+            line(r.x, r.y + r.h - 1, fx, r.y, alpha(theme_light ? DARK : TEXT, 170));
+        }
+        if (n->fade_out > 0) {
+            int fx = (int)frame_to_x(origin + n->start + n->length - n->fade_out);
+            line(fx, r.y, r.x + r.w - 1, r.y + r.h - 1, alpha(theme_light ? DARK : TEXT, 170));
+        }
         if (r.w > 34 && roll_kh >= 12) {
             note_name(n->note, buf, sizeof buf);
             text_clip(r, r.x + 4, r.y + (r.h - font_h) / 2, buf, DARK);
@@ -701,6 +749,29 @@ void piano_roll(void)
         fill((SDL_Rect){xx - 2, roll_vel.y + roll_vel.h - 6 - hh, 8, 3}, vc);
     }
 
+    /* fade lane: each note's fade-in and fade-out as a ramp, its ends draggable */
+    fill(roll_fade, tone(PANEL, 0.86f));
+    line(roll_fade.x, roll_fade.y, W, roll_fade.y, LINE);
+    fill((SDL_Rect){x0, roll_fade.y, roll_keys.w, roll_fade.h}, PANEL);
+    text(x0 + 12, roll_fade.y + 8, "FADES", DIM);
+    text_clip((SDL_Rect){x0 + 12, roll_fade.y + 26, roll_keys.w - 16, 2 * font_h + 6}, x0 + 12, roll_fade.y + 28,
+              "drag in / out", DIM);
+    for (int i = 0; i < P.nnotes; i++) {
+        const Note *n = &P.notes[i];
+        if (n->pattern != roll_pattern) continue;
+        double a = frame_to_x(origin + n->start), b = frame_to_x(origin + n->start + n->length);
+        if (b < L.tl_x || a > W) continue;
+        int fy0 = roll_fade.y + 12, fy1 = roll_fade.y + roll_fade.h - 6;
+        int fi = (int)frame_to_x(origin + n->start + n->fade_in);
+        int fo = (int)frame_to_x(origin + n->start + n->length - n->fade_out);
+        Col fc = nsel[i] ? rgb(255, 255, 255) : tone(tc, 0.65f);
+        line((int)a, fy1, fi, fy0, fc);
+        line(fi, fy0, fo, fy0, fc);
+        line(fo, fy0, (int)b, fy1, fc);
+        fill((SDL_Rect){fi - 2, fy0 - 2, 5, 5}, fc);
+        fill((SDL_Rect){fo - 2, fy0 - 2, 5, 5}, fc);
+    }
+
     /* the playhead */
     int phx = (int)frame_to_x(P.playhead);
     if (phx >= L.tl_x && phx < W) {
@@ -711,7 +782,8 @@ void piano_roll(void)
     line(L.tl_x - 1, roll_ruler.y, L.tl_x - 1, bottom, LINE);
 
     int over = hit(roll_grid) ? roll_note_at() : -1;
-    if (drag.kind == D_NLEN || (over >= 0 && mx >= note_rect(over).x + note_rect(over).w - 5 && note_rect(over).w > 8))
+    if (hit(roll_fade) && roll_fade_at(NULL) >= 0) SDL_SetCursor(cur_resize);
+    else if (drag.kind == D_NLEN || (over >= 0 && mx >= note_rect(over).x + note_rect(over).w - 5 && note_rect(over).w > 8))
         SDL_SetCursor(cur_resize);
     else if (drag.kind == D_NMOVE || over >= 0) SDL_SetCursor(cur_hand);
     else SDL_SetCursor(cur_arrow);
@@ -737,6 +809,16 @@ void piano_roll(void)
     if (hit(roll_keys) && lpress) {             /* a key: hear it */
         roll_hear(roll_row_note(my));
         lpress = 0;
+    }
+    if (hit(roll_fade) && lpress) {
+        int which = 0, i = roll_fade_at(&which);
+        if (i >= 0) {
+            if (!nsel[i]) nsel_only(i);
+            drag = (typeof(drag)){.kind = which ? D_NFOUT : D_NFIN, .clip = i, .sx = mx, .sy = my,
+                                  .a = which ? P.notes[i].fade_out : P.notes[i].fade_in};
+            status("Drag the %s fade: it can be up to the whole note", which ? "out" : "in");
+            lpress = 0;
+        }
     }
     if (hit(roll_vel) && lpress) {
         drag = (typeof(drag)){.kind = D_VEL, .sx = mx, .sy = my};
@@ -780,7 +862,8 @@ void piano_roll(void)
         int n = P.nnotes, under = i;
         for (int k = 0; k < n; k++)
             if (nsel[k]) {
-                int j = note_add(roll_pattern, P.notes[k].note, P.notes[k].start, P.notes[k].length, P.notes[k].vel);
+                int j = note_add_fades(roll_pattern, P.notes[k].note, P.notes[k].start, P.notes[k].length,
+                                       P.notes[k].vel, P.notes[k].fade_in, P.notes[k].fade_out);
                 if (j < 0) break;
                 nsel[k] = 0;
                 nsel[j] = 1;

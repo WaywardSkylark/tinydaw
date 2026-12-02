@@ -932,7 +932,7 @@ void timeline(void)
     }
 
     /* beat grid and bar numbers, by the tempo map */
-    TlGrid tg = {area};
+    TlGrid tg = {area, L.top};
     grid_walk(L.tl_x, W, 0, tl_grid_fn, &tg);
     for (int i = 0; i < P.nchanges; i++) {       /* tempo / time signature changes: a flag each */
         const MeterChange *mc = &P.changes[i];

@@ -2753,12 +2753,22 @@ void draw_clip_notes(const Clip *c, SDL_Rect r, int body_y, int body_h, Col col)
 
 int note_add(int pattern, int note, long start, long len, float vel)
 {
+    return note_add_fades(pattern, note, start, len, vel, 0, 0);
+}
+
+/* A note with its two fades (frames); copies of notes keep them, fresh notes start without. */
+int note_add_fades(int pattern, int note, long start, long len, float vel, long fade_in, long fade_out)
+{
     if (P.nnotes >= MAX_NOTES) {
         status("Note limit reached (%d)", MAX_NOTES);
         return -1;
     }
+    if (fade_in < 0) fade_in = 0;
+    if (fade_out < 0) fade_out = 0;
+    if (fade_in > len) fade_in = len;
+    if (fade_out > len) fade_out = len;
     LOCK();
-    P.notes[P.nnotes] = (Note){pattern, note, start, len, vel};
+    P.notes[P.nnotes] = (Note){pattern, note, start, len, vel, fade_in, fade_out};
     P.nnotes++;
     UNLOCK();
     nsel[P.nnotes - 1] = 0;

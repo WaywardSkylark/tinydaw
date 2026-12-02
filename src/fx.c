@@ -513,6 +513,8 @@ static void add_pattern(Mixer *m, const Project *p, const Clip *cl, long start, 
             if (cl->fade_in > 0 && rel < cl->fade_in) g *= (float)rel / cl->fade_in;
             if (cl->fade_out > 0 && right < cl->fade_out) g *= (float)right / cl->fade_out;
             if (into < NOTE_ATTACK) g *= (float)into / NOTE_ATTACK;
+            if (nt->fade_in > 0 && into < nt->fade_in) g *= (float)into / nt->fade_in;   /* the note's own fades */
+            if (nt->fade_out > 0 && f < ne && ne - f < nt->fade_out) g *= (float)(ne - f) / nt->fade_out;
             if (f >= ne) g *= 1 - (float)(f - ne) / rel_f;
             const float *d = s->data + 2 * i;
             out[2 * (f - start)] += (d[0] + (d[2] - d[0]) * fr) * g;

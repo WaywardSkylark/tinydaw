@@ -303,6 +303,10 @@ void state_scale(State *s, double ratio)
         s->notes[i].start = llround(s->notes[i].start * ratio);
         s->notes[i].length = llround(s->notes[i].length * ratio);
         if (s->notes[i].length < 1) s->notes[i].length = 1;
+        s->notes[i].fade_in = llround(s->notes[i].fade_in * ratio);
+        s->notes[i].fade_out = llround(s->notes[i].fade_out * ratio);
+        if (s->notes[i].fade_in > s->notes[i].length) s->notes[i].fade_in = s->notes[i].length;
+        if (s->notes[i].fade_out > s->notes[i].length) s->notes[i].fade_out = s->notes[i].length;
     }
     for (int i = 0; i < s->nautos; i++) s->autos[i].at = llround(s->autos[i].at * ratio);
     s->loop_start = llround(s->loop_start * ratio);

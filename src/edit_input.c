@@ -7,6 +7,9 @@ void update_drag(void)
     case D_LIBPEND:
         if (abs(mx - drag.sx) + abs(my - drag.sy) > 4) drag.kind = D_LIB;
         break;
+    case D_THPEND:                      /* a Theory row: a click, or a drag once the pointer moves */
+        if (abs(mx - drag.sx) + abs(my - drag.sy) > 4) drag.kind = D_TH;
+        break;
     case D_MOVE: {                      /* the clip under the mouse snaps; the rest keep their places */
         if (over_library()) {           /* held over the library: it's going there, not moving */
             group_place(0, 0);
@@ -268,6 +271,8 @@ void end_drag(void)
         part_drop(drag.sample, x_to_frame(mx), lane_at(my));
     } else if (drag.kind == D_PART && hit(area)) {
         status("Parts go on the timeline: switch to it (Session view off) and drop it there");
+    } else if (drag.kind == D_TH) {
+        theory_drop();                  /* a pad, the chord strip or the timeline */
     }
     drag.kind = D_NONE;
 }

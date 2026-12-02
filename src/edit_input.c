@@ -31,6 +31,11 @@ void update_drag(void)
         *drag.inum = v < 0 ? 0 : v > drag.imax ? drag.imax : v;
         break;
     }
+    case D_SCROLLH: {                   /* the timeline's horizontal scrollbar thumb */
+        double v = drag.norig + (mx - drag.sx) * drag.nstep;
+        *drag.num = v < drag.nmin ? drag.nmin : v > drag.nmax ? drag.nmax : v;
+        break;
+    }
     case D_AUTO: {
         int i = drag.clip, first, n = auto_lane(&P, drag.track, drag.sample, &first);
         if (i < first || i >= first + n) break;
@@ -249,6 +254,11 @@ void end_drag(void)
     } else if (drag.kind == D_MOVE && abs(mx - drag.sx) + abs(my - drag.sy) < 3 && !(mods & (KMOD_SHIFT | KMOD_CTRL))) {
         sel_only(drag.clip);            /* a click on one clip of a selection picks just that one */
     } else if (drag.kind == D_BAND) {
+        if (abs(mx - drag.sx) + abs(my - drag.sy) < 3 && !(mods & (KMOD_SHIFT | KMOD_CTRL))) {
+            LOCK();                         /* a click on empty lane space puts the playhead there */
+            P.playhead = x_to_frame(mx);
+            UNLOCK();
+        }
         int n = sel_count();
         if (n) status("%d clip%s selected   Delete, arrows, Ctrl+D, Ctrl+C/V, [ ], Ctrl+R act on all of them", n,
                       n == 1 ? "" : "s");
@@ -538,10 +548,16 @@ void key(SDL_Keysym k)
         }
         break;
     case SDLK_l: toggle_loop(); break;
+    case SDLK_s: slice_at_playhead(); break;
     case SDLK_END: playhead_to(project_end(&P)); break;
     case SDLK_f:                        /* bring the playhead into the middle of the view */
-        view_start = (double)P.playhead / SR - L.tl_w / 2.0 / pps;
-        if (view_start < 0) view_start = 0;
+        if (k.mod & KMOD_SHIFT) {
+            follow_playhead = !follow_playhead;
+            status(follow_playhead ? "Following the playhead" : "The view stays where you put it (Shift+F follows again)");
+        } else {
+            view_start = (double)P.playhead / SR - L.tl_w / 2.0 / pps;
+            if (view_start < 0) view_start = 0;
+        }
         break;
     case SDLK_z: zoom_to_fit(); break;
     case SDLK_t: tap_tempo(); break;

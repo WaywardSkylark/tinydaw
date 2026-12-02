@@ -843,6 +843,31 @@ int clip_split_one(int c, long f)        /* clip c becomes two at frame f; the r
     return P.nclips++;
 }
 
+/* Slice: every clip crossing the playhead becomes two, the second carrying on where the first
+ * stops. clip_split_one zeroes the user fades at the new inner edges; the engine's CLIP_EDGE fade
+ * at each clip edge keeps the cut from clicking. One edit, so one undo step. */
+int slice_at_playhead(void)
+{
+    int made = 0;
+    LOCK();
+    long f = P.playhead;
+    int nclips = P.nclips;
+    for (int c = 0; c < nclips; c++) {
+        const Clip *cl = &P.clips[c];
+        if (f <= cl->start || f >= cl->start + cl->length) continue;
+        if (clip_split_one(c, f) >= 0) made++;
+    }
+    UNLOCK();
+    if (made) {
+        char pos[48];
+        pos_text(f, pos, sizeof pos);
+        status("Sliced %d clip%s at %s", made, made == 1 ? "" : "s", pos);
+    } else {
+        status("No clips cross the playhead: click the timeline to put it inside one");
+    }
+    return made;
+}
+
 void fl_rewrite(int i)                   /* a fill written again from its pattern, with the current settings */
 {
     DrumPat *fp = drum_find(&P, fl_made[i].id);

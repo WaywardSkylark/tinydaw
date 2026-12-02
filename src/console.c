@@ -441,9 +441,12 @@ void frame(void)
     theme_poll();
     plugins_tick();
     layout();
-    if (P.playing) {                    /* keep the playhead in view */
-        double x = frame_to_x(P.playhead);
-        if (x > L.tl_x + L.tl_w - 30 || x < L.tl_x) view_start = (double)P.playhead / SR - 20 / pps;
+    if (P.playing && follow_playhead) {  /* keep the playhead inside a margin of the timeline */
+        double at = (double)P.playhead / SR, margin = L.tl_w / 10.0;
+        if (margin < 24) margin = 24;
+        if (at < view_start + margin / pps) view_start = at - margin / pps;
+        else if (at > view_start + (L.tl_w - margin) / pps) view_start = at - (L.tl_w - margin) / pps;
+        if (view_start < 0) view_start = 0;
     }
     SDL_SetRenderDrawColor(ren, BG.r, BG.g, BG.b, 255);
     SDL_RenderClear(ren);

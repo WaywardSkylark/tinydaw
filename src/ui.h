@@ -76,7 +76,7 @@ typedef struct {
     double *num, nmin, nmax, nstep, norig;
     int *inum, iorig, imin, imax;
 } T_drag;
-/* what a drag from the Theory pane carries: the notes of a chord, scale, interval or note,
+/* what a drag from the Theory pane carries: the notes of a chord, interval or note,
  * plus a chord's root and type or a progression to place */
 typedef struct {
     int notes[12], n;

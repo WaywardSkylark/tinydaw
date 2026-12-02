@@ -199,6 +199,89 @@ int selftest(void)
     UNLOCK();
     check(labs(P.samples[P.clips[before].sample].frames - 2 * fr) <= 2, "chords rebuild at a new project rate");
 
+    /* Theory drags: a row carries its notes to a pad, the chord strip, or the timeline */
+    {
+        int clips0 = P.nclips;
+        int th_root0 = th_root, th_scale0 = th_scale, th_sevenths0 = th_sevenths, th_len0 = th_len;
+        int nch0 = P.nchords;
+        SongChord ch0[MAX_CHORDS];
+        Pad pad00 = P.pads[0];
+        memcpy(ch0, P.chords, sizeof ch0);
+        theory_open = 1;
+        pads_open = 0;
+        open_beside(RI_PADS);                    /* the pads beside Theory, to drag onto */
+        theory_tab = 2;
+        th_scroll = 0;
+        th_root = 0;
+        th_scale = 0;
+        th_sevenths = 0;
+        th_len = 1;                              /* the sounds it makes last 2 beats */
+        roll_clip = -1;
+        frame();
+        int x = L.pane_x + 14, w = L.pane_w - 28, yA = L.top + 10 + font_h + 84;   /* below the tabs and adds-as */
+        int yAr = yA + 34;                       /* Reference has a second row of tabs */
+        SDL_Rect chord_row = {x, yA + 2 * font_h + 16 - 2, w - 30, font_h + 6};    /* the first chord (C major) */
+        sim_drag(chord_row.x + 40, chord_row.y + chord_row.h / 2, pad_rects[0].x + pad_rects[0].w / 2,
+                 pad_rects[0].y + pad_rects[0].h / 2, 0);
+        int ps = P.pads[0].sample;
+        check(pane_other == RI_PADS && ps >= 0 && P.samples[ps].nchord == 3,
+              "dragging a chord row onto a pad puts that chord on the pad");
+        check(ps >= 0 && P.samples[ps].chord[0] == 48 && P.samples[ps].chord[1] == 52 && P.samples[ps].chord[2] == 55,
+              "the pad's sound is the row's notes (C E G)");
+        pane_other = -1;                         /* the rest drops on the timeline: close the pads beside */
+        frame();
+
+        SDL_Rect strip = {L.tl_x, L.top + L.ruler + L.arr, L.tl_w, L.chd};
+        long b2 = meter_bar_frame(&P, 2);        /* the bar under the pointer: bar 3 */
+        sim_drag(chord_row.x + 40, chord_row.y + chord_row.h / 2, (int)frame_to_x(b2) + 20, strip.y + strip.h / 2, 0);
+        int ci = chord_at(&P, meter_beats(&P, b2));
+        check(ci >= 0 && P.chords[ci].root == 0 && P.chords[ci].type == CH_MAJ && fabs(P.chords[ci].at - meter_beats(&P, b2)) < 1e-6,
+              "dropping the chord on the chord strip puts it at the bar under the pointer");
+
+        theory_tab = 3;                          /* Reference > Intervals */
+        th_scroll = 0;
+        frame();
+        SDL_Rect iv_row = {x, yAr + 2 * font_h + 16 - 2 + 7 * (font_h + 7), w - 30, font_h + 6};
+        clips0 = P.nclips;
+        long b1 = meter_bar_frame(&P, 1);
+        sim_drag(iv_row.x + 40, iv_row.y + iv_row.h / 2, (int)frame_to_x(b1) + 8, lane_y(0), 0);
+        int ic = P.nclips > clips0 ? clips0 : -1;
+        check(ic >= 0 && P.clips[ic].track == 0 && P.clips[ic].start == b1 &&
+                  P.samples[P.clips[ic].sample].nchord == 2 && P.samples[P.clips[ic].sample].chord[0] == 60 &&
+                  P.samples[P.clips[ic].sample].chord[1] == 67,
+              "dropping a fifth on the timeline makes a clip at the bar under the pointer");
+
+        theory_tab = 0;                          /* Keys: a scale button, and a progression row */
+        th_scroll = 0;
+        frame();
+        int prog_y = yA + 7 * font_h + 298 + font_h + 7;      /* the first progression's row */
+        sim_drag(x + 40, prog_y, (int)frame_to_x(b1) + 20, strip.y + strip.h / 2, 0);
+        int c4 = chord_at(&P, meter_beats(&P, b1) + 0.01), c8 = chord_at(&P, meter_beats(&P, b1) + 4.01);
+        check(c4 >= 0 && c8 >= 0 && P.chords[c4].root == 0 && P.chords[c8].root == 5,
+              "dropping a progression on the chord strip puts one chord a bar from the bar under the pointer");
+
+        theory_tab = 5;                          /* Notes: a note cell */
+        th_scroll = 0;
+        frame();
+        int cw = (w - 34) / 9;
+        SDL_Rect note_cell = {x + 34, yAr + 2 * font_h + 14 + font_h + 6, cw - 2, font_h + 4};
+        clips0 = P.nclips;
+        sim_drag(note_cell.x + note_cell.w / 2, note_cell.y + note_cell.h / 2, (int)frame_to_x(b1) + 8, lane_y(2), 0);
+        ic = P.nclips > clips0 ? clips0 : -1;
+        check(ic >= 0 && P.clips[ic].track == 2 && P.clips[ic].start == b1 &&
+                  P.samples[P.clips[ic].sample].nchord == 1 && P.samples[P.clips[ic].sample].chord[0] == 12,
+              "dragging a note from the Notes page makes a one-note clip");
+        P.nchords = nch0;                        /* put the earlier tests' chords and settings back */
+        memcpy(P.chords, ch0, sizeof ch0);
+        P.pads[0] = pad00;
+        th_root = th_root0;
+        th_scale = th_scale0;
+        th_sevenths = th_sevenths0;
+        th_len = th_len0;
+        theory_open = 0;
+        sel_clear();
+    }
+
     /* genres: rendering, placing on new rows, splitting, editing, dragging */
     BeatSpec hb = genre_spec(0);                 /* House */
     long hl;

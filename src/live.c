@@ -624,16 +624,24 @@ void pad_assign(int pad, int sample)
     status("Pad %d plays \"%s\"", pad + 1, P.samples[sample].name);
 }
 
+/* The pad under the pointer, or -1 (the Pads pane has to be open). */
+int pad_at_mouse(void)
+{
+    if (!pads_open) return -1;
+    for (int i = 0; i < NPADS; i++)
+        if (hit(pad_rects[i])) return i;
+    return -1;
+}
+
 /* Library drops onto a pad or the instrument slot. Returns 1 when it was one. */
 int pads_drop(int sample)
 {
-    if (!pads_open) return 0;
-    for (int i = 0; i < NPADS; i++) {
-        if (hit(pad_rects[i])) {
-            pad_assign(i, sample);
-            return 1;
-        }
+    int pad = pad_at_mouse();
+    if (pad >= 0) {
+        pad_assign(pad, sample);
+        return 1;
     }
+    if (!pads_open) return 0;
     if (hit(inst_drop)) {
         LOCK();
         P.inst_sample = sample;
@@ -772,7 +780,7 @@ int pads_content(int x, int y, int w)
         Col base = has ? wash(TRACK_COL[pd->track % MAX_TRACKS], 0.34f + 0.5f * glow) : tone(PANEL2, 1 + glow);
         if (has && voice_playing(&P, i) && pd->mode == PAD_LOOP) base = wash(TRACK_COL[pd->track % MAX_TRACKS], 0.6f);
         int hov = hit(r) && drag.kind == D_NONE;
-        int drop = drag.kind == D_LIB && hit(r);
+        int drop = (drag.kind == D_LIB || drag.kind == D_TH) && hit(r);
         fill(r, hov ? tone(base, 1.2f) : base);
         outline(r, drop ? HEAD : i == pad_sel ? ACCENT : LINE);
         if (i == pad_sel) outline((SDL_Rect){r.x + 1, r.y + 1, r.w - 2, r.h - 2}, ACCENT);

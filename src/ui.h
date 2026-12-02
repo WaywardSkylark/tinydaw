@@ -57,7 +57,8 @@ typedef struct { char s[128]; Uint32 key; SDL_Texture *t; SDL_Renderer *r; int w
 typedef struct { SDL_Rect r; char s[40]; } T_tlog;
 enum { D_NONE, D_LIBPEND, D_LIB, D_MOVE, D_TRIML, D_TRIMR, D_PLAYHEAD, D_LOOP, D_NUM, D_NOTE, D_TVOL, D_BEAT,
        D_FADEIN, D_FADEOUT, D_BAND, D_SCROLL, D_AUTO, D_NMOVE, D_NLEN, D_NBAND, D_VEL, D_SLIDE, D_ED, D_FADER, D_DRUM,
-       D_SEC, D_SECNEW, D_SECEND, D_BEND, D_BENDX, D_CHD, D_CHDNEW, D_CHDEND, D_CBEND, D_CBENDX, D_SLOT, D_SCENE, D_PART };
+       D_SEC, D_SECNEW, D_SECEND, D_BEND, D_BENDX, D_CHD, D_CHDNEW, D_CHDEND, D_CBEND, D_CBENDX, D_SLOT, D_SCENE, D_PART,
+       D_TH, D_THPEND };
 /* Pop-out windows: the clip editor and the mixing console. Each has its own renderer and mouse;
  * a drag belongs to the window it started in (drag_pop, -1 = the main window). */
 typedef struct { int mx, my, ldown, lpress, lrel, rpress, wheel_x, wheel_y, ldouble; } PopIn;
@@ -75,6 +76,14 @@ typedef struct {
     double *num, nmin, nmax, nstep, norig;
     int *inum, iorig, imin, imax;
 } T_drag;
+/* what a drag from the Theory pane carries: the notes of a chord, scale, interval or note,
+ * plus a chord's root and type or a progression to place */
+typedef struct {
+    int notes[12], n;
+    int root, type, prog;               /* root/type: a chord (type < 0: not one); prog: PROGRESSIONS index or -1 */
+    double beats;                       /* how long it sounds */
+    char label[80];
+} T_thdrag;
 typedef struct { int top, left, head, ruler, arr, chd, status, lane_h, auto_h, tl_x, tl_w, lanes_y, pane_x, pane_w, pane2_x, pane2_w; } T_L;
 /* Theory pane state */
 #define PANE_W 480
@@ -340,6 +349,7 @@ extern int ed_nclips;
 extern long ed_v0, ed_v1;
 extern SDL_Rect ed_wave, ed_btn[8];
 extern T_drag drag;
+extern T_thdrag th_drag;
 extern T_L L;
 extern int auto_open[MAX_TRACKS], auto_param[MAX_TRACKS];
 extern int roll_clip, roll_pattern, roll_top, roll_kh;
@@ -816,6 +826,7 @@ void rec_toggle(void);
 void rec_timer(SDL_Rect r);
 void rec_drain(void);
 void pad_assign(int pad, int sample);
+int pad_at_mouse(void);
 int pads_drop(int sample);
 void track_picker(int x, int y, const char *label, int *track);
 void device_row(int x, int y, int w, const char *name, Uint32 flash, Col c);
@@ -1164,6 +1175,8 @@ void preview_notes(const int *notes, int n, double beats);
 int chord_sample(const int *notes, int n, const char *label, double beats);
 void library_added(int s, int existed);
 int add_to_library(const int *notes, int n, const char *label);
+void th_drag_begin(const int *notes, int n, const char *label, int root, int type, int prog, double beats);
+void theory_drop(void);
 long roll_insert_at(void);
 int roll_put_chords(const int (*notes)[6], const int *counts, int nch, double beats, const char *what);
 int roll_put_chord(const int *notes, int n, double beats, const char *name);

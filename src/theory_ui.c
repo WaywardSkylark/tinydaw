@@ -77,6 +77,137 @@ int add_to_library(const int *notes, int n, const char *label)
     return s;
 }
 
+/* ---- dragging a row from the Theory pane (D_TH) */
+
+T_thdrag th_drag;
+
+/* Starts a drag carrying the row's notes. A click (no movement) stays a click: the drag waits
+ * as D_THPEND until the pointer moves, like a library sound's D_LIBPEND. */
+void th_drag_begin(const int *notes, int n, const char *label, int root, int type, int prog, double beats)
+{
+    memset(&th_drag, 0, sizeof th_drag);
+    th_drag.n = n < 12 ? n : 12;
+    memcpy(th_drag.notes, notes, (size_t)th_drag.n * sizeof *notes);
+    th_drag.root = root;
+    th_drag.type = type;
+    th_drag.prog = prog;
+    th_drag.beats = beats;
+    snprintf(th_drag.label, sizeof th_drag.label, "%s", label);
+    drag = (typeof(drag)){.kind = D_THPEND, .sx = mx, .sy = my};
+}
+
+/* One chord per bar from bar `bar`, on the chord track (Keys' Place, and a progression dropped
+ * on the CHORDS strip). */
+static void progression_to_chords(const Progression *pr, int bar)
+{
+    int flats = prog_flats(pr);
+    if (bar < 0) bar = 0;
+    for (int i = 0; i < pr->n; i++) {
+        double qa = meter_beats(&P, meter_bar_frame(&P, bar + i));
+        double qb = meter_beats(&P, meter_bar_frame(&P, bar + i + 1));
+        chord_put(&P, qa, qb - qa, (th_root + pr->root[i]) % 12, pr->type[i], -1);
+    }
+    status("Put %s in %s on the chord track: %d bars from bar %d. Create > Parts writes parts from it", pr->numerals,
+           pitch_name(th_root, flats), pr->n, bar + 1);
+}
+
+/* A chord, progression or note set dropped on the chord strip: the bar under the pointer. Notes
+ * that don't name a chord themselves are guessed (an interval, a scale, a note row). */
+static void theory_to_chords(void)
+{
+    long bf = bar_floor(x_to_frame_raw(mx));
+    int bar = (int)floor(meter_bars(&P, bf) + 1e-9);
+    double at = meter_beats(&P, bf);
+    if (th_drag.prog >= 0 && th_drag.prog < NPROGRESSIONS) {
+        progression_to_chords(&PROGRESSIONS[th_drag.prog], bar);
+        return;
+    }
+    int root = th_drag.root, type = th_drag.type, bass = -1;
+    if (root < 0 || type < 0) {                 /* not a chord row: name what its notes make */
+        float w[12] = {0};
+        int low = 999;
+        for (int i = 0; i < th_drag.n; i++) {
+            w[th_drag.notes[i] % 12] += 1;
+            if (th_drag.notes[i] < low) low = th_drag.notes[i];
+        }
+        root = chord_guess(w, low < 999 ? low % 12 : -1, &type, &bass);
+    }
+    if (root < 0 || type < 0) {
+        status("\"%s\" doesn't make a chord: drop it on the timeline instead", th_drag.label);
+        return;
+    }
+    double len = chd_bar_beats(at);
+    int i = chord_put(&P, at, len, root, type, bass);
+    if (i < 0) {
+        status("The chord track is full (%d chords)", MAX_CHORDS);
+        return;
+    }
+    chd_sel = i;
+    char nm[32];
+    chord_label(&P, &P.chords[i], nm, sizeof nm);
+    status("Put %s at bar %d on the chord track", nm, bar + 1);
+}
+
+/* A row dropped on the timeline becomes a clip (a progression: one per bar) on that track, from
+ * the bar under the pointer. */
+static void theory_to_timeline(void)
+{
+    if (P.ntracks < 1) {
+        status("The timeline has no tracks");
+        return;
+    }
+    int track = lane_at(my);
+    long bf = bar_floor(x_to_frame_raw(mx));
+    int bar = (int)floor(meter_bars(&P, bf) + 1e-9);
+    if (th_drag.prog >= 0 && th_drag.prog < NPROGRESSIONS) {
+        const Progression *pr = &PROGRESSIONS[th_drag.prog];
+        int placed = 0;
+        for (int i = 0; i < pr->n; i++) {
+            double qa = meter_beats(&P, meter_bar_frame(&P, bar + i));
+            double qb = meter_beats(&P, meter_bar_frame(&P, bar + i + 1));
+            int notes[6], n = chord_notes((th_root + pr->root[i]) % 12, pr->type[i], 48, notes);
+            char nm[32];
+            chord_name((th_root + pr->root[i]) % 12, pr->type[i], prog_flats(pr), nm, sizeof nm);
+            int s = chord_sample(notes, n, nm, qb - qa);
+            if (s < 0) break;
+            if (clip_add(s, track, meter_bar_frame(&P, bar + i), 0, P.samples[s].frames) >= 0) placed++;
+        }
+        status("Put %s on track %d from bar %d: %d clips, one a bar", pr->numerals, track + 1, bar + 1, placed);
+        return;
+    }
+    int s = chord_sample(th_drag.notes, th_drag.n, th_drag.label, th_drag.beats);
+    if (s < 0) {
+        status("Library is full");
+        return;
+    }
+    int c = clip_add(s, track, bf, 0, P.samples[s].frames);
+    if (c >= 0) {
+        selected = c;
+        status("Put \"%s\" on track %d at bar %d", th_drag.label, track + 1, bar + 1);
+    }
+}
+
+/* The drop dispatch for D_TH: a pad, then the chord strip, then the timeline. */
+void theory_drop(void)
+{
+    int pad = pad_at_mouse();
+    if (pad >= 0) {
+        int s = chord_sample(th_drag.notes, th_drag.n, th_drag.label, th_drag.beats);
+        if (s < 0) status("Library is full");
+        else pad_assign(pad, s);
+        return;
+    }
+    SDL_Rect strip = {L.tl_x, L.top + L.ruler + L.arr, L.tl_w, L.chd};
+    if (hit(strip)) {
+        theory_to_chords();
+        return;
+    }
+    SDL_Rect area = {L.tl_x, L.lanes_y, L.tl_w, lanes_h()};
+    if (hit(area) && !session_view) theory_to_timeline();
+    else if (hit(area)) status("Theory drops go on the timeline: switch to it (Session view off)");
+    else status("Drop it on a pad, the CHORDS strip, or the timeline");
+}
+
 /* ---- chords from the Theory pane into the open piano roll */
 
 /* where the next chord goes, in the pattern's own frames: the playhead when it's inside the
@@ -201,14 +332,8 @@ void play_progression(const Progression *pr)
 
 void place_progression(const Progression *pr)
 {
-    double b0 = round(meter_bars(&P, P.playhead));   /* one chord a bar, from the bar nearest the playhead */
-    int flats = prog_flats(pr);
-    for (int i = 0; i < pr->n; i++) {
-        double qa = meter_beats(&P, meter_bar_frame(&P, b0 + i)), qb = meter_beats(&P, meter_bar_frame(&P, b0 + i + 1));
-        chord_put(&P, qa, qb - qa, (th_root + pr->root[i]) % 12, pr->type[i], -1);
-    }
-    status("Put %s in %s on the chord track: %d bars from bar %.0f. Create > Parts writes parts from it", pr->numerals,
-           pitch_name(th_root, flats), pr->n, b0 + 1);
+    int b0 = (int)round(meter_bars(&P, P.playhead));   /* from the bar nearest the playhead */
+    progression_to_chords(pr, b0);
 }
 
 int chord_button(SDL_Rect r, const char *top, const char *bottom)
@@ -261,9 +386,18 @@ int tab_keys(int x, int y, int w)
             th_root = i;
     y += 34;
     int sw = (w - 3 * 4) / 4;
-    for (int i = 0; i < NSCALES; i++)
-        if (button((SDL_Rect){x + (i % 4) * (sw + 4), y + (i / 4) * 30, sw, 26}, SCALES[i].name, th_scale == i))
-            th_scale = i;
+    for (int i = 0; i < NSCALES; i++) {
+        SDL_Rect br = {x + (i % 4) * (sw + 4), y + (i / 4) * 30, sw, 26};
+        int press = hit(br) && lpress && drag.kind == D_NONE;
+        if (button(br, SCALES[i].name, th_scale == i)) th_scale = i;
+        if (press) {                            /* the scale's notes, as a note set */
+            int sn[7], snn = 0;
+            char kn[40];
+            for (int k = 0; k < SCALES[i].n; k++) sn[snn++] = 60 + th_root + SCALES[i].steps[k];
+            key_name(th_root, i, kn, sizeof kn);
+            th_drag_begin(sn, snn, kn, -1, -1, -1, TH_LENS[th_len]);
+        }
+    }
     y += ((NSCALES + 3) / 4) * 30 + 10;
 
     const Scale *sc = &SCALES[th_scale];
@@ -285,9 +419,14 @@ int tab_keys(int x, int y, int w)
         SDL_Rect r = {x + 64 + k * cell, y, cell - 4, 2 * font_h + 8};
         scale_note_name(th_root, th_scale, k, buf, sizeof buf);
         scale_degree_name(th_scale, k, b2, sizeof b2);
+        int press = hit(r) && lpress && drag.kind == D_NONE;
         if (chord_button(r, b2, buf)) {
             int note = 60 + th_root + sc->steps[k];
             preview_notes(&note, 1, 1);
+        }
+        if (press) {
+            int note = 60 + th_root + sc->steps[k];
+            th_drag_begin(&note, 1, buf, -1, -1, -1, TH_LENS[th_len]);
         }
     }
     y += 2 * font_h + 16;
@@ -315,10 +454,13 @@ int tab_keys(int x, int y, int w)
             if (pc < 0) continue;
             diatonic_chord_name(th_root, th_scale, d, t, buf, sizeof buf);
             int notes[6], n = chord_notes(pc, t, 48, notes);
-            if (chord_button((SDL_Rect){x + d * (cw + 4), y, cw, 2 * font_h + 12}, num, buf)) {
+            SDL_Rect cb = {x + d * (cw + 4), y, cw, 2 * font_h + 12};
+            int press = hit(cb) && lpress && drag.kind == D_NONE;
+            if (chord_button(cb, num, buf)) {
                 if (mods & KMOD_SHIFT) add_to_library(notes, n, buf);
                 else preview_notes(notes, n, 2);
             }
+            if (press) th_drag_begin(notes, n, buf, pc, t, -1, TH_LENS[th_len]);
             if (plus_button((SDL_Rect){x + d * (cw + 4), y + 2 * font_h + 16, cw, 20})) add_to_library(notes, n, buf);
             if (roll_button((SDL_Rect){x + d * (cw + 4), y + 2 * font_h + 40, cw, 22}))
                 roll_put_chord(notes, n, TH_LENS[th_len], buf);
@@ -384,6 +526,11 @@ int tab_keys(int x, int y, int w)
             } else {
                 place_progression(pr);
             }
+        }
+        if (hit((SDL_Rect){x, y, w, 2 * font_h + 14}) && lpress && drag.kind == D_NONE) {
+            lpress = 0;
+            int ns[6], n = chord_notes((th_root + pr->root[0]) % 12, pr->type[0], 48, ns);
+            th_drag_begin(ns, n, pr->numerals, (th_root + pr->root[0]) % 12, pr->type[0], i, 4);
         }
         y += 2 * font_h + 14;
     }
@@ -507,7 +654,9 @@ int tab_chords(int x, int y, int w)
         if (plus_button((SDL_Rect){x + w - 26, y - 2, 26, font_h + 6})) add_to_library(notes, n, sym);
         if (roll_button((SDL_Rect){x + w - 80, y - 2, 50, font_h + 6})) roll_put_chord(notes, n, TH_LENS[th_len], sym);
         if (roll_clip >= 0) r.w = w - 84;
+        int press = hit(r) && lpress && drag.kind == D_NONE;
         int clicked = row_hit(r);
+        if (press) th_drag_begin(notes, n, sym, th_root, t, -1, TH_LENS[th_len]);
         chord_tone_names(th_root, t, flats, buf, sizeof buf);
         text_clip((SDL_Rect){x, y, 156, font_h + 2}, x + 6, y, c->name, TEXT);
         text(x + 160, y, sym, HEAD);
@@ -543,6 +692,7 @@ int tab_intervals(int x, int y, int w)
             add_to_library(inotes, k ? 2 : 1, lb);
         }
         int clicked = row_hit(r);
+        if (clicked) th_drag_begin(inotes, k ? 2 : 1, iv->name, -1, -1, -1, TH_LENS[th_len]);
         double cents = 100.0 * k - 1200.0 * log2((double)iv->num / iv->den);
         snprintf(buf, sizeof buf, "%d", k);
         text(x + col[0], y, buf, DIM);
@@ -645,18 +795,22 @@ int tab_notes(int x, int y, int w)
             double f = P.a4 * pow(2.0, (midi - 69) / 12.0);
             SDL_Rect r = {x + 34 + o * cw, y, cw - 2, font_h + 4};
             int hov = hit(r) && drag.kind == D_NONE;
+            int press = hov && lpress;
             if (midi == G.note) fill(r, tone(ACCENT, 0.5f));
             else if (hov) fill(r, PANEL3);
             if (midi == 69) outline(r, ACCENT);
             snprintf(buf, sizeof buf, f < 100 ? "%.2f" : f < 1000 ? "%.1f" : "%.0f", f);
             text(r.x + (r.w - text_w(buf)) / 2, r.y + 2, buf, pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10 ? DIM : TEXT);
             if (hov) hover = midi;
-            if (hov && lpress) {
+            if (press) {
                 lpress = 0;
                 if (midi >= 12 && midi <= 108) {
+                    char pn[16];
+                    note_name(midi, pn, sizeof pn);
                     G.note = midi;
                     if (G.wave >= WAVE_NOISE) G.wave = WAVE_SINE;
                     preview_notes(&midi, 1, 1);
+                    th_drag_begin(&midi, 1, pn, -1, -1, -1, TH_LENS[th_len]);
                 } else {
                     status("The generator covers C0 to C8");
                 }

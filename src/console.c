@@ -536,10 +536,12 @@ void frame(void)
         input_event(SRC_MOUSE, mouse_pad, 0, 0, -1);
         mouse_pad = -1;
     }
-    if (drag.kind == D_LIB || drag.kind == D_BEAT || drag.kind == D_PART) {   /* label following the pointer */
+    if (drag.kind == D_LIB || drag.kind == D_BEAT || drag.kind == D_PART || drag.kind == D_TH) {   /* label following the pointer */
         static const char *const PART_LABEL[] = {"Chord part", "Bassline", "Melody", "Fills"};
-        char beat_label[64];
-        if (drag.kind == D_PART && drag.sample < PART_KINDS)
+        char beat_label[96];
+        if (drag.kind == D_TH)
+            snprintf(beat_label, sizeof beat_label, "%s", th_drag.label);
+        else if (drag.kind == D_PART && drag.sample < PART_KINDS)
             snprintf(beat_label, sizeof beat_label, "%s (%s)", PART_LABEL[drag.sample], PART_STYLES[drag.sample][pt_style[drag.sample]]);
         else if (drag.kind == D_PART)
             snprintf(beat_label, sizeof beat_label, "%s", PART_LABEL[3]);

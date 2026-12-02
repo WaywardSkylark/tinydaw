@@ -112,7 +112,7 @@ static void progression_to_chords(const Progression *pr, int bar)
 }
 
 /* A chord, progression or note set dropped on the chord strip: the bar under the pointer. Notes
- * that don't name a chord themselves are guessed (an interval or a note row). */
+ * that don't name a chord themselves are guessed (a scale, an interval, a note row). */
 static void theory_to_chords(void)
 {
     long bf = bar_floor(x_to_frame_raw(mx));
@@ -156,6 +156,11 @@ static void theory_to_timeline(void)
         status("The timeline has no tracks");
         return;
     }
+    if (th_drag.prog < 0 && th_drag.n > 6) {     /* a generated sound holds at most six notes */
+        status("\"%s\" has %d notes: a sound holds six. Drop it on the CHORDS strip, or drag its notes", th_drag.label,
+               th_drag.n);
+        return;
+    }
     int track = lane_at(my);
     long bf = bar_floor(x_to_frame_raw(mx));
     int bar = (int)floor(meter_bars(&P, bf) + 1e-9);
@@ -192,6 +197,11 @@ void theory_drop(void)
 {
     int pad = pad_at_mouse();
     if (pad >= 0) {
+        if (th_drag.n > 6) {
+            status("\"%s\" has %d notes: a pad sound holds six. Drop it on the CHORDS strip, or drag its notes",
+                   th_drag.label, th_drag.n);
+            return;
+        }
         int s = chord_sample(th_drag.notes, th_drag.n, th_drag.label, th_drag.beats);
         if (s < 0) status("Library is full");
         else pad_assign(pad, s);
@@ -386,9 +396,18 @@ int tab_keys(int x, int y, int w)
             th_root = i;
     y += 34;
     int sw = (w - 3 * 4) / 4;
-    for (int i = 0; i < NSCALES; i++)
-        if (button((SDL_Rect){x + (i % 4) * (sw + 4), y + (i / 4) * 30, sw, 26}, SCALES[i].name, th_scale == i))
-            th_scale = i;
+    for (int i = 0; i < NSCALES; i++) {
+        SDL_Rect br = {x + (i % 4) * (sw + 4), y + (i / 4) * 30, sw, 26};
+        int press = hit(br) && lpress && drag.kind == D_NONE;
+        if (button(br, SCALES[i].name, th_scale == i)) th_scale = i;
+        if (press) {                            /* the scale's notes, as a note set */
+            int sn[7], snn = 0;
+            char kn[40];
+            for (int k = 0; k < SCALES[i].n; k++) sn[snn++] = 60 + th_root + SCALES[i].steps[k];
+            key_name(th_root, i, kn, sizeof kn);
+            th_drag_begin(sn, snn, kn, -1, -1, -1, TH_LENS[th_len]);
+        }
+    }
     y += ((NSCALES + 3) / 4) * 30 + 10;
 
     const Scale *sc = &SCALES[th_scale];

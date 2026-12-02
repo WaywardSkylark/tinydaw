@@ -914,7 +914,7 @@ void timeline(void)
 {
     SDL_Rect area = {L.tl_x, L.lanes_y, L.tl_w, lanes_h()};
     SDL_Rect ruler = {L.tl_x, L.top, L.tl_w, L.ruler};
-    SDL_Rect whole = {L.tl_x, L.top, L.tl_w, L.ruler + lanes_h()};
+    SDL_Rect whole = {L.tl_x, L.top, L.tl_w, L.ruler + lanes_h() + L.sb};
     SDL_RenderSetClipRect(ren, &whole);
 
     SDL_Rect lanes_clip = {L.tl_x, L.lanes_y, L.tl_w, lanes_h()};
@@ -1096,6 +1096,18 @@ void timeline(void)
     }
     SDL_RenderSetClipRect(ren, NULL);
 
+    /* the horizontal scrollbar, under the lanes: the song's length against the view's */
+    if (L.sb) {
+        SDL_Rect sb = {L.tl_x, lanes_bottom(), L.tl_w, L.sb};
+        long end = project_end(&P);
+        if (P.playhead > end) end = P.playhead;
+        double view_secs = L.tl_w / pps;
+        if (hscrollbar(sb, &view_start, view_secs, (double)end / SR) && P.playing && follow_playhead) {
+            follow_playhead = 0;                /* scrolling by hand says where to look */
+            status("Following off: the view stays where you put it (Shift+F follows again)");
+        }
+    }
+
     /* cursor shape */
     if (drag.kind == D_TRIML || drag.kind == D_TRIMR || drag.kind == D_FADEIN || drag.kind == D_FADEOUT || hover_edge)
         SDL_SetCursor(cur_resize);
@@ -1122,9 +1134,13 @@ void timeline(void)
             status("Clip gain %+.1f dB%s", P.clips[over].gain_db, all && sel_count() > 1 ? " (all selected)" : "");
         } else if (mods & KMOD_CTRL) {
             zoom(pow(1.25, wheel_y), mx);
-        } else if ((mods & KMOD_SHIFT) && my >= L.lanes_y) {   /* Shift+wheel over the lanes: up and down the tracks */
+        } else if ((mods & KMOD_SHIFT) && my >= L.lanes_y && my < lanes_bottom()) {   /* Shift+wheel over the lanes: up and down the tracks */
             lanes_scroll(wheel_y);
         } else {
+            if (P.playing && follow_playhead) {   /* scrolling by hand turns following off */
+                follow_playhead = 0;
+                status("Following off: the view stays where you put it (Shift+F follows again)");
+            }
             view_start -= (wheel_x - wheel_y) * 60.0 / pps;
             if (view_start < 0) view_start = 0;
         }

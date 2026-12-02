@@ -56,8 +56,9 @@ typedef struct {
 typedef struct { char s[128]; Uint32 key; SDL_Texture *t; SDL_Renderer *r; int w, h; unsigned used; } TextEntry;
 typedef struct { SDL_Rect r; char s[40]; } T_tlog;
 enum { D_NONE, D_LIBPEND, D_LIB, D_MOVE, D_TRIML, D_TRIMR, D_PLAYHEAD, D_LOOP, D_NUM, D_NOTE, D_TVOL, D_BEAT,
-       D_FADEIN, D_FADEOUT, D_BAND, D_SCROLL, D_AUTO, D_NMOVE, D_NLEN, D_NBAND, D_VEL, D_SLIDE, D_ED, D_FADER, D_DRUM,
-       D_SEC, D_SECNEW, D_SECEND, D_BEND, D_BENDX, D_CHD, D_CHDNEW, D_CHDEND, D_CBEND, D_CBENDX, D_SLOT, D_SCENE, D_PART };
+       D_FADEIN, D_FADEOUT, D_BAND, D_SCROLL, D_SCROLLH, D_AUTO, D_NMOVE, D_NLEN, D_NBAND, D_VEL, D_SLIDE, D_ED, D_FADER,
+       D_DRUM, D_SEC, D_SECNEW, D_SECEND, D_BEND, D_BENDX, D_CHD, D_CHDNEW, D_CHDEND, D_CBEND, D_CBENDX, D_SLOT, D_SCENE,
+       D_PART };
 /* Pop-out windows: the clip editor and the mixing console. Each has its own renderer and mouse;
  * a drag belongs to the window it started in (drag_pop, -1 = the main window). */
 typedef struct { int mx, my, ldown, lpress, lrel, rpress, wheel_x, wheel_y, ldouble; } PopIn;
@@ -75,7 +76,8 @@ typedef struct {
     double *num, nmin, nmax, nstep, norig;
     int *inum, iorig, imin, imax;
 } T_drag;
-typedef struct { int top, left, head, ruler, arr, chd, status, lane_h, auto_h, tl_x, tl_w, lanes_y, pane_x, pane_w, pane2_x, pane2_w; } T_L;
+typedef struct { int top, left, head, ruler, arr, chd, status, lane_h, auto_h, tl_x, tl_w, lanes_y, pane_x, pane_w, pane2_x,
+                 pane2_w, sb; } T_L;
 /* Theory pane state */
 #define PANE_W 480
 enum { RI_SOUNDS, RI_THEORY, RI_PADS, RI_DRUMS, RI_MIXER, RI_VISUAL, RI_SETTINGS, RI_COUNT };
@@ -374,6 +376,7 @@ extern int chp_open, chp_idx;
 extern float *scratch;
 extern long scratch_len, scratch_pos;
 extern double view_start;
+extern int follow_playhead;
 extern int lane_first;
 int lanes_bottom(void);
 void lanes_scroll(int rows);
@@ -721,6 +724,7 @@ void dd_draw(void);
 int track_dropdown(SDL_Rect r, const char *prefix, int *track);
 int subtabs(int x, int y, int w, const char *const *names, int n, int *sel);
 void scrollbar(SDL_Rect area, int *scroll, int content_h);
+int hscrollbar(SDL_Rect area, double *start, double view_secs, double content_secs);
 void number_box(SDL_Rect r, const char *label, const char *value, int active);
 void numedit_begin(double *v, double lo, double hi);
 int parse_note(const char *s);
@@ -1080,6 +1084,7 @@ int part_drop_range(int kind, long frame, double *a, double *b);
 int part_drop(int kind, long frame, int track);
 int fl_default_track(void);
 int clip_split_one(int c, long f);
+int slice_at_playhead(void);
 void fl_rewrite(int i);
 int fills_make(int again);
 int parts_tab(int x, int y, int w);

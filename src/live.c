@@ -1489,7 +1489,7 @@ void file_menu(void)
         {"Recover unsaved work", NULL}, {NULL, NULL}, {"Export audio...", "Ctrl+E"}, {NULL, NULL},
         {"Settings", "Ctrl+,"}, {"Full-screen show", "F11"}, {NULL, NULL}, {"Quit", "Ctrl+Q"},
         {NULL, NULL}, {"Open an example song", NULL}, {"Import a MIDI file...", NULL}, {"Export MIDI...", NULL},
-        {"Mixing console", NULL}};
+        {"Mixing console", NULL}, {NULL, NULL}, {"Slice clips at the playhead", "S"}, {"Follow the playhead", "Shift+F"}};
     int n = sizeof ITEMS / sizeof *ITEMS, hgt = 8;
     for (int i = 0; i < n; i++) hgt += ITEMS[i].label ? ih : 9;
     SDL_Rect m = {file_btn.x, file_btn.y + file_btn.h + 2, w, hgt + font_h + 12};
@@ -1526,6 +1526,11 @@ void file_menu(void)
     case 16: midi_file_dialog(0); break;
     case 17: midi_file_dialog(1); break;
     case 18: mixwin_open(); break;
+    case 20: slice_at_playhead(); break;
+    case 21:
+        follow_playhead = !follow_playhead;
+        status(follow_playhead ? "Following the playhead" : "The view stays where you put it (Shift+F follows again)");
+        break;
     }
 }
 

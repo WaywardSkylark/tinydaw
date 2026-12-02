@@ -483,6 +483,7 @@ float *scratch;
 
 long scratch_len, scratch_pos;
 double view_start = 0;           /* seconds at the left edge of the timeline */
+int follow_playhead = 1;         /* while playing, keep the playhead in view */
 int lane_first = 0;              /* the track at the top of the lanes: more than fit scroll by whole rows */
 double pps = 110;                /* pixels per second */
 int selected = -1;              /* the clip clicked last (the Mixer pane edits it) */
@@ -641,6 +642,7 @@ void layout(void)
     L.head = 170;
     L.ruler = 44;                       /* bar numbers above, minutes:seconds below */
     L.status = 26;
+    L.sb = roll_clip < 0 && !session_view ? 10 : 0;   /* the timeline's horizontal scrollbar */
     L.pane_x = 70;                      /* RAIL_W: the category rail is on the far left */
     panes_fix();
     int pf = panel_focused();
@@ -669,7 +671,7 @@ void layout(void)
     L.arr = 22;                         /* the arranger strip: the song's sections */
     L.chd = 24;                         /* the chord track, under it */
     L.lanes_y = L.top + L.ruler + L.arr + L.chd;
-    int avail = H - L.lanes_y - L.status, nopen = 0;
+    int avail = H - L.lanes_y - L.status - L.sb, nopen = 0;
     for (int t = 0; t < P.ntracks; t++) nopen += auto_open[t] != 0;
     L.auto_h = nopen ? avail / (P.ntracks + nopen) : 0;   /* a lane gets a row's share, within reason */
     if (nopen && L.auto_h < 58) L.auto_h = 58;
@@ -684,7 +686,7 @@ void layout(void)
     if (lane_first < 0) lane_first = 0;
 }
 
-int lanes_bottom(void) { return H - L.status; }
+int lanes_bottom(void) { return H - L.status - L.sb; }
 
 void lanes_scroll(int rows)
 {
@@ -1843,6 +1845,44 @@ void scrollbar(SDL_Rect area, int *scroll, int content_h)
         }
         lpress = 0;
     }
+}
+
+/* A scrollbar across the bottom of `area` for `view_secs` of a song `content_secs` long: the handle
+ * drags, a click either side of it moves a page, and *start is the seconds at the left edge. Returns
+ * 1 if the bar took the mouse (the timeline then stops following the playhead). */
+int hscrollbar(SDL_Rect area, double *start, double view_secs, double content_secs)
+{
+    if (content_secs < view_secs) content_secs = view_secs;
+    double max = content_secs - view_secs * 0.5;   /* half a screen past the end, so the playhead can sit in the middle */
+    if (max < content_secs - view_secs) max = content_secs - view_secs;
+    if (max < 0) max = 0;
+    if (*start < 0) *start = 0;
+    if (*start > max) *start = max;
+    int sh = 6;
+    SDL_Rect trk = {area.x + 3, area.y + (area.h - sh) / 2, area.w - 6, sh};
+    int tw = (int)((double)trk.w * view_secs / content_secs);
+    if (tw < 30) tw = 30;
+    if (tw > trk.w) tw = trk.w;
+    int tx = max > 0 ? trk.x + (int)((double)(trk.w - tw) * *start / max) : trk.x;
+    SDL_Rect thumb = {tx, trk.y, tw, sh};
+    int dragging = drag.kind == D_SCROLLH;
+    int hov = drag.kind == D_NONE && hit((SDL_Rect){trk.x, trk.y - 3, trk.w, trk.h + 6});
+    fill(trk, alpha(PANEL3, 140));
+    fill(thumb, dragging ? ACCENT : hov && hit(thumb) ? tone(DIM, 1.1f) : tone(DIM, 0.75f));
+    int took = dragging;
+    if (hov && lpress) {
+        took = 1;
+        if (hit((SDL_Rect){thumb.x, thumb.y - 3, thumb.w, thumb.h + 6})) {
+            drag = (typeof(drag)){.kind = D_SCROLLH, .num = start, .norig = *start, .nmin = 0, .nmax = max, .sx = mx,
+                                  .sy = my, .nstep = max / (trk.w - tw > 1 ? trk.w - tw : 1)};
+        } else {                                 /* click left or right of the handle: a page */
+            double page = view_secs * 9 / 10;
+            *start += mx < tx ? -page : page;
+            *start = *start < 0 ? 0 : *start > max ? max : *start;
+        }
+        lpress = 0;
+    }
+    return took;
 }
 
 void number_box(SDL_Rect r, const char *label, const char *value, int active)

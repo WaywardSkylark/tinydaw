@@ -504,6 +504,47 @@ extern int browse_open, browse_tab, browse_scroll, browse_content_h, browse_edit
 extern char browse_q[64], browse_tag[48], browse_tags_buf[128];
 extern SDL_Rect browse_card_r[512];
 extern int mixer_scroll, mixer_content_h;
+
+/* The Mixer pane's pages, in the order they show. Each is one job, not one control group: what the
+ * user is looking at says what it does in mixer_page_about. The console has its own page set. */
+enum { MIXPAGE_LEVELS, MIXPAGE_TRACK, MIXPAGE_CLIPS, MIXPAGE_EFFECTS, MIXPAGE_BUSES, MIXPAGE_COUNT };
+extern int mixer_smart;          /* aim the Track page and its rack at the selection when there is one */
+
+/* Where the next track/rack change goes: a selection of notes or clips picks their track(s), and
+ * with nothing selected it is sel_track. `tracks` lists every distinct track the selection touches
+ * (the first is the primary one the page shows); from_selection is 0 when the user or an empty
+ * selection left it on the selected track. */
+typedef struct {
+    int track;                   /* where edits go (always a valid track) */
+    int from_selection;          /* 1: a selection decided it */
+    int nclips, nnotes;          /* how many selected */
+    int ntracks, tracks[MAX_TRACKS];
+} MixTarget;
+void mix_target(MixTarget *t);
+int mixer_add_effect(int kind);  /* adds `kind` to the target track(s); returns how many racks took it */
+const char *mixer_page_about(int page);
+
+/* The mixer's control inventory: every page sets the bits for the groups it draws, so the self-test
+ * can prove that nothing was dropped when the pages were regrouped. */
+extern unsigned mix_controls;
+enum {
+    MIXCTL_LEVELS_TRACKS, MIXCTL_LEVELS_BUSES, MIXCTL_LEVELS_MASTER, MIXCTL_LEVELS_LOUDNESS,
+    MIXCTL_LEVELS_CONSOLE,
+    MIXCTL_CLIP_GAIN, MIXCTL_CLIP_PITCH, MIXCTL_CLIP_FADES, MIXCTL_CLIP_REVERSE, MIXCTL_CLIP_BEND,
+    MIXCTL_TRACK_SELECT, MIXCTL_TRACK_PRESET, MIXCTL_TRACK_LEVELPAN, MIXCTL_TRACK_FILTER,
+    MIXCTL_TRACK_EQ, MIXCTL_TRACK_DRIVE_DUCK, MIXCTL_TRACK_SENDS, MIXCTL_TRACK_WIDTH_COMP,
+    MIXCTL_TRACK_INSTRUMENT, MIXCTL_TRACK_OUTPUT, MIXCTL_TRACK_RACK, MIXCTL_TRACK_MACROS,
+    MIXCTL_TRACK_LIVE,
+    MIXCTL_FX_DELAY, MIXCTL_FX_REVERB, MIXCTL_FX_SIDECHAIN, MIXCTL_FX_MASTER,
+    MIXCTL_BUS_LIST, MIXCTL_BUS_DETAIL, MIXCTL_BUS_RACK,
+    MIXCTL_COUNT
+};
+
+/* the console's own pages: strips, buses, the complete channel (rack included), and shared effects */
+enum { CONSOLE_CHANNELS, CONSOLE_BUSES, CONSOLE_RACKS, CONSOLE_EFFECTS, CONSOLE_PAGES };
+extern int console_page, console_strip_w, console_content_h;
+extern SDL_Rect console_master_r;
+
 extern SDL_Rect cb_box;
 extern double cb_last;
 extern const char *const PK_DIR[PK_KINDS];
@@ -900,8 +941,13 @@ int preset_read(int kind, const char *name, Track *t, MasterFx *fx);
 void preset_list(int kind);
 void preset_apply(int kind, int i, Track *t);
 int preset_row(int x, int y, int w, int kind, Track *t);
-int macros_section(int x, int y, int w, Track *t);
+int macros_section(int x, int y, int w, Track *t, int ti);
 int mixer_content(int x, int y, int w);
+int track_page(int x, int y, int w);       /* the Track page, also the console's Racks page */
+int clips_page(int x, int y, int w);
+int effects_page(int x, int y, int w);     /* the shared effects, also the console's Effects page */
+int mixer_target_bar(int x, int y, int w); /* "effects go to ..." and the selection/track switch */
+void mixer_track_mirror(const Track *before, const Track *after, Track *other);   /* one track's edit onto another */
 extern int sel_bus;
 int macro_choices(const Track *t, int *ids, const char **names, int max);
 int macro_linked(const Track *t, int tp);
@@ -1268,7 +1314,7 @@ float fader(SDL_Rect r, int t, int vertical);
 void mute_solo(SDL_Rect m, SDL_Rect so, int t);
 void pan_box(SDL_Rect r, const char *label, int t);
 int levels_tab(int x, int y, int w);
-void mix_strip(SDL_Rect r, int t);
+void mix_strip(SDL_Rect r, int t, int target);   /* target: the smart target track, marked on its strip */
 void master_strip(SDL_Rect r);
 void bus_strip(SDL_Rect r, int b);
 void console_draw(void);

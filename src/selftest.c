@@ -2955,6 +2955,159 @@ int selftest(void)
         make_demo();
     }
 
+    /* ---- the mixer's pages, smart track and the expanded console */
+    {
+        new_project();
+        make_demo();
+        for (int i = 0; i < RI_COUNT; i++) *RAIL_FLAG[i] = 0;
+        show_panel(RI_MIXER);
+        sel_only(0);
+        mixer_smart = 1;
+        mixer_sub = MIXPAGE_LEVELS;
+        mixer_scroll = 0;
+        frame();
+        history_check();
+        int clean = nundo;
+        unsigned seen = 0;
+        static const char *const PNAME[MIXPAGE_COUNT] = {"Levels", "Track", "Clips", "Effects", "Buses"};
+        for (int p = 0; p < MIXPAGE_COUNT; p++) {
+            mix_controls = 0;
+            mixer_sub = p;
+            mixer_scroll = 0;
+            frame();
+            frame();
+            seen |= mix_controls;
+            char what[160];
+            snprintf(what, sizeof what, "the %s page draws and looking at it changes nothing", PNAME[p]);
+            check(mix_controls != 0 && nundo == clean && mixer_content_h > 40, what);
+            check(strlen(mixer_page_about(p)) > 20, "and it says in one line what the page is for");
+        }
+        check(seen == (1u << MIXCTL_COUNT) - 1,
+              "the five pages still reach every control group the six old tabs had");
+
+        /* smart track: the selection first, the selected track otherwise */
+        new_project();
+        GenParams sg = {WAVE_SINE, 69, 1.0, 0.5, 5, 50, 440};
+        int snd = sample_generate(&P, &sg);
+        LOCK();
+        P.nclips = 0;
+        P.nnotes = 0;
+        UNLOCK();
+        long sec = SR;
+        int ca = clip_add(snd, 0, 0, 0, sec);
+        int cb = clip_add(snd, 3, 0, 0, sec);
+        int cc = clip_add(snd, 3, sec, 0, sec);
+        sel_clear();
+        sel_track = 1;
+        mixer_smart = 1;
+        MixTarget tg;
+        mix_target(&tg);
+        check(tg.track == 1 && !tg.from_selection, "with nothing selected, an effect uses the selected track");
+        sel_only(cb);
+        mix_target(&tg);
+        check(tg.track == 3 && tg.from_selection && tg.nclips == 1,
+              "with a clip selected, it uses that clip's track");
+        csel[ca] = 1;
+        selected = cb;                          /* the primary is the clip clicked last */
+        mix_target(&tg);
+        check(tg.track == 3 && tg.ntracks == 2 && tg.nclips == 2,
+              "a selection across tracks names every track, the primary being the last clicked");
+        mixer_smart = 0;
+        mix_target(&tg);
+        check(tg.track == 1 && !tg.from_selection, "Aim: track hands the target back to the selected track");
+        mixer_smart = 1;
+
+        LOCK();                                 /* notes in the piano roll are the most precise selection */
+        int pat = pattern_new_id(&P);
+        int cn = clip_add(snd, 2, 0, 0, sec);
+        P.clips[cn].pattern = pat;
+        P.notes[P.nnotes++] = (Note){pat, 60, 0, sec / 2, 0.8f, 0, 0};
+        UNLOCK();
+        sel_clear();
+        roll_open(cn);
+        nsel[P.nnotes - 1] = 1;
+        mix_target(&tg);
+        check(tg.track == 2 && tg.nnotes == 1 && tg.from_selection && tg.nclips == 1,
+              "notes selected in the roll aim effects at the clip that holds them");
+        roll_close();
+
+        /* an effect action follows the target, and undo still sees one edit */
+        sel_clear();
+        csel[cb] = csel[cc] = 1;
+        selected = cc;
+        sel_track = 0;
+        int r0 = P.tracks[0].rack.n, r3 = P.tracks[3].rack.n;
+        frame();
+        history_check();
+        int added = mixer_add_effect(FXR_DRIVE);
+        frame();
+        history_check();
+        check(added == 1 && P.tracks[3].rack.n == r3 + 1 && P.tracks[0].rack.n == r0,
+              "an effect action lands on the selected clips' track, not on the selected track");
+        undo_redo(0);
+        frame();
+        check(P.tracks[3].rack.n == r3, "and the smart-track effect undoes in one step");
+        sel_clear();
+        csel[ca] = csel[cb] = 1;
+        selected = cb;
+        int m0 = P.tracks[0].rack.n, m3 = P.tracks[3].rack.n;
+        added = mixer_add_effect(FXR_CHORUS);
+        frame();
+        history_check();
+        check(added == 2 && P.tracks[0].rack.n == m0 + 1 && P.tracks[3].rack.n == m3 + 1,
+              "a selection on two tracks gets the effect on both");
+        undo_redo(0);
+        frame();
+        check(P.tracks[0].rack.n == m0 && P.tracks[3].rack.n == m3, "and both racks undo in one step");
+        Track tb = P.tracks[0], ta = tb;
+        ta.volume = 0.42f;
+        ta.eq[1] = 4.5f;
+        ta.pan = -0.25f;
+        rack_fx_init(&ta.rack.fx[ta.rack.n], FXR_DELAY);
+        ta.rack.n++;
+        P.tracks[3].rack = tb.rack;
+        mixer_track_mirror(&tb, &ta, &P.tracks[3]);
+        check(fabsf(P.tracks[3].volume - 0.42f) < 1e-6f && fabsf(P.tracks[3].eq[1] - 4.5f) < 1e-6f &&
+                  fabsf(P.tracks[3].pan + 0.25f) < 1e-6f && P.tracks[3].rack.n == ta.rack.n &&
+                  P.tracks[3].rack.fx[ta.rack.n - 1].kind == FXR_DELAY,
+              "a multi-track selection mirrors the strip and the rack edit onto the other track");
+
+        /* the expanded console: its own pages, a wider strip, the master always on screen */
+        new_project();
+        make_demo();
+        frame();
+        pop_close(POP_MIXER);
+        mixer_sub = MIXPAGE_TRACK;
+        mixwin_open();
+        check(pops[POP_MIXER].win != NULL && console_page == CONSOLE_RACKS,
+              "the console opens on the page that matches the Mixer pane");
+        if (pops[POP_MIXER].win) {
+            int master_ok = 1;
+            for (int cp = 0; cp < CONSOLE_PAGES; cp++) {
+                console_page = cp;
+                console_draw();
+                master_ok &= console_master_r.w >= console_strip_w && console_master_r.x >= 0 &&
+                             console_master_r.x + console_master_r.w <= W && console_master_r.h > 200 &&
+                             console_master_r.y + console_master_r.h <= H;
+            }
+            check(master_ok, "Channels, Buses, Racks and Effects all keep the master strip on screen");
+            check(console_strip_w >= 120, "a console strip is wider than the old 96, with room for its labels");
+            console_page = CONSOLE_RACKS;
+            console_draw();
+            check(console_content_h > 600, "the Racks page draws the whole channel, with room for its rack");
+            console_page = CONSOLE_BUSES;
+            console_draw();
+            check(console_content_h > 200, "the Buses page draws every bus and the selected bus's controls");
+            pop_close(POP_MIXER);
+        }
+        mixer_smart = 1;
+        mixer_sub = MIXPAGE_LEVELS;
+        new_project();
+        make_demo();
+        frame();
+        history_check();
+    }
+
     /* ---- the interface's size, and tooltips */
     {
         frame();
@@ -3977,7 +4130,7 @@ int selftest(void)
         history_check();
     }
 
-    /* ---- pitch curves on any clip (Mixer > Clip > Pitch bend) */
+    /* ---- pitch curves on any clip (Mixer > Clips > Pitch bend) */
     {
         Bend tb;
         memset(&tb, 0, sizeof tb);
@@ -4106,7 +4259,7 @@ int selftest(void)
         sel_only(e1);
         for (int i = 0; i < RI_COUNT; i++) *RAIL_FLAG[i] = 0;
         show_panel(RI_MIXER);
-        mixer_sub = 1;
+        mixer_sub = MIXPAGE_CLIPS;
         mixer_scroll = 0;
         frame();
         frame();
@@ -4307,7 +4460,7 @@ int selftest(void)
         plist[PK_TRACK].n = plist[PK_DELAY].n = plist[PK_REVERB].n = 0;
         for (int i = 0; i < RI_COUNT; i++) *RAIL_FLAG[i] = 0;
         show_panel(RI_MIXER);
-        mixer_sub = 2;
+        mixer_sub = MIXPAGE_TRACK;
         sel_track = 2;
         macro_open = 2;
         mixer_scroll = 0;
@@ -5127,7 +5280,7 @@ int selftest(void)
         frame();
         check(P.nbuses == nb0, "undo takes the new bus away again");
         sel_track = 2;
-        mixer_sub = 2;
+        mixer_sub = MIXPAGE_TRACK;
         frame();
         frame();
         check(1, "the Track page draws a track's output, sends and rack");
@@ -5874,14 +6027,14 @@ int selftest(void)
         mixer_scroll = 0;
         frame();
         {
-            int mw = panel_width(RI_MIXER, 0) - 28, bw = (mw - 4 * 5) / 6;
+            int mw = panel_width(RI_MIXER, 0) - 28, bw = (mw - 4 * (MIXPAGE_COUNT - 1)) / MIXPAGE_COUNT;
             int bx = L.pane_x + 14 + 3 * (bw + 4) + bw / 2, by = L.top + 12 + 14;
             ldouble = 1;
             sim(bx, by, 1, 0, 0, 0);
             ldouble = 0;
             sim(bx, by, 0, 1, 0, 0);
         }
-        check(mixer_sub == 3 && pops[POP_MIXPANE].win != NULL,
+        check(mixer_sub == MIXPAGE_EFFECTS && pops[POP_MIXPANE].win != NULL,
               "a double-click on the Mixer page's Effects tab opens the page on Effects, in a window");
         if (pops[POP_MIXPANE].win) {
             pane_pops_frame();

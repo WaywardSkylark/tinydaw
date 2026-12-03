@@ -20,7 +20,8 @@ header, `src/ui.h` (types, globals, every function's prototype), and each define
 - `src/edit_input.c`: dragging and the keyboard
 - `src/audio_io.c`: audio devices, the microphone and the demo
 - `src/theory_ui.c`, `src/drums_ui.c`, `src/editor.c`, `src/console.c`: the Theory pane and genre beats,
-  the Drums panel, the clip editor window, and the faders, strips and mixing console
+  the Drums panel, the clip editor window, and the faders, strips, mixer pages' target bar and
+  mixing console
 - `src/canvas.c`: the drawing canvas (☰ > Draw your music..., F6): a freehand stroke becomes a new
   note clip, or one cycle of a new sound
 - `src/selftest.c`: the self-test (see Tests)
@@ -81,6 +82,21 @@ header, `src/ui.h` (types, globals, every function's prototype), and each define
   A bus at 0 dB, centred, unmuted and with an empty rack adds exactly as before buses existed, so old
   songs render bit for bit the same. Rack knobs are track parameters `TP_RACK + slot * 6 + knob`, so
   macros can turn them (`track_param_info` gives their names and ranges).
+- The Mixer pane is five pages, one job each (`MIXPAGE_*` in `ui.h`): Levels, Track, Clips, Effects,
+  and Buses. `mixer_content` keeps the tab row and the one-line description; the page bodies are
+  `levels_tab`, `track_page`, `clips_page`, `effects_page` and `buses_tab`, so the console can draw
+  the same Track and Effects pages at its own width.
+- **Smart track (`mix_target`, console.c):** a selection of notes or clips decides which track the
+  Track page and its rack edit. Notes in the roll win, then selected clips (the clip clicked last is
+  the primary when they span tracks); with nothing selected it is `sel_track`. A multi-track
+  selection is a target set: `mixer_track_mirror` copies the primary's strip and rack edit onto the
+  others (an identical rack is copied whole; otherwise matching slots get the knobs and an added
+  effect is appended). Instruments and macro links stay per track. `mixer_target_bar` draws what the
+  next change will hit on the Track page and the console's Racks page, with the Aim switch. The
+  `MIXCTL_*` bitmask records the control groups each page drew, which is how the self-test proves
+  the regrouping lost nothing. The console's own pages are `CONSOLE_*`; they are independent of the
+  pane's page (seeded from it when the window first opens) and the master strip is pinned on all of
+  them.
 - A note's fades are `Note.fade_in`/`fade_out`, in frames from its start and end (0 = none), saved on
   the `note` line after velocity; a file without them opens as no fades. `add_pattern` (fx.c) applies
   them beside the clip fades, `CLIP_EDGE` and `NOTE_ATTACK`. A track with an instrument plugin takes
@@ -96,13 +112,14 @@ comment saying what it covers.
 file: a few seconds for most, about 30 for `selftest.c`.
 
 ```sh
-./tinydaw --selftest                      # 623 checks, driving the real interface with simulated input
+./tinydaw --selftest                      # 649 checks, driving the real interface with simulated input
 ./tinydaw --demo --screenshot ui.bmp      # draw the window off-screen
 TINYDAW_DEBUG_INPUT=1 ./tinydaw           # print every key, controller and MIDI input
 TINYDAW_CHECK_TEXT=1 ./tinydaw            # report any text that overlaps other text or outgrows its button
 TINYDAW_SCALE=1.5 ./tinydaw               # the automatic interface size, overridden
 TINYDAW_SHOT_MIXER=0 TINYDAW_SHOT_MIXSUB=4 TINYDAW_SHOT_RACK=1 ./tinydaw --demo --screenshot b.bmp
-                                          # a Mixer page (4: Buses), with a bus and a rack to show
+                                          # a Mixer page (0 Levels, 1 Track, 2 Clips, 3 Effects, 4 Buses),
+                                          # with a bus and a rack to show
 ```
 
 The self-test covers editing, undo, saving and reopening sound for sound, pads, MIDI and controller

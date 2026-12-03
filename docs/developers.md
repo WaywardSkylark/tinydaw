@@ -21,6 +21,8 @@ header, `src/ui.h` (types, globals, every function's prototype), and each define
 - `src/audio_io.c`: audio devices, the microphone and the demo
 - `src/theory_ui.c`, `src/drums_ui.c`, `src/editor.c`, `src/console.c`: the Theory pane and genre beats,
   the Drums panel, the clip editor window, and the faders, strips and mixing console
+- `src/canvas.c`: the drawing canvas (Create > Draw your music, F6): a freehand stroke becomes a new
+  note clip, or one cycle of a new sound
 - `src/selftest.c`: the self-test (see Tests)
 
 **The engine** (no interface; it doesn't include `ui.h`):
@@ -97,7 +99,7 @@ TINYDAW_SHOT_MIXER=0 TINYDAW_SHOT_MIXSUB=4 TINYDAW_SHOT_RACK=1 ./tinydaw --demo 
 
 The self-test covers editing, undo, saving and reopening sound for sound, pads, MIDI and controller
 input, every effect measured on rendered audio, the Generator and Singer (pitch included), tempo
-changes, the clip editor window, the themes and the example songs.
+changes, the clip editor window, the drawing canvas, the themes and the example songs.
 
 **Windows builds** are cross-compiled on Linux with llvm-mingw against MSYS2's libraries:
 `make dist-windows`, see [win/README.md](../win/README.md). The version lives in `VERSION`, and the

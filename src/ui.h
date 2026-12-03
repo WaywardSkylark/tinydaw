@@ -65,7 +65,9 @@ enum { D_NONE, D_LIBPEND, D_LIB, D_MOVE, D_TRIML, D_TRIMR, D_PLAYHEAD, D_LOOP, D
 typedef struct { int mx, my, ldown, lpress, lrel, rpress, wheel_x, wheel_y, ldouble; } PopIn;
 typedef struct { SDL_Window *win; SDL_Renderer *ren; Uint32 id; PopIn in; } Pop;
 enum { POP_EDITOR, POP_MIXER, POP_SOUNDS, POP_THEORY, POP_PADS, POP_DRUMS, POP_MIXPANE, POP_VISUAL, POP_SETTINGS,
-       NPOPS };
+       POP_CANVAS, NPOPS };
+/* the drawing canvas: what a stroke makes */
+enum { CANVAS_ROLL, CANVAS_WAVE };
 #define ewin (pops[POP_EDITOR].win)
 #define eren (pops[POP_EDITOR].ren)
 #define ewin_id (pops[POP_EDITOR].id)
@@ -351,6 +353,9 @@ extern SDL_Rect ed_layer_r[4], ed_rr_r[3];
 extern int ed_nclips;
 extern long ed_v0, ed_v1;
 extern SDL_Rect ed_wave, ed_btn[8];
+extern int cv_mode;
+extern SDL_Rect cv_area, cv_mode_r[2], cv_clear_r, cv_undo_r;   /* the canvas's layout, for the self-test */
+extern int cv_n;                                                /* points in the stroke on the canvas */
 extern T_drag drag;
 extern T_thdrag th_drag;
 extern T_L L;
@@ -1254,6 +1259,10 @@ int ed_frame_to_x(long f);
 void editor_drag(void);
 void editor_play_region(long from);
 void editor_draw(void);
+void canvas_open(void);
+void canvas_close(void);
+void canvas_frame(void);
+void canvas_draw(void);
 float *fader_target(int t);
 float fader(SDL_Rect r, int t, int vertical);
 void mute_solo(SDL_Rect m, SDL_Rect so, int t);

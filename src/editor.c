@@ -69,6 +69,7 @@ static const char *pop_label(int k)
     case POP_MIXPANE: return "Mixer window";
     case POP_VISUAL: return "Visual window";
     case POP_SETTINGS: return "Settings window";
+    case POP_CANVAS: return "Draw your music window";
     }
     return "pop-out window";
 }

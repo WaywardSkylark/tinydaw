@@ -1,8 +1,8 @@
 /* tinydaw project files (.tdaw): a small line-based text format.
  *
- * Sounds are stored as recipes, not audio: generated tones, chords and drum loops are
- * synthesized again on load, imported sounds are read again from their files, and pitched
- * copies are made again from their source. That keeps project files tiny and lets a project
+ * Sounds are stored as recipes, not audio: generated tones, chords, drum loops and the waves drawn
+ * on the canvas are synthesized again on load, imported sounds are read again from their files, and
+ * pitched copies are made again from their source. That keeps project files tiny and lets a project
  * open at full quality at any rate. An imported file that has gone missing becomes silence of
  * the same length (and keeps its path, so it comes back once the file is restored). */
 #ifndef _GNU_SOURCE
@@ -83,6 +83,7 @@ static const char *kind_of(const Sample *s)
 {
     if (s->synth) return "synth";
     if (s->vocal) return "vocal";
+    if (s->drawn) return "drawn";
     if (s->is_beat == 2) return "hit";
     if (s->is_beat) return "beat";
     if (s->generated && s->nchord) return "chord";
@@ -154,10 +155,15 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
         const char *kind = kind_of(s);
         raw += !strcmp(kind, "raw");
         fprintf(f, "sample %s %ld %s\n", kind, s->frames, s->name);
-        if (s->generated) {
+        if (s->generated || s->drawn) {
             const GenParams *g = &s->gen;
             fprintf(f, "gen %d %d %.17g %.17g %.17g %.17g %.17g %.17g\n", g->wave, g->note, g->beats, g->volume,
                     g->attack_ms, g->release_ms, g->a4, s->gen_bpm);
+        }
+        if (s->drawn) {                          /* one period of the drawn wave */
+            fprintf(f, "drawn %d", s->ncycle);
+            for (int k = 0; k < s->ncycle; k++) fprintf(f, " %.9g", s->cycle[k]);
+            fprintf(f, "\n");
         }
         if (s->nchord) {
             fprintf(f, "chord %d", s->nchord);
@@ -289,6 +295,8 @@ typedef struct {
     VocalSpec voc;
     GenParams gen;
     double gen_bpm;
+    int has_drawn, ncycle;
+    float cycle[DRAWN_POINTS];
     int chord[6], nchord;
     BeatSpec beat;
     int mask, src, semis, reversed, removed, listed, hidden;
@@ -328,6 +336,9 @@ static int build(Project *p, Pending *s, int *missing)
     } else if (!strcmp(s->kind, "chord") && s->has_gen && s->nchord > 0) {
         p->bpm = s->gen_bpm;
         idx = sample_generate_notes(p, &s->gen, s->chord, s->nchord, s->name);
+    } else if (!strcmp(s->kind, "drawn") && s->has_gen && s->has_drawn) {
+        p->bpm = s->gen_bpm;
+        idx = sample_generate_wave(p, &s->gen, s->cycle, s->ncycle, s->name);
     } else if (!strcmp(s->kind, "beat") && s->has_beat) {
         p->bpm = s->gen_bpm;
         idx = sample_generate_beat(p, &s->beat, s->mask, s->name);
@@ -538,6 +549,18 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
                         &g->attack_ms, &g->release_ms, &g->a4, &s.gen_bpm) == 8 && g->wave >= 0 &&
                  g->wave < WAVE_COUNT && s.gen_bpm > 0;
             s.has_gen = ok;
+        } else if (in_sample && !strcmp(word, "drawn")) {
+            int n = 0, at = 0;
+            ok = sscanf(line, "drawn %d %n", &n, &at) == 1 && n >= 2 && n <= DRAWN_POINTS;
+            const char *q = line + at;
+            for (int k = 0; ok && k < n; k++) {
+                char *end = NULL;
+                s.cycle[k] = strtof(q, &end);
+                ok = end && end != q;
+                q = end;
+            }
+            s.ncycle = ok ? n : 0;
+            s.has_drawn = ok;
         } else if (in_sample && !strcmp(word, "chord")) {
             int *c = s.chord;
             int n = sscanf(line, "chord %d %d %d %d %d %d %d", &s.nchord, &c[0], &c[1], &c[2], &c[3], &c[4], &c[5]);

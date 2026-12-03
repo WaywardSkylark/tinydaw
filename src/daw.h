@@ -25,6 +25,7 @@ extern _Atomic int g_rate;   /* (the engine's rate: read by the audio thread whi
 #define DEFAULT_TRACKS 8
 #define DRUM_LANES 6        /* kick, snare, clap, closed hat, open hat, percussion */
 #define PEAK_BLOCK 256      /* frames per waveform-overview peak */
+#define DRAWN_POINTS 128    /* one period of a waveform drawn on the canvas */
 
 enum { WAVE_SINE, WAVE_SQUARE, WAVE_SAW, WAVE_TRIANGLE, WAVE_NOISE,
        WAVE_KICK, WAVE_SNARE, WAVE_HAT, WAVE_COUNT };
@@ -146,6 +147,9 @@ typedef struct {
     double gen_bpm;
     int chord[6];           /* for generated chords: the MIDI notes (nchord > 0) */
     int nchord;
+    int drawn;              /* a wave drawn on the canvas: rebuilt from cycle and gen */
+    float cycle[DRAWN_POINTS];   /* one period, -1..1, in phase order */
+    int ncycle;
     int is_beat;            /* generated drum loop: rebuilt from beat + beat_mask; 2 = one hit of drum
                              * lane beat_mask from that kit (pads) */
     int removed;            /* taken out of the library (kept so undo can bring it back) */
@@ -532,6 +536,10 @@ int sample_generate(Project *p, const GenParams *g);
 /* Several notes of the same sound, summed: chords and intervals. */
 float *render_notes(const GenParams *g, double bpm, const int *notes, int n, long *frames);
 int sample_generate_notes(Project *p, const GenParams *g, const int *notes, int n, const char *name);
+/* A waveform drawn on the canvas: one period of it, played with the Generator's pitch, length,
+ * envelope and volume. The shape is kept so a project rebuilds it like its other recipes. */
+float *render_drawn(const GenParams *g, double bpm, const float *cycle, int ncycle, long *frames);
+int sample_generate_wave(Project *p, const GenParams *g, const float *cycle, int ncycle, const char *name);
 /* One pass of a drum pattern (lanes in `mask`) as a seamless loop: tails wrap to the start. */
 float *render_beat(const BeatSpec *b, int mask, double bpm, long *frames);
 int sample_generate_beat(Project *p, const BeatSpec *b, int mask, const char *name);

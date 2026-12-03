@@ -2059,7 +2059,7 @@ int section(int x, int y, int w, const char *title)
     return y + font_h + 10;
 }
 
-/* ---- Mixer > Clip > Pitch bend: a curve drawn over the selected clip(s), for any kind of clip */
+/* ---- Mixer > Clips > Pitch bend: a curve drawn over the selected clip(s), for any kind of clip */
 
 SDL_Rect cb_box;                         /* where the curve is drawn (for the self-test) */
 
@@ -2718,7 +2718,7 @@ int macro_linked(const Track *t, int tp)
     return 0;
 }
 
-int macros_section(int x, int y, int w, Track *t)
+int macros_section(int x, int y, int w, Track *t, int ti)
 {
     char buf[96];
     static int ids[MACRO_CHOICES];
@@ -2743,7 +2743,7 @@ int macros_section(int x, int y, int w, Track *t)
         } else {
             text_clip(sr, sr.x + 6, y + 6, "not linked to anything yet", DIM);
         }
-        int has_auto = auto_lane(&P, sel_track, AUTO_MACRO1 + m, NULL);
+        int has_auto = auto_lane(&P, ti, AUTO_MACRO1 + m, NULL);
         tip(sr, "%s: turns %d setting%s at once%s", mc->name[0] ? mc->name : ph, mc->nlinks, mc->nlinks == 1 ? "" : "s",
             has_auto ? " (automated: the track's A lane sets it)" : "");
         snprintf(buf, sizeof buf, macro_open == m ? "Done" : "Links (%d)", mc->nlinks);
@@ -3235,6 +3235,7 @@ int buses_tab(int x, int y, int w)
     char buf[120];
     if (sel_bus >= P.nbuses) sel_bus = P.nbuses - 1;
     y = section(x, y, w, "BUSES");
+    mix_controls |= 1u << MIXCTL_BUS_LIST;
     for (int b = 0; b < P.nbuses; b++) {
         Bus *bs = &P.buses[b];
         SDL_Rect row = {x, y, w, 28};
@@ -3265,6 +3266,7 @@ int buses_tab(int x, int y, int w)
     Bus *bs = &P.buses[sel_bus];
     snprintf(buf, sizeof buf, "%s", sel_bus == BUS_DELAY ? "THE DELAY BUS" : sel_bus == BUS_REVERB ? "THE REVERB BUS" : "THIS BUS");
     y = section(x, y, w, buf);
+    mix_controls |= 1u << MIXCTL_BUS_DETAIL;
     if (sel_bus >= 2) {
         textfield((SDL_Rect){x, y, w - 120, 26}, bs->name, sizeof bs->name, 0, "name");
         if (button((SDL_Rect){x + w - 110, y, 110, 26}, "Remove bus", 0)) {
@@ -3313,27 +3315,69 @@ int buses_tab(int x, int y, int w)
     }
     y = section(x, y + 4, w, "ITS EFFECT RACK");
     y = rack_editor(x, y, w, &bs->rack, MAX_TRACKS + sel_bus);
+    mix_controls |= 1u << MIXCTL_BUS_RACK;
     return y;
 }
 
-int mixer_content(int x, int y, int w)
-{
-    char buf[160], b2[48];
-    int hw = (w - 8) / 2, tw = (w - 16) / 3, rh = 34;
+/* ---- smart track: mirror an edit onto the other tracks of a multi-track selection ----
+ *
+ * Effects live on tracks in the engine, so a selection that spans tracks is a set of targets. The
+ * page shows the primary track; after it has been drawn, what changed on its strip and rack is
+ * copied to the other targets. A rack takes a whole-copy edit when its shape (and plugin refs)
+ * matches; when the tracks' racks differ, the matching slots get the same knobs and an added effect
+ * is appended. Instruments and macro links are per-track identities, so they stay with the shown
+ * track; the rack values a macro turns are mirrored with the rest of the rack. */
 
-    static const char *const SUBS[] = {"Levels", "Clip", "Track", "Effects", "Buses", "Live"};
-    /* A sub-tab double-clicked opens the Mixer page in a window, on that tab: Effects, say, on its
-     * own. The window draws the page, so it can still be moved to another tab from there. */
-    for (int i = 0; i < 6; i++)
-        if (lpress && ldouble && hit(subtab_rect(x, y, w, 6, i))) {
-            mixer_sub = i;
-            pane_pop_open(RI_MIXER);
-            lpress = 0;
+static int rack_shape_matches(const Rack *a, const Rack *b)
+{
+    if (a->n != b->n) return 0;
+    for (int i = 0; i < a->n; i++) {
+        if (a->fx[i].kind != b->fx[i].kind) return 0;
+        if (a->fx[i].kind == FXR_PLUGIN && a->fx[i].p[0] != b->fx[i].p[0]) return 0;
+    }
+    return 1;
+}
+
+static void rack_mirror(const Rack *before, const Rack *after, Rack *other)
+{
+    if (rack_shape_matches(before, other)) {    /* the same rack: take the edit whole */
+        *other = *after;
+        return;
+    }
+    int n = before->n < after->n ? before->n : after->n;
+    for (int i = 0; i < n && i < other->n; i++) {
+        if (other->fx[i].kind != before->fx[i].kind) continue;
+        if (other->fx[i].kind == FXR_PLUGIN && other->fx[i].p[0] != before->fx[i].p[0]) continue;
+        if (after->fx[i].on != before->fx[i].on) other->fx[i].on = after->fx[i].on;
+        if (after->fx[i].kind != FXR_PLUGIN) {
+            const RackKind *kd = RACK_KIND(after->fx[i].kind);
+            for (int k = 0; k < kd->np && k < FXR_PARAMS; k++)
+                if (after->fx[i].p[k] != before->fx[i].p[k]) other->fx[i].p[k] = after->fx[i].p[k];
         }
-    y = subtabs(x, y, w, SUBS, 6, &mixer_sub);
-    if (mixer_sub == 0) y = levels_tab(x, y, w);
-    if (mixer_sub == 1) {
-    /* the selected clips: the one clicked last shows its values; a change applies to all of them */
+    }
+    for (int i = before->n; i < after->n && other->n < RACK_SLOTS; i++) other->fx[other->n++] = after->fx[i];
+}
+
+void mixer_track_mirror(const Track *before, const Track *after, Track *other)
+{
+#define MIR(f) do { if (after->f != before->f) other->f = after->f; } while (0)
+    MIR(volume); MIR(pan); MIR(filter); MIR(cutoff); MIR(reso);
+    MIR(drive); MIR(delay_send); MIR(reverb_send); MIR(duck); MIR(width);
+    MIR(comp_on); MIR(comp_thresh); MIR(comp_ratio); MIR(comp_attack); MIR(comp_release); MIR(comp_makeup);
+    MIR(out);
+    for (int i = 0; i < 3; i++)
+        if (after->eq[i] != before->eq[i]) other->eq[i] = after->eq[i];
+    for (int i = 0; i < MAX_BUSES; i++)
+        if (after->send[i] != before->send[i]) other->send[i] = after->send[i];
+    rack_mirror(&before->rack, &after->rack, &other->rack);
+#undef MIR
+}
+
+/* Mixer > Clips: the selected clips (the one clicked last shows its values; a change applies to all) */
+int clips_page(int x, int y, int w)
+{
+    char buf[160];
+    int hw = (w - 8) / 2, tw = (w - 16) / 3, rh = 34;
     y = section(x, y, w, "CLIP");
     if (selected >= 0 && selected < P.nclips) {
         Clip *c = &P.clips[selected];
@@ -3354,12 +3398,14 @@ int mixer_content(int x, int y, int w)
                 }
             UNLOCK();
         }
+        mix_controls |= 1u << MIXCTL_CLIP_GAIN;
         static double semis;
         if (!(drag.kind == D_NUM && drag.num == &semis)) semis = clip_semis(c);
         number((SDL_Rect){x + hw + 8, y, hw, 26}, "Pitch", &semis, -24, 24, 0.08, "%+.0f st");
         if (drag.kind != D_NUM && (int)lround(semis) != clip_semis(c))
             for (int i = 0; i < P.nclips; i++)
                 if (csel[i]) clip_variant(i, (int)lround(semis), clip_rev(&P.clips[i]));
+        mix_controls |= 1u << MIXCTL_CLIP_PITCH;
         y += rh;
         c = &P.clips[selected];
         double fin = (double)c->fade_in / SR * 1000, fout = (double)c->fade_out / SR * 1000;
@@ -3382,42 +3428,79 @@ int mixer_content(int x, int y, int w)
             }
             UNLOCK();
         }
+        mix_controls |= 1u << MIXCTL_CLIP_FADES;
         if (button((SDL_Rect){x + 2 * (tw + 8), y, tw, 26}, "Reverse", clip_rev(c))) {
             int rev = !clip_rev(c);
             for (int i = 0; i < P.nclips; i++)
                 if (csel[i]) clip_variant(i, clip_semis(&P.clips[i]), rev);
         }
+        mix_controls |= 1u << MIXCTL_CLIP_REVERSE;
         y += rh;
         text(x, y, "Drag the squares on a clip's top corners to fade it", DIM);
         y += font_h + 14;
         y = section(x, y, w, "PITCH BEND");
         y = clip_bend_editor(x, y, w);
+        mix_controls |= 1u << MIXCTL_CLIP_BEND;
     } else {
         text(x, y, "Click a clip, or drag a box around several", DIM);
         y += font_h + 14;
     }
+    return y;
+}
 
+/* Mixer > Track, and the console's Racks page: the target track's whole channel. */
+int track_page(int x, int y, int w)
+{
+    char buf[160], b2[48];
+    int hw = (w - 8) / 2, tw = (w - 16) / 3, rh = 34;
+    if (P.ntracks <= 0) return y;
+    if (sel_track < 0 || sel_track >= P.ntracks) sel_track = 0;
+    MixTarget tg;
+    mix_target(&tg);
+    if (tg.track < 0 || tg.track >= P.ntracks) tg.track = 0;
+    int pt = tg.track;
+    int multi = tg.from_selection && tg.ntracks > 1;
+    static Track before[MAX_TRACKS];
+    if (multi)
+        for (int i = 0; i < tg.ntracks; i++)
+            if (tg.tracks[i] >= 0 && tg.tracks[i] < P.ntracks) before[tg.tracks[i]] = P.tracks[tg.tracks[i]];
+    Track *t = &P.tracks[pt];
+
+    y = mixer_target_bar(x, y, w);
+    if (multi) {                                 /* say what is not mirrored */
+        char note[160];
+        snprintf(note, sizeof note, "The strip and rack edits above go to all %d tracks; instrument and macro links stay on %s.",
+                 tg.ntracks, P.tracks[pt].name);
+        y = wrapped(x, y, w, note, DIM) + 4;
     }
-    if (mixer_sub == 2) {
-    /* the selected track */
-    if (sel_track >= P.ntracks) sel_track = P.ntracks - 1;
-    Track *t = &P.tracks[sel_track];
     y = section(x, y, w, "TRACK");
-    fill((SDL_Rect){x, y + 4, 4, 18}, TRACK_COL[sel_track]);
-    track_dropdown((SDL_Rect){x + 10, y, w - 10, 26}, "Track ", &sel_track);
-    t = &P.tracks[sel_track];
+    fill((SDL_Rect){x, y + 4, 4, 18}, TRACK_COL[pt % MAX_TRACKS]);
+    int pick = pt;
+    if (track_dropdown((SDL_Rect){x + 10, y, w - 10, 26}, "Track ", &pick)) {
+        sel_track = pick;
+        if (tg.from_selection) {
+            mixer_smart = 0;
+            status("Effects aim at %s now; the selection is left alone", P.tracks[sel_track].name);
+        }
+        pt = sel_track;
+        t = &P.tracks[pt];
+        multi = 0;
+    }
+    mix_controls |= 1u << MIXCTL_TRACK_SELECT;
     y += rh;
     y = preset_row(x, y, w, PK_TRACK, t);
+    mix_controls |= 1u << MIXCTL_TRACK_PRESET;
     fnumber((SDL_Rect){x, y, hw, 26}, "Volume", &t->volume, 0, 1.5, 0.004, "%.2f");
     double *pd = fproxy(&t->pan);
     pan_text((float)*pd, b2, sizeof b2);
     number_text((SDL_Rect){x + hw + 8, y, hw, 26}, "Pan", pd, -1, 1, 0.005, b2);
     fcommit(&t->pan, pd);
+    mix_controls |= 1u << MIXCTL_TRACK_LEVELPAN;
     y += rh;
     {                                           /* automation overrides these while it has points */
         char au[120] = "";
         for (int p = 0; p < AUTO_PARAMS; p++)
-            if (auto_lane(&P, sel_track, p, NULL)) {
+            if (auto_lane(&P, pt, p, NULL)) {
                 if (au[0]) strncat(au, ", ", sizeof au - strlen(au) - 1);
                 strncat(au, AUTO_NAMES[p], sizeof au - strlen(au) - 1);
             }
@@ -3437,6 +3520,7 @@ int mixer_content(int x, int y, int w)
             t->filter = k;
             UNLOCK();
         }
+    mix_controls |= 1u << MIXCTL_TRACK_FILTER;
     y += rh;
     double *cp = fproxy(&t->cutoff);
     static double cpos;                         /* cutoff is dragged on a log scale */
@@ -3452,23 +3536,26 @@ int mixer_content(int x, int y, int w)
     static const char *EQN[3] = {"Low", "Mid", "High"};
     for (int k = 0; k < 3; k++)
         fnumber((SDL_Rect){x + k * (tw + 8), y, tw, 26}, EQN[k], &t->eq[k], -15, 15, 0.05, "%+.1f dB");
+    mix_controls |= 1u << MIXCTL_TRACK_EQ;
     y += rh;
     fnumber((SDL_Rect){x, y, hw, 26}, "Drive", &t->drive, 0, 1, 0.004, "%.2f");
     snprintf(buf, sizeof buf, P.fx.sc_source >= 0 ? "Duck (by %d)" : "Duck", P.fx.sc_source + 1);
-    double before = t->duck;
+    double before_duck = t->duck;
     fnumber((SDL_Rect){x + hw + 8, y, hw, 26}, buf, &t->duck, 0, 1, 0.004, "%.2f");
-    if (before == 0 && t->duck > 0 && P.fx.sc_source < 0) {     /* pick a sidechain source: the kick */
-        int src = sel_track == 0 ? 1 : 0;
+    if (before_duck == 0 && t->duck > 0 && P.fx.sc_source < 0) {     /* pick a sidechain source: the kick */
+        int src = pt == 0 ? 1 : 0;
         for (int k = 0; k < P.ntracks; k++)
-            if (k != sel_track && (strstr(P.tracks[k].name, "Kick") || strstr(P.tracks[k].name, "kick"))) src = k;
+            if (k != pt && (strstr(P.tracks[k].name, "Kick") || strstr(P.tracks[k].name, "kick"))) src = k;
         LOCK();
         P.fx.sc_source = src < P.ntracks ? src : -1;
         UNLOCK();
         status("Track %d now ducks this one: change it under Master effects", P.fx.sc_source + 1);
     }
+    mix_controls |= 1u << MIXCTL_TRACK_DRIVE_DUCK;
     y += rh;
     fnumber((SDL_Rect){x, y, hw, 26}, "Delay send", &t->delay_send, 0, 1, 0.004, "%.2f");
     fnumber((SDL_Rect){x + hw + 8, y, hw, 26}, "Reverb send", &t->reverb_send, 0, 1, 0.004, "%.2f");
+    mix_controls |= 1u << MIXCTL_TRACK_SENDS;
     y += rh + 8;
     y = section(x, y, w, "WIDTH AND COMPRESSOR");
     fnumber((SDL_Rect){x, y, hw, 26}, "Stereo width", &t->width, 0, 2, 0.004, "%.2f");
@@ -3486,31 +3573,79 @@ int mixer_content(int x, int y, int w)
     fnumber((SDL_Rect){x + tw + 8, y, tw, 26}, "Release", &t->comp_release, 20, 2000, 2, "%.0f ms");
     {
         LOCK();
-        float gr = mixer_track_gr(MX, sel_track);
+        float gr = mixer_track_gr(MX, pt);
         UNLOCK();
         snprintf(buf, sizeof buf, "-%.1f dB", gr);
         text(x + 2 * (tw + 8) + 6, y + 6, t->comp_on ? buf : "", gr > 0.1f ? HEAD : DIM);
     }
+    mix_controls |= 1u << MIXCTL_TRACK_WIDTH_COMP;
     y += rh;
     text(x, y, "Width 0 is mono, 1 as it is, 2 twice as wide.", DIM);
     y += font_h + 14;
     y = section(x, y, w, "INSTRUMENT");
     y = instrument_section(x, y, w, t);
+    mix_controls |= 1u << MIXCTL_TRACK_INSTRUMENT;
+
+    MasterFx *fx = &P.fx;
+    y = section(x, y, w, "PLAY IT LIVE");
+    fnumber((SDL_Rect){x, y, hw, 26}, "Bend range", &fx->bend_range, 1, 24, 0.05, "%.0f st");
+    SDL_Rect meter = {x + hw + 8, y + 4, hw, 18};
+    fill(meter, PANEL2);
+    int mid = meter.x + meter.w / 2;
+    int bx = mid + (int)(P.bend * meter.w / 2);
+    fill((SDL_Rect){bx < mid ? bx : mid, meter.y, abs(bx - mid) + 1, meter.h}, ACCENT);
+    snprintf(buf, sizeof buf, "bend %+.1f st", P.bend * fx->bend_range);
+    text_center(meter, buf, TEXT);
+    line(mid, meter.y - 3, mid, meter.y, DIM);
+    line(mid, meter.y + meter.h, mid, meter.y + meter.h + 3, DIM);
+    y += rh;
+    SDL_Rect mw = {x + hw + 8, y + 4, hw, 18};
+    fill(mw, PANEL2);
+    fill((SDL_Rect){mw.x, mw.y, (int)(mw.w * P.modwheel), mw.h}, TRACK_COL[3]);
+    text_center(mw, "mod wheel", TEXT);
+    snprintf(buf, sizeof buf, "opens track %d's filter", P.inst_track + 1);
+    text(x, y + 6, buf, DIM);
+    y += rh;
+    text(x, y, "The pitch wheel (or a controller stick: Settings > Input)", DIM);
+    text(x, y + font_h + 2, "bends pads and the instrument live.", DIM);
+    y += font_h + 2;
+    text(x, y + font_h + 2, "Set the instrument's track (Pads pane) to a filter,", DIM);
+    text(x, y + 2 * font_h + 4, "then push the mod wheel up to open it.", DIM);
+    y += 3 * font_h + 12;
+    mix_controls |= 1u << MIXCTL_TRACK_LIVE;
+
     y = section(x, y, w, "OUTPUT AND SENDS");
     y = output_section(x, y, w, t);
+    mix_controls |= 1u << MIXCTL_TRACK_OUTPUT;
     y = section(x, y, w, "EFFECT RACK");
     y = wrapped(x, y, w, "Effects after the strip above, in order: add, turn off, reorder or take out. Macros can "
                          "turn their knobs.", DIM) + 4;
-    y = rack_editor(x, y, w, &t->rack, sel_track);
+    y = rack_editor(x, y, w, &t->rack, pt);
+    mix_controls |= 1u << MIXCTL_TRACK_RACK;
     y += 4;
     y = section(x, y, w, "MACROS");
-    y = macros_section(x, y, w, t);
+    y = macros_section(x, y, w, t, pt);
+    mix_controls |= 1u << MIXCTL_TRACK_MACROS;
     y += 8;
 
+    if (multi) {                                /* the same changes on every selected track */
+        LOCK();
+        for (int i = 0; i < tg.ntracks; i++) {
+            int tr = tg.tracks[i];
+            if (tr == pt || tr < 0 || tr >= P.ntracks) continue;
+            mixer_track_mirror(&before[pt], &P.tracks[pt], &P.tracks[tr]);
+        }
+        UNLOCK();
     }
+    return y;
+}
+
+/* Mixer > Effects, and the console's Effects page: the effects shared by every track. */
+int effects_page(int x, int y, int w)
+{
+    char buf[160];
+    int hw = (w - 8) / 2, tw = (w - 16) / 3, rh = 34;
     MasterFx *fx = &P.fx;
-    if (mixer_sub == 3) {
-    /* shared effects */
     y = section(x, y, w, "DELAY");
     y = preset_row(x, y, w, PK_DELAY, NULL);
     int dw = (w - 7 * 4) / 8;
@@ -3533,12 +3668,16 @@ int mixer_content(int x, int y, int w)
     snprintf(buf, sizeof buf, "%.0f ms at %.0f BPM", DELAY_BEATS[fx->delay_div] * 60000.0 / P.bpm, P.bpm);
     text(x + 132, y + 6, buf, DIM);
     y += rh + 8;
+    mix_controls |= 1u << MIXCTL_FX_DELAY;
+
     y = section(x, y, w, "REVERB");
     y = preset_row(x, y, w, PK_REVERB, NULL);
     fnumber((SDL_Rect){x, y, tw, 26}, "Size", &fx->reverb_size, 0, 1, 0.004, "%.2f");
     fnumber((SDL_Rect){x + tw + 8, y, tw, 26}, "Damping", &fx->reverb_damp, 0, 1, 0.004, "%.2f");
     fnumber((SDL_Rect){x + 2 * (tw + 8), y, tw, 26}, "Level", &fx->reverb_level, 0, 1.5, 0.004, "%.2f");
     y += rh + 8;
+    mix_controls |= 1u << MIXCTL_FX_REVERB;
+
     y = section(x, y, w, "SIDECHAIN");
     {                                           /* off, or which track ducks the others */
         static char names[MAX_TRACKS + 1][48];
@@ -3561,6 +3700,7 @@ int mixer_content(int x, int y, int w)
     y += rh;
     text(x, y, "Tracks with Duck above 0 dip whenever the source hits", DIM);
     y += font_h + 16;
+    mix_controls |= 1u << MIXCTL_FX_SIDECHAIN;
 
     y = section(x, y, w, "MASTER: LOUDNESS AND PEAKS");
     {                                           /* one click to a finished sound, then the details */
@@ -3616,37 +3756,31 @@ int mixer_content(int x, int y, int w)
         y += font_h + 8;
         y = loudness_readout(x, y, w);
         y += 8;
+        mix_controls |= 1u << MIXCTL_FX_MASTER;
     }
+    return y;
+}
 
-    }
-    if (mixer_sub == 4) y = buses_tab(x, y, w);
-    if (mixer_sub == 5) {
-    y = section(x, y, w, "LIVE CONTROLS");
-    fnumber((SDL_Rect){x, y, hw, 26}, "Bend range", &fx->bend_range, 1, 24, 0.05, "%.0f st");
-    SDL_Rect meter = {x + hw + 8, y + 4, hw, 18};
-    fill(meter, PANEL2);
-    int mid = meter.x + meter.w / 2;
-    int bx = mid + (int)(P.bend * meter.w / 2);
-    fill((SDL_Rect){bx < mid ? bx : mid, meter.y, abs(bx - mid) + 1, meter.h}, ACCENT);
-    snprintf(buf, sizeof buf, "bend %+.1f st", P.bend * fx->bend_range);
-    text_center(meter, buf, TEXT);
-    line(mid, meter.y - 3, mid, meter.y, DIM);
-    line(mid, meter.y + meter.h, mid, meter.y + meter.h + 3, DIM);
-    y += rh;
-    SDL_Rect mw = {x + hw + 8, y + 4, hw, 18};
-    fill(mw, PANEL2);
-    fill((SDL_Rect){mw.x, mw.y, (int)(mw.w * P.modwheel), mw.h}, TRACK_COL[3]);
-    text_center(mw, "mod wheel", TEXT);
-    snprintf(buf, sizeof buf, "opens track %d's filter", P.inst_track + 1);
-    text(x, y + 6, buf, DIM);
-    y += rh;
-    text(x, y, "The pitch wheel (or a controller stick: Settings > Input)", DIM);
-    text(x, y + font_h + 2, "bends pads and the instrument live.", DIM);
-    y += font_h + 2;
-    text(x, y + font_h + 2, "Set the instrument's track (Pads pane) to a filter,", DIM);
-    text(x, y + 2 * font_h + 4, "then push the mod wheel up to open it.", DIM);
-    y += 3 * font_h + 12;
-    }
+int mixer_content(int x, int y, int w)
+{
+    static const char *const SUBS[MIXPAGE_COUNT] = {"Levels", "Track", "Clips", "Effects", "Buses"};
+    if (mixer_sub == 5) mixer_sub = MIXPAGE_TRACK;   /* 0.10.0's Live page moved into Track */
+    if (mixer_sub < 0 || mixer_sub >= MIXPAGE_COUNT) mixer_sub = MIXPAGE_LEVELS;
+    /* A sub-tab double-clicked opens the Mixer page in a window, on that tab: Effects, say, on its
+     * own. The window draws the page, so it can still be moved to another tab from there. */
+    for (int i = 0; i < MIXPAGE_COUNT; i++)
+        if (lpress && ldouble && hit(subtab_rect(x, y, w, MIXPAGE_COUNT, i))) {
+            mixer_sub = i;
+            pane_pop_open(RI_MIXER);
+            lpress = 0;
+        }
+    y = subtabs(x, y, w, SUBS, MIXPAGE_COUNT, &mixer_sub);
+    y = wrapped(x, y, w, mixer_page_about(mixer_sub), DIM) + 2;
+    if (mixer_sub == MIXPAGE_LEVELS) y = levels_tab(x, y, w);
+    else if (mixer_sub == MIXPAGE_TRACK) y = track_page(x, y, w);
+    else if (mixer_sub == MIXPAGE_CLIPS) y = clips_page(x, y, w);
+    else if (mixer_sub == MIXPAGE_EFFECTS) y = effects_page(x, y, w);
+    else if (mixer_sub == MIXPAGE_BUSES) y = buses_tab(x, y, w);
     return y;
 }
 

@@ -946,7 +946,7 @@ void track_headers(void)
         SDL_Rect name_r = {L.left + 4, y, L.head - 92, L.lane_h - 16};
         if (drag.kind == D_NONE && hit(name_r) && lpress) {      /* pick it for the Mixer pane */
             sel_track = t;
-            if (panel_shown(RI_MIXER)) mixer_sub = 2;
+            if (panel_shown(RI_MIXER)) mixer_sub = MIXPAGE_TRACK;
             lpress = 0;
         }
         SDL_Rect m = {L.left + L.head - 58, by, 22, bh}, s = {L.left + L.head - 32, by, 22, bh};

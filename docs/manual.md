@@ -341,16 +341,25 @@ and isn't dropped; a single note, an interval or a five- or six-note scale works
 
 ## Mixing
 
-**Mixer** (or F3) has six pages:
+**Mixer** (or F3) has five pages, each one a job, with a line under the tabs saying what the open
+page is for:
 
 | Page | What's there |
 |---|---|
-| Levels | Every track's fader (in dB, with its meter), pan, mute and solo, then the buses, the master and the loudness. Drag a fader or use the wheel over it (half a dB a notch, Shift for a tenth); double-click puts it back to 0 dB. A fader whose volume is automated follows its lane. Click a name for that track's effects |
-| Clip | Gain, pitch, fades and reverse for the selected clips, and a pitch bend drawn over them |
-| Track | Volume, pan, a filter (low-, high- or band-pass with cutoff and resonance), 3-band EQ, drive, how much it ducks, its sends to the delay and reverb, its stereo width (0 mono to 2 twice as wide) and its own compressor (threshold, ratio, attack, release, makeup, and how hard it's working). Below them: where the track plays (its **Output**), its sends to your buses, its **effect rack** and its macros |
+| Levels | Every track's fader (in dB, with its meter), pan, mute and solo, then the buses, the master and the loudness. Drag a fader or use the wheel over it (half a dB a notch, Shift for a tenth); double-click puts it back to 0 dB. A fader whose volume is automated follows its lane. Click a name for its track, or a bus for its controls |
+| Track | The track the next effect goes to. Volume, pan, a filter (low-, high- or band-pass with cutoff and resonance), 3-band EQ, drive, how much it ducks, its sends to the delay and reverb, its stereo width (0 mono to 2 twice as wide) and its own compressor (threshold, ratio, attack, release, makeup, and how hard it's working). Below them: the track's **Instrument**, its live controls (**Bend range** and the mod wheel), where it plays (its **Output**), its sends to your buses, its **effect rack** and its macros |
+| Clips | Gain, pitch, fades and reverse for the selected clips, and a pitch bend drawn over them |
 | Effects | The delay (in time with the tempo, 1/16 to 1/2 including dotted and triplet, feedback, tone, ping-pong), the reverb (size, damping), the sidechain (which track makes the others duck), and the master: **Off**, **Glue** or **Loud**, or set the compressor and the limiter's ceiling yourself, with a loudness meter |
 | Buses | The Delay and Reverb buses and your own, each with a level, pan, mute and an effect rack |
-| Live | How far pitch bend goes; the mod wheel opens the filter on the instrument's track |
+
+**What an effect edits.** The Track page follows the edit target, shown at its top: *EFFECTS GO TO*.
+When clips are selected, that is the track holding them; when notes are selected in the piano roll,
+it is the track of the clip being edited; with nothing selected it is the selected track (click a
+track's name in the timeline or Levels). Select clips on several tracks and the page shows the one
+clicked last while rack additions go to every one of those tracks and strip/rack edits are mirrored
+onto them; instruments and macro links stay with the shown track. The **Aim: track / Aim:
+selection** button switches between the selection and the selected track, and the line under it
+says exactly which track will change.
 
 **The effect rack.** After a track's fixed strip comes a rack of up to eight effects, played in
 order: **EQ** (low shelf, mid peak, high shelf), **Filter** (low-, high- or band-pass), **Drive**,
@@ -400,7 +409,7 @@ A linked setting follows its macro instead of its own box. Name a macro by typin
 can be automated (the track's A lane lists them by name), and they're saved with presets, so a preset
 like Warm tape comes with a "Warmth" knob.
 
-**Pitch bend.** Mixer > Clip draws a pitch curve over the selected clip: any clip, whether audio,
+**Pitch bend.** Mixer > Clips draws a pitch curve over the selected clip: any clip, whether audio,
 notes or drums. Drag across the curve to draw the pitch, from 12 semitones down to 12 up (24 once you
 need it); hold Shift for whole semitones, right-click or Ctrl+drag to rub a bend out. Or start from
 **Scoops** or **Fall-offs** (on each note of a note clip, or the clip's start or end), **Vibrato**,
@@ -411,10 +420,23 @@ voices and instruments best) or **Tape** (the speed moves with the pitch, like a
 The curve belongs to the clip: it moves, trims and splits with it, and copies share it until you
 bend one of them.
 
-**The mixing console** (the button at the top of Levels, or ☰ > Mixing console) opens in its own
-window you can put anywhere, even another screen: a strip a track, side by side, with EQ, compressor,
-width, sends, pan, a tall fader and meter, mute and solo; a strip a bus after them; and a master strip with Off / Glue / Loud,
-how hard the master is working, the loudness and the master fader. Esc closes it.
+**The mixing console** (the button at the top of Levels, or ☰ > Mixing console) is the expanded view:
+it opens in its own window you can put anywhere, even another screen, and keeps the master strip
+(Off / Glue / Loud, how hard it is working, the loudness and the master fader) on screen whatever
+page it is on. Its pages are:
+
+- **Channels**: a wide strip a track, side by side, with EQ, compressor, width and sends labelled,
+  pan, a tall fader and meter, mute and solo, and an **FX** button to open that channel's whole rack;
+  a strip a bus after them.
+- **Buses**: every bus, and the selected bus's level, pan, mute, sends and effect rack.
+- **Racks**: the target track's whole channel (strip, instrument, output, rack and macros) with room
+  for every knob. It is the Mixer's Track page, in the bigger window.
+- **Effects**: the shared delay, reverb, sidechain and master controls, roomy.
+
+The console opens on the page matching the Mixer pane (Levels to Channels, Track to Racks, Effects
+to Effects, Buses to Buses) and then keeps its own page as you move around it, so switching the
+inline pane does not yank the console away from what you are doing. Both views edit the same track,
+bus and selection. Esc closes it.
 
 Tracks with effects show `fx` under their name, and every track has a level meter. What you export
 sounds exactly like what you hear, including the delay and reverb dying away after the last note.
@@ -440,8 +462,8 @@ sounds exactly like what you hear, including the delay and reverb dying away aft
 - **Rebinding:** select a pad, press **Learn input**, then press any key, controller button, stick,
   trigger, MIDI note or knob.
 - **Pitch bend:** a MIDI pitch wheel, or a controller stick (the right stick's up/down to start
-  with; choose another or turn it off in Settings > Input). It springs back to centre; Mixer >
-  Live sets how far it bends.
+  with; choose another or turn it off in Settings > Input). It springs back to centre; **Bend
+  range** on the Mixer's Track page sets how far it bends.
 - **Instrument:** a MIDI keyboard plays a chosen sound at every pitch. On a piano keyboard, press
   **Stop MIDI notes triggering pads** in Settings > Input so every key plays the instrument.
 - **Recording:** press **Rec** (it starts the song, after a count-in if one is set) and play along.

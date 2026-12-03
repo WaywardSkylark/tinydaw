@@ -5,6 +5,48 @@ what was decided along the way. Newest first. It's here to give context to whoev
 next. The manual (`docs/manual.md`) says how things work for users; this says why they're built the
 way they are.
 
+## Unreleased
+
+### 2026-12-02: Mixer pages regrouped, smart track, and a roomier console
+
+Asked for: tabs simplified without losing anything, an expanded mixing console, and effects aimed at
+the selected clips/notes when there is a selection and at the selected track otherwise.
+
+- **Pages:** six tabs became five, one job each: **Levels** (all faders/meters, buses, master,
+  loudness), **Track** (the target track: strip, instrument, output/sends, rack, macros, and the
+  live controls that used to be the Live tab), **Clips** (the old Clip page), **Effects** (shared
+  delay, reverb, sidechain, master) and **Buses**. Each page has a one-line description under the
+  tabs (`mixer_page_about`); `MIXPAGE_*` names the indices. Live's Bend range and mod wheel moved to
+  Track > PLAY IT LIVE; nothing moved out of reach. A sub-tab double-click still opens that page in
+  its own window.
+- **Smart track (`mix_target`, console.c):** notes selected in the roll come first, then selected
+  clips; the target is the track that holds them (with a multi-track selection, the clip clicked
+  last is the primary and the tracks list holds every one). With nothing selected the target is
+  `sel_track`. The Track page's rack editor and strip edit that track, so an effect action follows
+  the selection. A multi-track selection is a target set: `mixer_track_mirror` copies the primary's
+  changed strip fields and rack edit to the others (an identical rack is copied whole; a different
+  one gets the matching slots' knobs and any appended effect). Instruments and macro links are
+  per-track and are not mirrored. `mixer_target_bar` on the Track page (and the console's Racks
+  page) says "EFFECTS GO TO <track>", says whether that is the selection or the track, and offers
+  **Aim: track / Aim: selection**. `mixer_add_effect` is the same routing for actions and tests.
+- **Console (console.c):** it has its own pages: **Channels** (strips 96 -> 136 px, labelled EQ /
+  COMPRESSOR / WIDTH AND SENDS, pan, tall fader, M/S, an FX button to the channel, buses after the
+  tracks), **Buses** (every bus and the selected bus's level/pan/sends/rack, wide), **Racks** (the
+  Track page in full, roomy) and **Effects** (the shared effects page, roomy). The master strip is
+  pinned on every page. Pages are independent of the pane's after opening (the window is its own
+  canvas) but it is seeded from the pane's page the first time, and both edit the same track, bus
+  and target. Forms scroll with the wheel; Channels scrolls sideways as before.
+- **Tests:** 26 new checks (623 -> 649): every page draws, changes nothing while merely looked at,
+  and the `MIXCTL_*` inventory proves the five pages still cover every control group the six tabs
+  had; target picks selection (clips and roll notes), the selected track, and a multi-track set;
+  the Aim switch; an effect action lands on the selection's track and undoes in one step; adding on
+  two tracks hits both; mirroring a strip and rack edit; the console opens on the matching page,
+  keeps the master on screen on all four pages, has strips at least 120 px wide, and draws the
+  Racks/Buses content.
+- **Left out:** plugin parameter sliders are not mirrored across a multi-track selection (each
+  track has its own plugin instance); instrument choice and macro links stay with the shown track,
+  as the target bar's note says. The pane and console deliberately keep separate page state.
+
 ## 0.10.0 (released 2026-12-02)
 
 ### 2026-12-02: Draw your music: a canvas that writes notes, or one cycle of a sound

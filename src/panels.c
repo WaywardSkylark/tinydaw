@@ -2189,7 +2189,7 @@ int settings_content(int x, int y, int w)
         y += 36;
         text(x, y, "Push the stick to bend pads and the instrument like a", DIM);
         text(x, y + font_h + 2, "pitch wheel; it springs back when you let go. Set how", DIM);
-        text(x, y + 2 * (font_h + 2), "far it bends with Bend range in Mixer > Live.", DIM);
+        text(x, y + 2 * (font_h + 2), "far it bends with Bend range in Mixer > Track.", DIM);
         y += 3 * (font_h + 2) + 12;
         break;
     case 3: {

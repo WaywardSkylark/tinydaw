@@ -522,6 +522,7 @@ int main(int argc, char **argv)
             for (int i = 0; i < P.nclips; i++)
                 if (P.clips[i].track == 3) {
                     selected = i;
+                    csel[i] = 1;                 /* so the Mixer's smart target shows the selection */
                     break;
                 }
             P.tracks[3].filter = FILT_LOW;

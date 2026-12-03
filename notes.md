@@ -5,7 +5,7 @@ what was decided along the way. Newest first. It's here to give context to whoev
 next. The manual (`docs/manual.md`) says how things work for users; this says why they're built the
 way they are.
 
-## Unreleased
+## 0.10.4 (released 2026-12-02)
 
 ### 2026-12-02: Mixer pages regrouped, smart track, and a roomier console
 

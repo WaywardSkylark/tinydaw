@@ -676,10 +676,10 @@ void session_header(void)                 /* the rows above the tracks, at the l
 
 void session_grid(void)
 {
-    SDL_Rect area = {L.tl_x, L.top, L.tl_w, H - L.top - L.status};
+    SDL_Rect area = {L.tl_x, L.top, L.tl_w, L.bottom - L.top};
     fill(area, BG);
     int ctl = 58;                                /* the stop and back-to-timeline column */
-    int gx = L.tl_x + ctl, gw = W - gx;
+    int gx = L.tl_x + ctl, gw = L.right - gx;
     int cw = P.nscenes ? (gw - 4) / P.nscenes : 120;
     cw = cw < 104 ? 104 : cw > 170 ? 170 : cw;
     int maxs = P.nscenes * cw - gw;
@@ -720,7 +720,7 @@ void session_grid(void)
         {"All timeline", 104, "Every track goes back to playing the timeline"},
         {"From sections", 126, "A scene for each of the song's sections, each track looping its part"}};
     for (int k = 0; k < 3; k++) {
-        if (x + more[k].w > W - 4) break;
+        if (x + more[k].w > L.right - 4) break;
         SDL_Rect b = {x, y, more[k].w, 28};
         tip(b, "%s", more[k].tipt);
         if (button(b, more[k].label, 0)) {
@@ -734,8 +734,8 @@ void session_grid(void)
     /* the scene headers */
     SDL_Rect sh = {L.tl_x, L.top + L.ruler, L.tl_w, L.arr + L.chd};
     fill(sh, tone(PANEL, 0.9f));
-    line(L.tl_x, sh.y + sh.h - 1, W, sh.y + sh.h - 1, LINE);
-    SDL_Rect clip_r = {gx, L.top, gw, H - L.top - L.status};
+    line(L.tl_x, sh.y + sh.h - 1, L.right, sh.y + sh.h - 1, LINE);
+    SDL_Rect clip_r = {gx, L.top, gw, L.bottom - L.top};
     if (!P.nscenes)
         text_clip(sh, gx + 8, sh.y + (sh.h - font_h) / 2, "No scenes yet: From sections makes one per section, or + beside SCENES adds one",
                   tone(DIM, 0.8f));
@@ -893,7 +893,7 @@ void session_grid(void)
             }
         }
         SDL_RenderSetClipRect(ren, NULL);
-        line(L.tl_x, ty + th - 1, W, ty + th - 1, tone(LINE, 0.7f));
+        line(L.tl_x, ty + th - 1, L.right, ty + th - 1, tone(LINE, 0.7f));
     }
     if (drag.kind == D_SLOT && abs(mx - drag.sx) + abs(my - drag.sy) > 4) {   /* a slot being dragged */
         int ft = drag.clip / MAX_SCENES, fs = drag.clip % MAX_SCENES;
@@ -934,11 +934,11 @@ void timeline(void)
 
     /* beat grid and bar numbers, by the tempo map */
     TlGrid tg = {area, L.top};
-    grid_walk(L.tl_x, W, 0, tl_grid_fn, &tg);
+    grid_walk(L.tl_x, L.right, 0, tl_grid_fn, &tg);
     for (int i = 0; i < P.nchanges; i++) {       /* tempo / time signature changes: a flag each */
         const MeterChange *mc = &P.changes[i];
         int x = (int)frame_to_x(meter_bar_frame(&P, mc->bar));
-        if (x < L.tl_x - 80 || x > W) continue;
+        if (x < L.tl_x - 80 || x > L.right) continue;
         char lab[32], num[12];
         snprintf(num, sizeof num, "%d", mc->bar + 1);
         snprintf(lab, sizeof lab, "%.0f %d/%d", mc->bpm, mc->num, mc->den);
@@ -962,8 +962,8 @@ void timeline(void)
     time_scale((SDL_Rect){L.tl_x, L.top + 24, L.tl_w, L.ruler - 24});
     arranger_strip();
     chord_strip();
-    line(L.tl_x, L.top + 24, W, L.top + 24, tone(LINE, 0.8f));
-    line(L.tl_x, L.top + L.ruler - 1, W, L.top + L.ruler - 1, LINE);
+    line(L.tl_x, L.top + 24, L.right, L.top + 24, tone(LINE, 0.8f));
+    line(L.tl_x, L.top + L.ruler - 1, L.right, L.top + L.ruler - 1, LINE);
 
     /* clips, automation and what's being dragged: only in the lanes (rows scrolled away don't show) */
     SDL_RenderSetClipRect(ren, &lanes_clip);
@@ -971,7 +971,7 @@ void timeline(void)
     for (int i = 0; i < P.nclips; i++) {
         const Clip *c = &P.clips[i];
         SDL_Rect r = clip_rect(c);
-        if (r.x > W || r.x + r.w < L.tl_x || !track_shown(c->track)) continue;
+        if (r.x > L.right || r.x + r.w < L.tl_x || !track_shown(c->track)) continue;
         {
             char pos[48];
             pos_text(c->start, pos, sizeof pos);
@@ -988,7 +988,7 @@ void timeline(void)
         fill((SDL_Rect){r.x, r.y, r.w, font_h + 4}, wash(col, 0.78f));
         const Sample *s = &P.samples[c->sample];
         int body_y = r.y + font_h + 4, body_h = r.h - font_h - 4, mid = body_y + body_h / 2;
-        int px0 = r.x > L.tl_x ? r.x : L.tl_x, px1 = r.x + r.w < W ? r.x + r.w : W;
+        int px0 = r.x > L.tl_x ? r.x : L.tl_x, px1 = r.x + r.w < L.right ? r.x + r.w : L.right;
         float wave_gain = c->gain_db == 0 ? 1 : powf(10, c->gain_db / 20);
         Col wave = theme_light ? shade(col, 0.62f) : col;
         SDL_SetRenderDrawColor(ren, wave.r, wave.g, wave.b, 255);
@@ -1086,12 +1086,12 @@ void timeline(void)
 
     /* playhead */
     int phx = (int)frame_to_x(P.playhead);
-    if (phx >= L.tl_x && phx < W) {
+    if (phx >= L.tl_x && phx < L.right) {
         line(phx, L.top, phx, area.y + area.h, HEAD);
         fill((SDL_Rect){phx - 5, L.top, 11, 8}, HEAD);
         char tb[24];                            /* the playhead's time, on the time scale */
         fmt_clock((double)P.playhead / SR, 1, tb, sizeof tb);
-        int tw = text_w(tb) + 8, tx = phx + 4 + tw > W ? phx - 4 - tw : phx + 4;
+        int tw = text_w(tb) + 8, tx = phx + 4 + tw > L.right ? phx - 4 - tw : phx + 4;
         fill((SDL_Rect){tx, L.top + 26, tw, font_h + 2}, HEAD);
         text(tx + 4, L.top + 27, tb, DARK);
     }

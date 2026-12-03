@@ -467,6 +467,7 @@ int vis_open;                    /* the Visualizer pane: spectrum, scope, meters
 int show_open;                   /* the full-screen show */
 int show_scene, show_cycle = 1;  /* 0 = blobs, 1.. = scenes.c's scene show_scene - 1 */
 double show_each = 24, show_clock, show_started[SCENE_COUNT + 1];
+int inspector_open;
 int sounds_open = 1;             /* the Create panel: the library and everything that makes sounds and parts */
 int lib_badge;                   /* sounds added since the Create panel was last opened */
 Uint32 lib_badge_at;
@@ -646,40 +647,16 @@ void mouse_logical(int *x, int *y)
 void layout(void)
 {
     logical_size(ren, &W, &H);
-    L.top = 48;
+    L.top = UI_TOP + WS_TAB_H;          /* the centre's tab row sits just under the transport bar */
     L.head = 170;
     L.ruler = 44;                       /* bar numbers above, minutes:seconds below */
     L.status = 26;
     L.sb = roll_clip < 0 && !session_view ? 10 : 0;   /* the timeline's horizontal scrollbar */
-    L.pane_x = 70;                      /* RAIL_W: the category rail is on the far left */
-    panes_fix();
-    int pf = panel_focused();
-    L.pane_w = pf >= 0 ? panel_width(pf, 1) : 0;
-    L.pane2_w = pf >= 0 && pane_other >= 0 ? panel_width(pane_other, 1) : 0;
-    int over = RAIL_W + L.pane_w + L.pane2_w + (L.pane2_w ? TL_MIN_TWO : TL_MIN_ONE) - W;   /* widened panels give the room back first */
-    if (over > 0 && L.pane2_w) {
-        int give = L.pane2_w - panel_width(pane_other, 0);
-        give = give < over ? give : over;
-        L.pane2_w -= give;
-        over -= give;
-    }
-    if (over > 0 && L.pane_w) {
-        int give = L.pane_w - panel_width(pf, 0);
-        L.pane_w -= give < over ? give : over;
-    }
-    if (L.pane2_w && !pane_other_right) {
-        L.pane2_x = L.pane_x;
-        L.pane_x += L.pane2_w;
-    } else {
-        L.pane2_x = L.pane_x + L.pane_w;
-    }
-    L.left = RAIL_W + L.pane_w + L.pane2_w;
-    L.tl_x = L.left + L.head;
-    L.tl_w = W - L.tl_x;
     L.arr = 22;                         /* the arranger strip: the song's sections */
     L.chd = 24;                         /* the chord track, under it */
-    L.lanes_y = L.top + L.ruler + L.arr + L.chd;
-    int avail = H - L.lanes_y - L.status - L.sb, nopen = 0;
+    ws_solve();                         /* the workspace's cells, and the L fields for the centre */
+    L.lanes_y = ws_center.y + L.ruler + L.arr + L.chd;
+    int avail = L.bottom - L.lanes_y - L.sb, nopen = 0;
     for (int t = 0; t < P.ntracks; t++) nopen += auto_open[t] != 0;
     L.auto_h = nopen ? avail / (P.ntracks + nopen) : 0;   /* a lane gets a row's share, within reason */
     if (nopen && L.auto_h < 58) L.auto_h = 58;
@@ -694,7 +671,7 @@ void layout(void)
     if (lane_first < 0) lane_first = 0;
 }
 
-int lanes_bottom(void) { return H - L.status - L.sb; }
+int lanes_bottom(void) { return L.bottom - L.sb; }
 
 void lanes_scroll(int rows)
 {
@@ -1078,9 +1055,11 @@ void group_remember(void)
 /* the library list is showing and the pointer is over it (a drop target for clips) */
 int over_library(void)
 {
-    if (my < L.top || my >= H - L.status || sounds_sub != 0) return 0;
-    if (sounds_open && L.pane_w && mx >= L.pane_x && mx < L.pane_x + L.pane_w) return 1;
-    return pane_other == RI_SOUNDS && L.pane2_w && mx >= L.pane2_x && mx < L.pane2_x + L.pane2_w;
+    if (!sounds_open || sounds_sub != 0) return 0;
+    int d = ws_dock_of(RI_SOUNDS);
+    if (d < 0 || !ws.vis[d] || ws_body[d].w <= 0) return 0;
+    return mx >= ws_body[d].x && mx < ws_body[d].x + ws_body[d].w && my >= ws_body[d].y &&
+           my < ws_body[d].y + ws_body[d].h;
 }
 
 void group_place(long df, int dt)

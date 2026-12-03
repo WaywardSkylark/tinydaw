@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "workspace.h"
 /* the microphone (see "the microphone", further down) */
 #define CAP_RING (1 << 20)                  /* frames: about 20 s at 48 kHz */
 typedef struct { unsigned w; long playhead; int playing; } T_cap_marks;
@@ -59,14 +60,14 @@ typedef struct { SDL_Rect r; char s[40]; } T_tlog;
 enum { D_NONE, D_LIBPEND, D_LIB, D_MOVE, D_TRIML, D_TRIMR, D_PLAYHEAD, D_LOOP, D_NUM, D_NOTE, D_TVOL, D_BEAT,
        D_FADEIN, D_FADEOUT, D_BAND, D_SCROLL, D_SCROLLH, D_AUTO, D_NMOVE, D_NLEN, D_NBAND, D_VEL, D_SLIDE, D_ED, D_FADER,
        D_DRUM, D_SEC, D_SECNEW, D_SECEND, D_BEND, D_BENDX, D_CHD, D_CHDNEW, D_CHDEND, D_CBEND, D_CBENDX, D_SLOT, D_SCENE,
-       D_PART, D_TH, D_THPEND, D_NFIN, D_NFOUT };
+       D_PART, D_TH, D_THPEND, D_NFIN, D_NFOUT, D_DOCKTAB, D_SPLIT };
 /* Pop-out windows: the clip editor, the mixing console, and any page of the left column. Each has
  * its own renderer and mouse; a drag belongs to the window it started in (drag_pop, -1 = the main
  * window). A pane's window draws that pane's own code, filling the window. */
 typedef struct { int mx, my, ldown, lpress, lrel, rpress, wheel_x, wheel_y, ldouble; } PopIn;
 typedef struct { SDL_Window *win; SDL_Renderer *ren; Uint32 id; PopIn in; } Pop;
 enum { POP_EDITOR, POP_MIXER, POP_SOUNDS, POP_THEORY, POP_PADS, POP_DRUMS, POP_MIXPANE, POP_VISUAL, POP_SETTINGS,
-       POP_PLUGINS, POP_CANVAS, NPOPS };
+       POP_PLUGINS, POP_CANVAS, POP_INSPECTOR, NPOPS };
 /* the drawing canvas: what a stroke makes */
 enum { CANVAS_ROLL, CANVAS_WAVE };
 #define ewin (pops[POP_EDITOR].win)
@@ -90,11 +91,13 @@ typedef struct {
     char label[80];
 } T_thdrag;
 typedef struct { int top, left, head, ruler, arr, chd, status, lane_h, auto_h, tl_x, tl_w, lanes_y, pane_x, pane_w, pane2_x,
-                 pane2_w, sb; } T_L;
+                 pane2_w, right, bottom, sb; } T_L;
 /* Theory pane state */
 #define PANE_W 480
 /* the rail, most used first (Ctrl+1..Ctrl+8 in this order); Settings stays last */
-enum { RI_SOUNDS, RI_MIXER, RI_DRUMS, RI_PLUGINS, RI_PADS, RI_THEORY, RI_VISUAL, RI_SETTINGS, RI_COUNT };
+enum { RI_SOUNDS, RI_MIXER, RI_DRUMS, RI_PLUGINS, RI_PADS, RI_THEORY, RI_VISUAL, RI_SETTINGS, RI_INSPECTOR,
+       RI_COUNT };
+#define RAIL_COUNT 8                 /* the rail's icons: every page but the Inspector */
 enum { COPY_NONE, COPY_SOUND, COPY_CLIPS, COPY_SLOT };
 /* ---------------------------------------------------------------- metronome */
 
@@ -259,10 +262,23 @@ typedef struct { float level, peak; Uint32 peak_at; int clipped; } Meter;
 #define SHOW_FADE 1.6
 /* ---------------------------------------------------------------- the rail and panels */
 
-/* A column of category buttons down the left. One panel is open beside it at a time; clicking
- * the open one again hides it and gives the timeline the room. */
-#define RAIL_W 70
+/* A strip of category icons down the left. Each opens (or hides) the dock its page lives in, and
+ * picks that page: the docks are the data model below. */
+#define RAIL_W 46
 #define RAIL_ITEM_H 56                   /* a rail button, and the room it takes */
+#define UI_TOP 48                        /* the transport bar's height: centre content starts below it */
+
+/* ---------------------------------------------------------------- the workspace (docks)
+
+ * The model and its API live in workspace.h (docs/dock-contract.md). What is here is the
+ * drawing side: the solved cells, the splitters, and the tab rows the dock bar draws. */
+extern SDL_Rect ws_cell[WS_DOCKS], ws_body[WS_DOCKS], ws_center;   /* solved by layout() */
+enum { WS_SP_RAIL, WS_SP_LEFT, WS_SP_RIGHT, WS_SP_BOTTOM, WS_SP_V, WS_SP_COUNT };
+extern SDL_Rect ws_split[WS_SP_COUNT];                             /* the draggable splitters */
+void ws_docks(void);                 /* splitters, tab rows, bodies, tab drags */
+void ws_center_tabs(void);           /* the centre's Arrangement / Piano roll / Session */
+void inspector_pane(void);           /* weak fallback until src/inspector.c is linked */
+extern int insp_kind, insp_track;    /* the fallback Inspector's state, for the self-test */
 typedef struct {
     int has, sample, from_pad;
     Pad pad;                            
@@ -375,7 +391,8 @@ extern int ldouble;
 extern int pads_sub, mixer_sub, vis_sub, settings_sub, sounds_sub;
 extern int pads_open;
 extern int drums_open;
-extern int plugins_open;         /* the Plugins pane: what was found, and what this song loads */
+extern int plugins_open;
+extern int inspector_open;         /* the Plugins pane: what was found, and what this song loads */
 extern int drum_cur;
 extern int drum_mode;
 extern int drums_scroll;
@@ -996,30 +1013,14 @@ const char *show_name(int k);
 void show_go(int k);
 void show_draw(void);
 void show_toggle(void);
-void open_panel(int which);
-void show_panel(int which);
-/* Two panels side by side: the focused one is the one whose RAIL_FLAG is set (everything that asks
- * "is the Mixer open?" sees that one); pane_other is drawn beside it with the flags swapped. */
-extern int pane_other, pane_other_right, pane_extra[RI_COUNT];
+void open_panel(int which);          /* the rail: toggle the dock that holds this pane */
+void show_panel(int which);          /* open its dock and pick it (never closes) */
+void open_beside(int which);         /* kept for the old callers: the same as show_panel now */
+int panel_focused(void);             /* the first shown page, for the old callers */
+int panel_shown(int which);          /* this page is the visible tab of its dock */
+void panes_hide_toggle(void);        /* Ctrl+B: hide every dock, or bring them back */
+extern int pane_extra[RI_COUNT];     /* no longer used: kept out of the layout model */
 #define PANE_EXTRA_MAX 320
-/* the narrowest the timeline gets beside one panel, and beside two (two fit a 1536-wide screen:
- * 1920 at 125%) */
-#define TL_MIN_ONE 520
-#define TL_MIN_TWO 400
-int panel_focused(void);
-int panel_width(int which, int with_extra);
-int panel_shown(int which);
-void panes_fix(void);
-void open_beside(int which);
-void pane_focus_other(void);
-void panes_hide_toggle(void);
-SDL_Rect pane_other_rect(void);
-void panes_edges(void);
-void panes_edge_mark(void);
-extern int pane_swapped;
-void pane_beside_run(void (*fn)(void));
-int panes_fit(int screen_px);
-void panes_check_room(int screen_px);
 void rail_icon(int kind, int cx, int cy, Col c);
 void rail(void);
 SDL_Rect panel_rect(void);
@@ -1347,6 +1348,7 @@ void console_draw(void);
 void mixwin_open(void);
 void mixwin_frame(void);
 void pane_pop_open(int ri);       /* a rail page (RI_*) in a window of its own */
+void pane_pop_close(int ri);      /* and closing it */
 void pane_pops_frame(void);
 void editor_post(void);
 void editor_frame(void);

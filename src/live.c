@@ -625,10 +625,10 @@ void pad_assign(int pad, int sample)
     status("Pad %d plays \"%s\"", pad + 1, P.samples[sample].name);
 }
 
-/* The pad under the pointer, or -1 (the Pads pane has to be open, or beside the one that is). */
+/* The pad under the pointer, or -1 (the Pads page has to be the one its dock shows). */
 int pad_at_mouse(void)
 {
-    if (!pads_open && pane_other != RI_PADS) return -1;
+    if (!pads_open) return -1;
     for (int i = 0; i < NPADS; i++)
         if (hit(pad_rects[i])) return i;
     return -1;

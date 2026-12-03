@@ -255,7 +255,10 @@ int levels_tab(int x, int y, int w)
                                                              : "Open the mixing console in its own window", 0))
         mixwin_open();
     y += 38;
-    int nw = 92, fx0 = x + nw + 58, fw = w - (fx0 - x) - 120;
+    int narrow = w < 420;                      /* a dock can be narrower than the old fixed pane */
+    int nw = narrow ? 70 : 92, panw = narrow ? 0 : 104;
+    int fx0 = x + nw + 58, fw = w - (fx0 - x) - (panw ? 120 : 20);
+    if (fw < 40) fw = 40;
     for (int t = 0; t < P.ntracks; t++) {
         Track *tr = &P.tracks[t];
         fill((SDL_Rect){x, y + 2, 4, 30}, TRACK_COL[t]);
@@ -274,7 +277,7 @@ int levels_tab(int x, int y, int w)
         meter_draw((SDL_Rect){fx0, y + 23, fw, 6}, &track_meter[t], 0);
         db_text(v, buf, sizeof buf);
         text(fx0 + fw + 8, y + 3, buf, TEXT);
-        pan_box((SDL_Rect){fx0 + fw + 8, y + 20, 104, 14}, "", t);
+        if (panw) pan_box((SDL_Rect){fx0 + fw + 8, y + 20, panw, 14}, "", t);
         y += 40;
     }
     mix_controls |= 1u << MIXCTL_LEVELS_TRACKS;
@@ -641,45 +644,13 @@ void editor_frame(void)
     pop_pass(POP_EDITOR, editor_post);
 }
 
-/* the panel the flags say is open, in L.pane_x/L.pane_w, and the wheel over it that nothing in it took */
-static void pane_draw(void)
-{
-    if (theory_open) theory_pane();
-    else if (pads_open) pads_pane();
-    else if (drums_open) drums_pane();
-    else if (plugins_open) plugins_pane();
-    else if (mixer_open) mixer_pane();
-    else if (vis_open) vis_pane();
-    else if (settings_open) settings_pane();
-    else if (sounds_open) sounds_pane();
-    if (wheel_y && drag.kind == D_NONE && L.pane_w && hit(panel_rect())) {
-        /* a wheel that no box or list in the panel took scrolls the panel (the panel
-         * takes it last, so number and note boxes can be stepped with the wheel) */
-        int *sc = theory_open ? &th_scroll : pads_open ? &pads_scroll : drums_open ? &drums_scroll
-                : plugins_open ? &plugins_scroll : mixer_open ? &mixer_scroll : vis_open ? &vis_scroll
-                : settings_open ? &settings_scroll : sounds_open && sounds_sub ? &sounds_scroll : NULL;
-        if (sc) *sc -= wheel_y * 48;           /* clamped when the pane is next drawn */
-        wheel_y = 0;
-    }
-}
-
 void frame(void)
 {
-    static int min_for = -1;            /* the pane needs a wider window (or the size changed) */
-    panes_fix();
-    if (pane_other >= 0 && !headless && !ui_offscreen) {   /* a saved pair, a bigger interface size, another screen */
-        static int room_for = -1;
-        int key = pane_other * 100000 + panel_focused() * 10000 + (int)(ui_user * 1000);
-        SDL_Rect b;
-        if (key != room_for && SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(win), &b) == 0) {
-            room_for = key;
-            panes_check_room(b.w);
-        }
-    }
-    int pf = panel_focused();
-    int need = 70 + (pf >= 0 ? panel_width(pf, 0) : 0) + (pf >= 0 && pane_other >= 0 ? panel_width(pane_other, 0) : 0) +
-               (pf >= 0 && pane_other >= 0 ? TL_MIN_TWO : TL_MIN_ONE);
-    if (min_for != need + (int)(ui_user * 1000) * 10000) {              /* the panel plus a usable timeline */
+    static int min_for = -1;            /* the docks need a wider window (or the size changed) */
+    if (ws.ver != WORKSPACE_VER) ws_default(&ws);
+    ws_sync();                          /* the rail flags follow the model every frame */
+    int need = ws_min_width();          /* the rail, the docks and a usable arrangement */
+    if (min_for != need + (int)(ui_user * 1000) * 10000) {
         min_for = need + (int)(ui_user * 1000) * 10000;
         SDL_SetWindowMinimumSize(win, (int)(need * ui_user), (int)(560 * ui_user));
         int ww, wh;
@@ -732,13 +703,9 @@ void frame(void)
         lpress = rpress = wheel_x = wheel_y = 0;
         show_draw();
     } else {
-        panes_edges();                  /* a panel's edge being dragged takes the click first */
-        if ((lpress || rpress) && pane_other >= 0 && hit(pane_other_rect())) {
-            pane_focus_other();             /* clicking the panel beside makes it the focused one */
-            layout();
-        }
         top_bar();
         roll_check();
+        ws_center_tabs();
         if (roll_clip >= 0) {
             piano_roll();
         } else {
@@ -749,12 +716,11 @@ void frame(void)
                 session_lane_marks();
             }
         }
+        ws_docks();                     /* the left, right and bottom docks (and the splitters) */
         rail();
-        if (pane_other >= 0 && L.pane2_w) pane_beside_run(pane_draw);   /* the panel beside, as if it were the open one */
-        pane_draw();
-        panes_edge_mark();
         if (drag.kind == D_MOVE && over_library()) {   /* say what a drop here does */
-            SDL_Rect pr = sounds_open ? panel_rect() : pane_other_rect();
+            int sd = ws_dock_of(RI_SOUNDS);
+            SDL_Rect pr = sd >= 0 && ws_body[sd].w > 0 ? ws_body[sd] : ws_body[WS_LEFT];
             fill(pr, alpha(ACCENT, 60));
             outline(pr, ACCENT);
             SDL_Rect b = {pr.x + 12, pr.y + pr.h / 2 - 30, pr.w - 24, 2 * font_h + 24};

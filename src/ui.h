@@ -551,6 +551,10 @@ typedef struct {
     int ntracks, tracks[MAX_TRACKS];
 } MixTarget;
 void mix_target(MixTarget *t);
+/* The selection-only half of mix_target: notes in the roll, then selected clips, then sel_track,
+ * without the Mixer's Aim switch. mix_target() is this plus mixer_smart; the Inspector uses it so a
+ * selection is always what the pane shows, never what the Aim switch would route to. */
+void mix_selection(MixTarget *t);
 int mixer_add_effect(int kind);  /* adds `kind` to the target track(s); returns how many racks took it */
 const char *mixer_page_about(int page);
 
@@ -994,6 +998,28 @@ int output_section(int x, int y, int w, Track *t);
 int bus_add(const char *name);
 int buses_tab(int x, int y, int w);
 void mixer_pane(void);
+
+/* ---- the Inspector: the contextual pane that shows what is selected (src/inspector.c)
+ *
+ * It is a dock body, not a rail page, so it has no rail flag: the dock calls inspector_pane() with
+ * L's pane cell set. inspector_info is what the last draw showed, so the self-test can prove the
+ * pane really rendered each selection kind without reading pixels off individual labels. */
+enum { INSP_NONE, INSP_CLIP, INSP_CLIPS, INSP_NOTES, INSP_TRACK };
+typedef struct {
+    int drawn;                    /* the last pane pass drew content */
+    int kind;                     /* INSP_* */
+    int track;                    /* the target track, -1 if none */
+    int clips, notes;             /* how many selected */
+    int rows;                     /* field rows drawn */
+    int instrument_row, midi_row; /* their row numbers, -1 when not drawn (the two must stay adjacent) */
+    char header[128];             /* the line at the top, exactly as drawn */
+    char note[160];               /* the line under it, or "" */
+    char instrument_label[32], midi_label[32];
+    SDL_Rect gain, pitch, fade_in, fade_out, reverse, volume, pan;   /* the boxes it drew */
+} InspectorInfo;
+extern InspectorInfo inspector_info;
+extern int inspector_scroll, inspector_content_h;   /* the dock reads these for the wheel and scrollbar */
+void inspector_pane(void);
 float to_db(float v);
 void meter_feed(Meter *m, float v, float dt);
 int loudness_readout(int x, int y, int w);

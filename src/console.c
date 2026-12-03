@@ -18,7 +18,7 @@
 int mixer_smart = 1;
 unsigned mix_controls;          /* the bits set by the groups each page drew: the self-test's inventory */
 
-void mix_target(MixTarget *t)
+void mix_selection(MixTarget *t)
 {
     memset(t, 0, sizeof *t);
     int base = sel_track;
@@ -46,6 +46,20 @@ void mix_target(MixTarget *t)
             t->from_selection = 1;
         }
     }
+    /* A track that was taken out under the selection leaves the fallback, not a dangling target. */
+    if (t->track < 0 || t->track >= P.ntracks) {
+        t->from_selection = 0;
+        t->ntracks = 0;
+        t->track = base;
+    }
+    if (t->track >= 0 && t->track < P.ntracks && t->ntracks == 0) t->tracks[t->ntracks++] = t->track;
+}
+
+void mix_target(MixTarget *t)
+{
+    mix_selection(t);
+    int base = sel_track;
+    if (base < 0 || base >= P.ntracks) base = P.ntracks > 0 ? 0 : -1;
     if (!t->from_selection || !mixer_smart || t->track < 0 || t->track >= P.ntracks) {
         t->from_selection = 0;
         t->ntracks = 0;

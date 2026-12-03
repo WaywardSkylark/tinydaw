@@ -94,6 +94,57 @@ static void dbl_click(int x, int y)
     sim(x, y, 0, 1, 0, 0);
 }
 
+/* The Inspector is a dock pane, not a rail page: the self-test gives it the cell the dock would and
+ * calls the pane directly (frame() has no Inspector route on this branch). */
+static void insp_draw(void)
+{
+    int px = L.pane_x, pw = L.pane_w, top = L.top, st = L.status;
+    L.pane_x = 0;
+    L.pane_w = W;
+    L.top = 0;
+    L.status = 0;
+    inspector_pane();
+    L.pane_x = px;
+    L.pane_w = pw;
+    L.top = top;
+    L.status = st;
+}
+
+static Uint32 insp_pixel(int x, int y)
+{
+    Uint32 px = 0;
+    SDL_Rect at = {x, y, 1, 1};
+    if (!ren || SDL_RenderReadPixels(ren, &at, SDL_PIXELFORMAT_ARGB8888, &px, 4) != 0) return 0;
+    return px;
+}
+
+/* one press and one release on a number box the Inspector drew, through the same drag path the
+ * interface uses, so the same setter commits the value. */
+static void insp_press(int x, int y)
+{
+    mx = x;
+    my = y;
+    lpress = 1;
+    lrel = 0;
+    ldown = 1;
+    mods = 0;
+    insp_draw();
+}
+
+static void insp_release(int x, int y)
+{
+    mx = x;
+    my = y;
+    lpress = 0;
+    lrel = 1;
+    ldown = 0;
+    mods = 0;
+    if (drag.kind != D_NONE) update_drag();
+    insp_draw();                                 /* fnumber/number_text commit with the drag still live */
+    if (drag.kind != D_NONE) end_drag();
+    lrel = 0;
+}
+
 /* A tab at `tr`: a double-click should open the page's window on it, draw the tab's body there,
  * close, and leave the main layout and window as they were. `want` -1 accepts Synth's remembered
  * Presets/Tones page; -2 accepts any of Theory's four Reference pages. */
@@ -3331,6 +3382,83 @@ int selftest(void)
         make_demo();
         frame();
         history_check();
+    }
+
+    /* ---- the Inspector: the contextual pane (src/inspector.c) */
+    {
+        new_project();
+        make_demo();
+        for (int i = 0; i < RI_COUNT; i++) *RAIL_FLAG[i] = 0;
+        frame();
+        sel_clear();
+        sel_track = 1;
+        mixer_smart = 1;
+        int undo0 = nundo;
+
+        /* nothing selected: the track, and why it is shown */
+        insp_draw();
+        check(inspector_info.drawn && inspector_info.kind == INSP_TRACK && inspector_info.track == 1 &&
+                  !strncmp(inspector_info.header, "Track · ", strlen("Track · ")),
+              "the Inspector shows the selected track when no clip or note is selected");
+        check(!strcmp(inspector_info.note, "Nothing selected — showing the track"),
+              "and says it is showing the track because nothing is selected");
+        check(inspector_info.instrument_row >= 0 && inspector_info.midi_row == inspector_info.instrument_row + 1 &&
+                  !strcmp(inspector_info.instrument_label, "Instrument sound") &&
+                  !strcmp(inspector_info.midi_label, "MIDI input"),
+              "its Instrument sound and MIDI input rows are adjacent and worded exactly");
+        check(inspector_info.rows >= 6 && inspector_info.volume.w > 0 && inspector_info.pan.w > 0,
+              "the track side draws its instrument, MIDI, rack, output, volume and pan");
+        check(insp_pixel(W - 2, H - 2) ==
+                  ((Uint32)PANEL.a << 24 | PANEL.r << 16 | PANEL.g << 8 | PANEL.b),
+              "the Inspector paints its whole dock cell");
+        check(nundo == undo0, "looking at the Inspector changes nothing in the model");
+
+        /* editing a number here is the Mixer's edit, not a second copy */
+        int ti = inspector_info.track;
+        float v0 = P.tracks[ti].volume;
+        SDL_Rect vr = inspector_info.volume;
+        insp_press(vr.x + vr.w / 2, vr.y + vr.h / 2);
+        insp_release(vr.x + vr.w / 2 + 40, vr.y + vr.h / 2 - 20);
+        check(fabsf(P.tracks[ti].volume - v0) > 1e-3f && P.tracks[ti].volume >= 0 && P.tracks[ti].volume <= 1.5f,
+              "dragging the Inspector's Volume changes the track's volume");
+
+        /* one clip */
+        sel_only(0);
+        selected = 0;
+        insp_draw();
+        check(inspector_info.kind == INSP_CLIP && !strncmp(inspector_info.header, "Clip · beat ", 11) &&
+                  inspector_info.clips == 1 && inspector_info.gain.w > 0 && inspector_info.pitch.w > 0 &&
+                  inspector_info.fade_in.w > 0 && inspector_info.fade_out.w > 0 && inspector_info.reverse.w > 0,
+              "a selected clip shows its beat, gain, pitch, fades and reverse");
+        float g0 = P.clips[0].gain_db;
+        SDL_Rect gr = inspector_info.gain;
+        insp_press(gr.x + gr.w / 2, gr.y + gr.h / 2);
+        insp_release(gr.x + gr.w / 2 + 30, gr.y + gr.h / 2);
+        check(fabsf(P.clips[0].gain_db - g0) > 1e-3f, "dragging the Inspector's Gain changes the clip's gain");
+
+        /* several clips: the primary is shown, and the header carries the count and the track */
+        sel_clear();
+        csel[0] = csel[1] = 1;
+        selected = 1;
+        insp_draw();
+        check(inspector_info.kind == INSP_CLIPS && inspector_info.clips == 2 &&
+                  !strncmp(inspector_info.header, "2 clips · ", 10) && strstr(inspector_info.header, "Track 1"),
+              "two clips on one track show as \"2 clips · <track>\"");
+
+        /* no track at all: the pane still renders and says there is nothing to show */
+        int ntracks = P.ntracks;
+        sel_clear();
+        P.ntracks = 0;
+        sel_track = -1;
+        insp_draw();
+        check(inspector_info.drawn && inspector_info.kind == INSP_NONE &&
+                  !strcmp(inspector_info.header, "Nothing selected — showing the track"),
+              "with no selection and no track the Inspector still renders, and says so");
+        P.ntracks = ntracks;
+        sel_track = 1;
+        new_project();
+        make_demo();
+        frame();
     }
 
     /* ---- the interface's size, and tooltips */

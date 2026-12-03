@@ -5794,6 +5794,82 @@ int selftest(void)
         frame();
     }
 
+    /* ---- every page of the left column can live in a window of its own */
+    {
+        static const struct { int ri, pop; const char *name; } PAGES[] = {
+            {RI_SOUNDS, POP_SOUNDS, "Create"}, {RI_THEORY, POP_THEORY, "Theory"}, {RI_PADS, POP_PADS, "Pads"},
+            {RI_DRUMS, POP_DRUMS, "Drums"},    {RI_MIXER, POP_MIXPANE, "Mixer"},   {RI_VISUAL, POP_VISUAL, "Visual"},
+            {RI_SETTINGS, POP_SETTINGS, "Settings"},
+        };
+        char msg[160];
+        int pads_was = pads_open;
+        frame();
+        for (int i = 0; i < (int)(sizeof PAGES / sizeof PAGES[0]); i++) {
+            int px = L.pane_x, pw = L.pane_w, top = L.top, st = L.status, w0 = W, h0 = H;
+            pane_pop_open(PAGES[i].ri);
+            snprintf(msg, sizeof msg, "%s opens in a window of its own", PAGES[i].name);
+            check(pops[PAGES[i].pop].win != NULL, msg);
+            if (!pops[PAGES[i].pop].win) continue;
+            pane_pops_frame();
+            snprintf(msg, sizeof msg, "its pass fills the window and leaves the main layout as it was");
+            check(L.pane_x == px && L.pane_w == pw && L.top == top && L.status == st && W == w0 && H == h0, msg);
+            if (PAGES[i].pop == POP_PADS) {           /* and it really painted the window's own area */
+                Uint32 corner = 0;
+                int ow = 0, oh = 0;
+                SDL_GetRendererOutputSize(pops[POP_PADS].ren, &ow, &oh);
+                SDL_Rect at = {ow - 2, oh - 2, 1, 1};
+                int got = SDL_RenderReadPixels(pops[POP_PADS].ren, &at, SDL_PIXELFORMAT_ARGB8888, &corner, 4);
+                check(got == 0 && corner == ((Uint32)PANEL.a << 24 | PANEL.r << 16 | PANEL.g << 8 | PANEL.b),
+                      "the Pads page paints its window from edge to edge");
+            }
+            pop_close(PAGES[i].pop);
+            pane_pops_frame();
+            snprintf(msg, sizeof msg, "%s's window closes again", PAGES[i].name);
+            check(pops[PAGES[i].pop].win == NULL, msg);
+            frame();
+            snprintf(msg, sizeof msg, "the main window still frames after %s", PAGES[i].name);
+            check(W == w0 && H == h0 && L.pane_w == pw, msg);
+        }
+        /* a rail item double-clicked opens its window too (Pads' item: top + 6 + index * 62) */
+        int ry = L.top + 6 + RI_PADS * 62 + 28, rx = 4 + (RAIL_W - 8) / 2;
+        ldouble = 1;
+        sim(rx, ry, 1, 0, 0, 0);
+        ldouble = 0;
+        sim(rx, ry, 0, 1, 0, 0);
+        check(pops[POP_PADS].win != NULL && pads_open, "a double-click on the rail's Pads item opens its window");
+        if (pops[POP_PADS].win) {
+            pop_close(POP_PADS);
+            pane_pops_frame();
+        }
+        /* the Mixer page's Effects tab: a double-click opens the page in a window, on Effects */
+        int mixer_was = mixer_open;
+        show_panel(RI_MIXER);
+        mixer_sub = 0;
+        mixer_scroll = 0;
+        frame();
+        {
+            int mw = panel_width(RI_MIXER, 0) - 28, bw = (mw - 4 * 5) / 6;
+            int bx = L.pane_x + 14 + 3 * (bw + 4) + bw / 2, by = L.top + 12 + 14;
+            ldouble = 1;
+            sim(bx, by, 1, 0, 0, 0);
+            ldouble = 0;
+            sim(bx, by, 0, 1, 0, 0);
+        }
+        check(mixer_sub == 3 && pops[POP_MIXPANE].win != NULL,
+              "a double-click on the Mixer page's Effects tab opens the page on Effects, in a window");
+        if (pops[POP_MIXPANE].win) {
+            pane_pops_frame();
+            pop_close(POP_MIXPANE);
+            pane_pops_frame();
+        }
+        if (!mixer_was) open_panel(RI_MIXER);     /* leave the panels as the block found them */
+        frame();
+        int closed = 1;
+        for (int i = 0; i < (int)(sizeof PAGES / sizeof PAGES[0]); i++) closed &= pops[PAGES[i].pop].win == NULL;
+        check(closed, "the pane windows are all closed and the main window still frames");
+        if (!pads_was && pads_open) open_panel(RI_PADS);   /* leave the panels as the block found them */
+    }
+
     printf("%d failed\n", failures);
     return failures ? 1 : 0;
 }

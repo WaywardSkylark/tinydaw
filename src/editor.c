@@ -56,6 +56,23 @@ int pop_open(int k, const char *title, int w, int h, int minw, int minh)
     return 1;
 }
 
+/* For the text checker: which window's pass this is. */
+static const char *pop_label(int k)
+{
+    switch (k) {
+    case POP_EDITOR: return "clip editor";
+    case POP_MIXER: return "mixing console";
+    case POP_SOUNDS: return "Create window";
+    case POP_THEORY: return "Theory window";
+    case POP_PADS: return "Pads window";
+    case POP_DRUMS: return "Drums window";
+    case POP_MIXPANE: return "Mixer window";
+    case POP_VISUAL: return "Visual window";
+    case POP_SETTINGS: return "Settings window";
+    }
+    return "pop-out window";
+}
+
 /* A pop-out's pass: its renderer, size and mouse in place of the main window's while `draw` runs.
  * Drags that start in it are followed and ended here. */
 void pop_pass(int k, void (*draw)(void))
@@ -84,7 +101,7 @@ void pop_pass(int k, void (*draw)(void))
     ntlog = 0;
     draw();
     if (pw->win) tip_draw(k);
-    tcheck_report(k == POP_EDITOR ? "clip editor" : "mixing console");
+    tcheck_report(pop_label(k));
     if (pw->win) {
         if (drag_pop == k && drag.kind != D_NONE && ldown) update_drag();
         if (drag_pop == k && lrel && drag.kind != D_NONE) end_drag();

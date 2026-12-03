@@ -1795,13 +1795,19 @@ int track_dropdown(SDL_Rect r, const char *prefix, int *track)
     return dropdown(r, prefix, ptrs, P.ntracks, track, 0);
 }
 
+/* Where sub-tab i of n sits, in a row `w` wide at x, y: the same box for drawing and for anyone
+ * who wants to know what a click there means (the Mixer page's tabs open in a window from one). */
+SDL_Rect subtab_rect(int x, int y, int w, int n, int i)
+{
+    int gap = 4, bw = (w - gap * (n - 1)) / n;
+    return (SDL_Rect){x + i * (bw + gap), y, i == n - 1 ? w - i * (bw + gap) : bw, 28};
+}
+
 /* A row of sub-tabs: one category's pages. Returns the y below it. */
 int subtabs(int x, int y, int w, const char *const *names, int n, int *sel)
 {
-    int gap = 4, bw = (w - gap * (n - 1)) / n;
     for (int i = 0; i < n; i++)
-        if (button((SDL_Rect){x + i * (bw + gap), y, i == n - 1 ? w - i * (bw + gap) : bw, 28}, names[i], *sel == i))
-            *sel = i;
+        if (button(subtab_rect(x, y, w, n, i), names[i], *sel == i)) *sel = i;
     return y + 40;
 }
 

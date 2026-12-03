@@ -325,7 +325,8 @@ void rail(void)
             "Mixer (Ctrl+5): levels, effects, the master, and the mixing console",
             "Visual (Ctrl+6): spectrum, waveform, meters and the full-screen show",
             "Settings (Ctrl+7): look and size, audio, inputs, keys"};
-        tip(b, "%s. Shift+click or right-click: open it beside the open panel", RTIPS[i]);
+        tip(b, "%s. Double-click: open it in a window of its own. Shift+click or right-click: open it beside the open panel",
+            RTIPS[i]);
         int on = panel_shown(i), hov = hit(b) && drag.kind == D_NONE, beside = i == pane_other;
         if (ST.shaped) {
             if (on && !beside) shape_fill(b, ST.rail_on, ST.rail_on, ST.radius, theme_kind == THEME_AERO);
@@ -352,7 +353,10 @@ void rail(void)
         Col label = on ? (ST.shaped ? (theme_kind == THEME_BLENDER ? rgb(255, 255, 255) : TEXT) : TEXT) : rdim;
         text(RAIL_W / 2 - text_w(RAIL_NAME[i]) / 2, y + 36, RAIL_NAME[i], label);
         if (hov && lpress) {
-            if (mods & KMOD_SHIFT) open_beside(i);
+            if (ldouble) {                  /* a window of its own; it stays open inline as well */
+                show_panel(i);
+                pane_pop_open(i);
+            } else if (mods & KMOD_SHIFT) open_beside(i);
             else open_panel(i);
             lpress = 0;
         } else if (hov && rpress) {
@@ -2783,4 +2787,61 @@ void note_delete(int i)
     UNLOCK();
     memmove(&nsel[i], &nsel[i + 1], (size_t)(P.nnotes - i));
     nsel[P.nnotes] = 0;
+}
+
+/* ---------------------------------------------------------------- pages in their own windows
+ *
+ * Double-clicking a rail page gives it a window of its own (the panel also stays open inline).
+ * The window draws the pane's same immediate-mode code: for its pass the pane is told to fill the
+ * whole window (L.pane_x 0, L.pane_w W, L.top 0, L.status 0: the only L fields a pane reads), and
+ * the layout is put back afterwards. */
+
+static void pane_pop_draw(void (*pane)(void))
+{
+    int px = L.pane_x, pw = L.pane_w, top = L.top, st = L.status;
+    L.pane_x = 0;
+    L.pane_w = W;
+    L.top = 0;
+    L.status = 0;
+    pane();
+    L.pane_x = px;
+    L.pane_w = pw;
+    L.top = top;
+    L.status = st;
+}
+
+static void pop_sounds_draw(void) { pane_pop_draw(sounds_pane); }
+static void pop_theory_draw(void) { pane_pop_draw(theory_pane); }
+static void pop_pads_draw(void) { pane_pop_draw(pads_pane); }
+static void pop_drums_draw(void) { pane_pop_draw(drums_pane); }
+static void pop_mixer_draw(void) { pane_pop_draw(mixer_pane); }
+static void pop_visual_draw(void) { pane_pop_draw(vis_pane); }
+static void pop_settings_draw(void) { pane_pop_draw(settings_pane); }
+
+/* the pop-out slot, title and sizes for each rail page (a little wider than its panel, room to grow;
+ * the minimums keep their contents readable) */
+static const struct { int pop; const char *title; int w, h, minw, minh; } PANE_WIN[RI_COUNT] = {
+    {POP_SOUNDS, "Create - tinydaw", 520, 720, 380, 420},
+    {POP_THEORY, "Theory - tinydaw", 500, 720, 380, 420},
+    {POP_PADS, "Pads - tinydaw", 520, 700, 400, 420},
+    {POP_DRUMS, "Drums - tinydaw", 640, 720, 520, 460},
+    {POP_MIXPANE, "Mixer - tinydaw", 560, 760, 420, 480},
+    {POP_VISUAL, "Visual - tinydaw", 500, 700, 380, 400},
+    {POP_SETTINGS, "Settings - tinydaw", 500, 700, 380, 420},
+};
+static void (*const PANE_POP_DRAW[RI_COUNT])(void) = {pop_sounds_draw, pop_theory_draw, pop_pads_draw, pop_drums_draw,
+                                                      pop_mixer_draw,  pop_visual_draw, pop_settings_draw};
+
+void pane_pop_open(int ri)        /* opens this page's window, or raises it */
+{
+    if (ri < 0 || ri >= RI_COUNT) return;
+    if (pop_open(PANE_WIN[ri].pop, PANE_WIN[ri].title, PANE_WIN[ri].w, PANE_WIN[ri].h, PANE_WIN[ri].minw,
+                 PANE_WIN[ri].minh))
+        status("%s is in its own window: Esc closes it", RAIL_NAME[ri]);
+}
+
+void pane_pops_frame(void)
+{
+    for (int ri = 0; ri < RI_COUNT; ri++)
+        if (pops[PANE_WIN[ri].pop].win) pop_pass(PANE_WIN[ri].pop, PANE_POP_DRAW[ri]);
 }

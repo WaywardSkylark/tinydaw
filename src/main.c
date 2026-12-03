@@ -773,6 +773,7 @@ int main(int argc, char **argv)
         SDL_RenderPresent(ren);
         editor_frame();
         mixwin_frame();
+        pane_pops_frame();
         if (quit_now) running = 0;
         if (!(flags & SDL_RENDERER_PRESENTVSYNC)) SDL_Delay(8);
     }

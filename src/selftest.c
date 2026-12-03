@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* tinydaw: the self-test. */
 #include "ui.h"
+#include "workspace_presets.h"
 
 int gn_split;
 char gn_pat[32][DRUM_LANES][33];
@@ -78,6 +79,14 @@ static void cv_click(int x, int y)
 int failures;
 
 static SDL_Rect pane_body_of(int ri) { int d = ws_dock_of(ri); return d >= 0 ? ws_body[d] : ws_body[WS_LEFT]; }
+
+/* one dock's PaneSlot shares must fill it (an empty dock trivially does) */
+static int st_slots_sum(const PaneSlot *s, int n)
+{
+    float sum = 0;
+    for (int i = 0; i < n; i++) sum += s[i].frac;
+    return n == 0 || fabsf(sum - 1.0f) <= 0.01f;
+}
 
 void check(int ok, const char *what)
 {
@@ -6628,6 +6637,117 @@ int selftest(void)
         lpress = 0;
         menu_open = 0;
         frame();
+
+        /* ---- workspace presets: four valid layouts, one apply path, a persisted name */
+        {
+            for (int i = 0; i < WSP_COUNT; i++) {
+                Workspace p;
+                wsp_preset(i, &p);
+                char msg[160];
+                snprintf(msg, sizeof msg,
+                         "the %s preset names only real panes, fills every array and each dock's shares sum to 1",
+                         wsp_name(i));
+                check(wsp_valid(i) && p.ver == WORKSPACE_VER && st_slots_sum(p.left, p.nleft) &&
+                          st_slots_sum(p.right, p.nright) && st_slots_sum(p.bottom, p.nbottom),
+                      msg);
+            }
+            Workspace c, m, sdp, l;
+            wsp_preset(WSP_COMPOSE, &c);
+            wsp_preset(WSP_MIX, &m);
+            wsp_preset(WSP_SOUND, &sdp);
+            wsp_preset(WSP_LIVE, &l);
+            check(c.nleft == 1 && c.left[0].pane == RI_SOUNDS && c.nright == 2 && c.right[0].pane == RI_THEORY &&
+                      c.right[1].pane == RI_INSPECTOR && c.nbottom == 0,
+                  "Compose is Create | arrangement | Theory over Inspector, with no bottom dock");
+            check(m.left[0].pane == RI_MIXER && m.right[0].pane == RI_INSPECTOR && m.nbottom == 0 &&
+                      m.splitL > c.splitL,
+                  "Mix puts the Mixer on the left with the larger share, Inspector alone on the right");
+            check(sdp.left[0].pane == RI_SOUNDS && sdp.right[0].pane == RI_PLUGINS &&
+                      sdp.right[1].pane == RI_INSPECTOR && sdp.nbottom == 1 && sdp.bottom[0].pane == RI_PADS,
+                  "Sound design is Create | piano roll's place | Plugins over Inspector, with Pads below");
+            check(l.left[0].pane == RI_PADS && l.right[0].pane == RI_INSPECTOR && l.nbottom == 1 &&
+                      l.bottom[0].pane == RI_DRUMS,
+                  "Live is Pads | session view | Inspector, with Drums below");
+            check(c.splitL >= 0.22f && c.splitR >= 0.235f && c.splitL + c.splitR <= 0.65f &&
+                      sdp.splitB >= 0.166f && sdp.splitB <= 0.35f,
+                  "the presets keep the left, right, bottom and centre minimum sizes");
+            Workspace def, comp;
+            ws_default(&def);
+            wsp_default(&comp);
+            check(wsp_same(&def, &comp) && wsp_same(&def, &c),
+                  "ws_default() is the Compose preset, so the shipped layout is defined once");
+
+            int calls0 = wsp_apply_calls;
+            int applied = wsp_apply(WSP_MIX);
+            Workspace mix;
+            wsp_preset(WSP_MIX, &mix);
+            check(applied && wsp_same(&ws, &mix) && wsp_current() == WSP_MIX && wsp_apply_calls == calls0 + 1,
+                  "applying a preset sets ws through the shared apply path");
+            check(ws.active[WS_LEFT] == RI_MIXER && ws.vis[WS_LEFT] &&
+                      ws.active[WS_RIGHT_BOTTOM] == RI_INSPECTOR && ws.vis[WS_RIGHT_BOTTOM],
+                  "and the model repair opens its docks on the Mixer and Inspector");
+            Workspace junk;
+            wsp_preset(WSP_LIVE, &junk);
+            ws = junk;                            /* as if the layout were something else */
+            int restored = wsp_restore_from(&mix);
+            check(restored && wsp_same(&ws, &mix) && wsp_current() == WSP_MIX &&
+                      wsp_apply_calls == calls0 + 2,
+                  "a restored layout goes through that same apply path, not a second one");
+            wsp_apply(WSP_COMPOSE);
+            check(ws.nrtop == 1 && ws.active[WS_RIGHT] == RI_THEORY &&
+                      ws.active[WS_RIGHT_BOTTOM] == RI_INSPECTOR && ws.vis[WS_RIGHT] && ws.vis[WS_RIGHT_BOTTOM],
+                  "Compose's repaired right column is Theory over Inspector, both open");
+
+            wsp_apply(WSP_SOUND);
+            char wsl[64];
+            int wsn = wsp_settings_line(wsl, sizeof wsl);
+            wsp_settings_read("workspace_preset live 2");
+            int switched = !strcmp(wsp_saved_key(), "live");
+            wsp_settings_read(wsl);
+            check(wsn > 0 && strstr(wsl, "sound-design") && switched && !strcmp(wsp_saved_key(), "sound-design"),
+                  "the chosen preset name is saved next to the layout and reads back");
+            wsp_check_current();
+            check(wsp_current() == WSP_SOUND, "the preset just applied is the one the menu ticks");
+            ws.splitL += 0.05f;                   /* a hand edit: a splitter drag, say */
+            wsp_check_current();
+            char gone[64];
+            check(wsp_current() == -1 && wsp_saved_key()[0] == 0 && wsp_settings_line(gone, sizeof gone) == 0,
+                  "a hand-edited layout is no longer that preset: the tick and the saved name clear");
+            wsp_apply(WSP_LIVE);
+            ws = c;                               /* changed before the next frame could notice */
+            char stale[64];
+            check(wsp_settings_line(stale, sizeof stale) == 0 && wsp_saved_key()[0] == 0,
+                  "a layout changed before settings are written leaves no stale preset name");
+
+            wsp_apply(WSP_LIVE);
+            menu_open = 1;
+            frame();
+            int has_compose = 0, has_mix = 0, has_sound = 0, has_live = 0, ticked = 0;
+            for (int i = 0; i < menu_nlabels; i++) {
+                const char *lab = menu_labels[i];
+                has_compose |= strstr(lab, "Workspace: Compose") != NULL;
+                has_mix |= strstr(lab, "Workspace: Mix") != NULL;
+                has_sound |= strstr(lab, "Workspace: Sound design") != NULL;
+                has_live |= strstr(lab, "Workspace: Live") != NULL;
+                ticked |= !strcmp(lab, "\xE2\x9C\x93 Workspace: Live");
+            }
+            check(has_compose && has_mix && has_sound && has_live, "the Windows menu lists all four workspace presets");
+            check(ticked, "and ticks the one in force (Live)");
+            lpress = 0;
+            menu_open = 0;
+            frame();
+
+            wsp_chooser_show();
+            frame();
+            check(wsp_chooser_is_open() && wsp_choose_r[0].w > 0 && wsp_choose_r[WSP_COUNT - 1].w > 0,
+                  "the start-of-session chooser offers every workspace");
+            SDL_Rect pick = wsp_choose_r[WSP_COMPOSE];
+            sim(pick.x + pick.w / 2, pick.y + pick.h / 2, 1, 0, 0, 0);
+            sim(pick.x + pick.w / 2, pick.y + pick.h / 2, 0, 1, 0, 0);
+            check(!wsp_chooser_is_open() && wsp_current() == WSP_COMPOSE,
+                  "picking one in the chooser applies it and closes the chooser");
+            session_view = 0;
+        }
 
         /* the Plugins page lists what was found, with its format, vendor and use */
         show_panel(RI_PLUGINS);

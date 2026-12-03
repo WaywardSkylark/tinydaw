@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* tinydaw: mixing: faders, strips and the console. */
 #include "ui.h"
+#include "workspace_presets.h"
 
 /* ---- smart track: who the next track/rack change edits
  *
@@ -676,6 +677,7 @@ void frame(void)
     theme_poll();
     plugins_tick();
     layout();
+    wsp_check_current();                 /* a hand edit is no longer the preset: drop its tick */
     if (P.playing && follow_playhead) {  /* keep the playhead inside a margin of the timeline */
         double at = (double)P.playhead / SR, margin = L.tl_w / 10.0;
         if (margin < 24) margin = 24;
@@ -708,7 +710,7 @@ void frame(void)
     int smx = mx, smy = my, slp = lpress, srp = rpress, swx = wheel_x, swy = wheel_y;
     int picking = SDL_AtomicGet(&fd_state) != 0;
     int modal = export_open || export_pending || menu_open || met_open || confirm_act || picking ||
-                (cm.open && cm_pop < 0) || chp_open || browse_open;
+                (cm.open && cm_pop < 0) || chp_open || browse_open || wsp_chooser_is_open();
     if (modal) {
         mx = my = -10000;
         lpress = rpress = wheel_x = wheel_y = 0;
@@ -765,11 +767,12 @@ void frame(void)
     if (chp_open && !picking) chord_picker();
     if (dd_pop < 0) dd_draw();
     if (confirm_act && !picking) confirm_dialog();
+    if (wsp_chooser_is_open() && !picking && !show_open) wsp_chooser_draw();
     if (picking) {
         lpress = rpress = 0;
         waiting_overlay("Choose a file in the file dialog...");
     }
-    if (!picking && !show_open) tip_draw(-1);   /* the tooltip, on top of everything */
+    if (!picking && !show_open && !wsp_chooser_is_open()) tip_draw(-1);   /* the tooltip, on top of everything */
     else tipc.have = 0;
 
     if (drag.kind != D_NONE && ldown && !drag_in_editor) update_drag();   /* the editor runs its own */

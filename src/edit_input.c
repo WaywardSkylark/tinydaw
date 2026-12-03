@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* tinydaw: dragging and the keyboard. */
 #include "ui.h"
+#include "workspace_presets.h"
 
 void update_drag(void)
 {
@@ -400,6 +401,16 @@ void key(SDL_Keysym k)
     }
     if (confirm_act) {                  /* "save changes?" is up */
         if (k.sym == SDLK_ESCAPE) confirm_act = ACT_NONE;
+        return;
+    }
+    if (wsp_chooser_is_open()) {        /* the start-of-session chooser is modal */
+        if (k.sym == SDLK_ESCAPE) wsp_chooser_hide();
+        else if (k.sym >= SDLK_1 && k.sym <= SDLK_4 && !(k.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
+            wsp_apply(k.sym - SDLK_1);
+        return;
+    }
+    if (ctrl && (k.mod & KMOD_ALT) && k.sym >= SDLK_1 && k.sym <= SDLK_4) {  /* workspace presets */
+        wsp_apply(k.sym - SDLK_1);
         return;
     }
     if (roll_clip >= 0 && !dd.open && roll_key(k)) return;

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* tinydaw: fonts and main(). */
 #include "ui.h"
+#include "workspace_presets.h"
 
 /* ---------------------------------------------------------------- main */
 
@@ -302,6 +303,7 @@ int main(int argc, char **argv)
         else theme_apply(theme_choice);
         if (audio_out[0]) open_audio();          /* the saved output device */
         metronome_prepare();
+        wsp_start();                 /* the saved preset, or the first-run chooser */
         binds_load();
         midi_ok = midi_start(midi_in, NULL) == 0;
         if (getenv("TINYDAW_DEBUG_INPUT")) {

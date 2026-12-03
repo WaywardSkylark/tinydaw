@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* tinydaw: pads, live input, the library, the Generator, the Singer, tones. */
 #include "ui.h"
+#include "workspace_presets.h"
 #include <SDL_syswm.h>
 
 Bind binds[NPADS];
@@ -1505,7 +1506,7 @@ enum {
     M_NEW, M_BROWSE, M_RECENT, M_OPENFILE, M_SAVE, M_SAVEAS, M_RECOVER, M_EXAMPLES,
     M_DRAW, M_ROLL,
     M_SLICE, M_FOLLOW, M_MIDIIN, M_MIDIOUT, M_EXPORT,
-    M_CONSOLE, M_PLUGINS, M_SHOW, M_SETTINGS, M_QUIT,
+    M_CONSOLE, M_PLUGINS, M_SHOW, M_SETTINGS, M_WS_COMPOSE, M_WS_MIX, M_WS_SOUND, M_WS_LIVE, M_QUIT,
     M_LOCK, M_RESET
 };
 
@@ -1538,12 +1539,17 @@ void file_menu(void)
         {"Plugins", "Ctrl+4", M_PLUGINS, 0},
         {"Full-screen show", "F11", M_SHOW, 0},
         {"Settings", "Ctrl+,", M_SETTINGS, 0},
+        {"Workspace: Compose", "Ctrl+Alt+1", M_WS_COMPOSE, 0},
+        {"Workspace: Mix", "Ctrl+Alt+2", M_WS_MIX, 0},
+        {"Workspace: Sound design", "Ctrl+Alt+3", M_WS_SOUND, 0},
+        {"Workspace: Live", "Ctrl+Alt+4", M_WS_LIVE, 0},
         {"Quit", "Ctrl+Q", M_QUIT, 0},
     };
     int n = sizeof ITEMS / sizeof *ITEMS, heads = 0, rows = 0;
+    int ws_cur = wsp_check_current();       /* a hand edit clears the tick before it is drawn */
     menu_nlabels = 0;
     for (int i = 0; i < n; i++) heads += ITEMS[i].heading, rows += !ITEMS[i].heading;
-    int w = 292, mh = 20, ih, my = file_btn.y + file_btn.h + 2;
+    int w = 336, mh = 20, ih, my = file_btn.y + file_btn.h + 2;
     int room = H - my - 6 - (font_h + 14) - 8 - heads * mh;   /* the room the items have */
     ih = rows ? room / rows : 24;
     if (ih > 28) ih = 28;
@@ -1562,9 +1568,15 @@ void file_menu(void)
             y += mh;
             continue;
         }
-        if (menu_nlabels < 64) snprintf(menu_labels[menu_nlabels++], sizeof menu_labels[0], "%s", ITEMS[i].label);
+        char ticked[128];
+        const char *label = ITEMS[i].label;
+        if (ITEMS[i].act >= M_WS_COMPOSE && ITEMS[i].act <= M_WS_LIVE && ws_cur == ITEMS[i].act - M_WS_COMPOSE) {
+            snprintf(ticked, sizeof ticked, "\xE2\x9C\x93 %s", ITEMS[i].label);   /* a tick */
+            label = ticked;
+        }
+        if (menu_nlabels < 64) snprintf(menu_labels[menu_nlabels++], sizeof menu_labels[0], "%.63s", label);
         int enabled = ITEMS[i].act != M_RECOVER || autosave_exists();
-        if (menu_item((SDL_Rect){m.x + 1, y, w - 2, ih}, ITEMS[i].label, ITEMS[i].keys, enabled)) {
+        if (menu_item((SDL_Rect){m.x + 1, y, w - 2, ih}, label, ITEMS[i].keys, enabled)) {
             act = ITEMS[i].act;
             anchor = (SDL_Rect){m.x + m.w - 4, y, 4, 4};
         }
@@ -1597,6 +1609,10 @@ void file_menu(void)
     case M_PLUGINS: show_panel(RI_PLUGINS); break;
     case M_SHOW: show_toggle(); break;
     case M_SETTINGS: if (!settings_open) open_panel(RI_SETTINGS); break;
+    case M_WS_COMPOSE: wsp_apply(WSP_COMPOSE); break;
+    case M_WS_MIX: wsp_apply(WSP_MIX); break;
+    case M_WS_SOUND: wsp_apply(WSP_SOUND); break;
+    case M_WS_LIVE: wsp_apply(WSP_LIVE); break;
     case M_QUIT: request(ACT_QUIT, NULL); break;
     case M_LOCK:
         ws_locked(!ws_is_locked());

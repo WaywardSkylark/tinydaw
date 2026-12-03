@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* tinydaw: the rail and panels, the mixer pane, automation lanes and note clips. */
 #include "ui.h"
+#include "workspace_presets.h"
 
 int *const RAIL_FLAG[RI_COUNT] = {&sounds_open, &mixer_open, &drums_open, &plugins_open, &pads_open,
                                   &theory_open, &vis_open, &settings_open, &inspector_open};
@@ -2131,6 +2132,10 @@ void settings_save(void)
         fputs(wsbuf, f);
     }
     fprintf(f, "workspace_lock %d\n", ws_is_locked());
+    {   /* the chosen workspace preset, next to the layout (a hand edit writes no line) */
+        char wsl[64];
+        if (wsp_settings_line(wsl, sizeof wsl)) fputs(wsl, f);
+    }
     fclose(f);
 }
 
@@ -2152,6 +2157,7 @@ void settings_load(void)
         else if (!strncmp(line_, "audio_output ", 13)) snprintf(audio_out, sizeof audio_out, "%.255s", line_ + 13);
         else if (sscanf(line_, "panel %d", &v) == 1 && v >= 0 && v < RI_COUNT) last_panel = v;
         else if (sscanf(line_, "workspace_lock %d", &v) == 1) ws_locked(v != 0);
+        else if (!strncmp(line_, "workspace_preset ", 17)) wsp_settings_read(line_);
         else if (!strncmp(line_, "workspace", 9)) { }   /* the block is read by ws_load below */
         else if (!strncmp(line_, "show ", 5)) {
             int sc, cy;

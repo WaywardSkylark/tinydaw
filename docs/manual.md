@@ -22,7 +22,7 @@ Everything tinydaw does, panel by panel. New here? Start with [Your first minute
 ## Finding your way around
 
 - **Top bar:**
-  - the ☰ menu: new, open, save, examples, export, settings, full-screen show, quit
+  - the ☰ menu: new, open, save, examples, export, settings, draw your music, full-screen show, quit
   - undo and redo
   - play and loop
   - tempo, snap and the metronome
@@ -30,6 +30,8 @@ Everything tinydaw does, panel by panel. New here? Start with [Your first minute
 - **The rail** down the left holds Create, Theory, Pads, Drums, Mixer, Visual and Settings. Each
   opens a panel with its own tabs. Click the open one again, or press **Ctrl+B**, to hide it and give
   the timeline the full width. **Ctrl+1** to **Ctrl+7** open them from the keyboard.
+  **Double-click** a rail entry to open that page in a window of its own as well; the page stays in
+  the rail, and **Esc** or the window's close button closes it.
   **Shift+click** (or right-click) a second one to open it beside the first, when the window is wide
   enough. Click inside a panel to give it the keys (it gets a coloured line along its top); click its
   rail button to close it. Drag a panel's right edge to make it wider.
@@ -66,7 +68,9 @@ sections with the same name share a colour.
 | Copy a sound | Right-click a library sound, pad or the instrument slot > **Copy**, then right-click another > **Paste** (or Ctrl+C / Ctrl+V over them). Pad to pad copies its settings too |
 | Make a sound of clips | Drag clips onto the library: they become one new sound with their tracks' effects, saved as a WAV in `Music/tinydaw/Sounds` |
 | Move a clip | Drag it, in time and between tracks. Arrow keys nudge it |
+| Put the playhead there | A plain click on empty lane space (the selection clears); dragging from there still box-selects, and clicking a clip still selects it |
 | Trim / fade a clip | Drag its edges, or the small squares on its top corners |
+| Slice at the playhead | **S**, or ☰ > **Slice clips at the playhead**: every clip crossing the playhead becomes two, as one undo step. Away from the cut the audio is unchanged, but the new edges get the short fade every clip edge has, so the join is a quick fade, not a sample-identical one |
 | Edit a clip in detail | Double-click it: a window opens with a large waveform (trim, fade, zoom, click to hear), exact start, length and offset, gain, pitch, reverse, fades, and Normalize, Fit to whole bars, Split at the playhead, New sound with its effects and Delete |
 | Make a clip louder or quieter | Alt + mouse wheel over it |
 | Transpose / reverse a clip | `[` and `]` move it a semitone, Ctrl+R plays it backwards |
@@ -77,7 +81,9 @@ sections with the same name share a colour.
 | Loop part of the song | Right-drag in the ruler, then **Loop** or L |
 | Snap to the grid | **Snap** steps through off, bar, 1/2 … 1/16; its arrow opens the list. Hold Shift while dragging to ignore it |
 | Jump around | Ctrl+←/→ a bar, Ctrl+Shift+←/→ a beat, Alt+←/→ to the next clip edge, F shows the playhead, Z zooms to fit the song |
+| Follow the playhead | While playing, the view keeps the playhead in sight. **Shift+F** (or ☰ > **Follow the playhead**) turns that off and on; scrolling by hand turns it off |
 | Zoom / scroll | Ctrl + wheel to zoom, wheel to scroll, + and - also zoom |
+| Scroll along the song | The scrollbar under the lanes: drag its thumb, click either side to page, or use the wheel. Shift+wheel over the lanes still scrolls the tracks |
 | Change a number | Click it and type, drag it, or use the wheel (Shift for fine steps). Note boxes take names like `C4`, `F#3` or `Bb2` |
 | Edit typed text | In a name, folder or a number being typed: click to put the caret there, ←/→ to move it (Ctrl: a word), Home / End, Backspace and Delete |
 | Tempo / time signature | **BPM** and the box beside it (4/4, 3/4, 6/8...) set them for the part of the song the playhead is in (BPM shows `BPM*` inside a change). The metronome menu adds a change at the playhead's bar; changes show as flags above the bar numbers (click to go there, right-click to remove). In a one-tempo song, selected clips follow a new tempo (audio is time-stretched, recipes are remade) |
@@ -164,14 +170,21 @@ press Enter) to open it. The roll takes over the timeline until you press **Done
 | Transpose / nudge | Up / Down (Shift: an octave), Left / Right |
 | Copy | Ctrl+drag, or Ctrl+D for a copy straight after |
 | Velocity | Drag across the bars in the Velocity strip at the bottom |
+| Fade a note in or out | Drag the end of its ramp in the **FADES** lane, under the notes and above Velocity. The whole selection follows (grabbing an unselected note's handle selects just it), and a fade can be as long as its note |
 | Tidy / loosen timing | **Quantize** moves the selected notes (or all) onto the Snap grid; **Humanize** nudges them a little in time and velocity, like a player |
 | Hear a note | Click a key on the keyboard |
 
-The bar along the top picks the clip's sound, the note it plays unpitched at (**Root**) and its
+A bar/beat/time ruler along the top matches the arrange view's; click or drag it to move the
+playhead. The bar along the top picks the clip's sound, the note it plays unpitched at (**Root**) and its
 length in bars; a note past the end makes the clip grow. While the roll is open, **Roll** buttons in
 Theory > Keys and Chords put a chord (or a whole progression, a bar each) into it. Copies of a note clip share their notes, so
 editing one edits all of them; **Make unique** gives a copy its own. `[` and `]` and the Mixer's
 Pitch still transpose a whole note clip.
+
+Note fades are saved with the song; songs saved before they existed open unchanged, with none. They
+are applied by the sampler, so they hold for playback, mixdown, export (stems included) and session
+clips. A note clip played through a CLAP or VST3 instrument only sends the plugin note-on, note-off
+and velocity, so there the plugin's own envelope decides; MIDI export has no fades.
 
 **Drums.** The Drums panel (Ctrl+4) holds each track's drum patterns: a row per sound, 16 or 32
 steps of a 16th each. Start one with **New from style** (any of Theory's 30 beats, with its kit), or
@@ -264,6 +277,22 @@ saved as words, notes and pitch curve, so they stay in a project (silent) where 
 snare or hat. Then set the note, length, volume and envelope (attack, release), and the tuning (A4,
 415–466 Hz). **Play** lets you hear it before adding it to the library.
 
+### Drawing music
+
+☰ > **Draw your music...** (or **F6**) opens a canvas in a window of its own, with two modes:
+
+- **Piano roll:** left to right is time, up and down is pitch. Draw a line; on letting go it snaps to
+  the Snap grid and becomes a new note clip on the selected track at the bar the playhead is in (the
+  first track if none is selected), which then opens in the piano roll.
+- **Waveform:** left to right is the phase of one cycle, up and down is its height. The stroke becomes
+  a 128-point cycle, played with the Generator's settings (the same pitch, length, envelope and
+  volume as Create > Synth > Presets) and added to the library for a pad or the instrument. The
+  middle line is silence: draw above and below it. The cycle is saved with the song, so the sound
+  survives reopening and a change of sample rate.
+
+**Clear** empties the canvas, and **Undo last stroke** takes back the clip or sound the last stroke
+of the mode you're in made. Esc closes the window.
+
 **Create > Beats** has 30 styles: house, deep house, tech house, techno, trance, UK garage,
 breakbeat, drum & bass, jungle, dubstep, hip-hop, trap, UK drill, phonk, R&B, pop, rock, funk, disco,
 synthwave, electro, footwork, lo-fi, reggaeton, dancehall, reggae, afrobeats, amapiano, bossa nova
@@ -301,6 +330,14 @@ twice doesn't make a copy, and the Create button counts what you've added.
 | Keys | The song's key (where the playhead is) and 12 scales and modes: the notes, the chords of the key (triads or 7ths, with Roman numerals) and 12 common progressions to play, add, or **Place** on the chord track |
 | Chords | 19 chord types on the chosen root |
 | Reference | The circle of fifths, intervals (with their just-intonation ratios), tempo maths (delay times in ms), and the frequency of every note |
+
+**Dragging from Theory.** Chord rows in Chords, progression rows and the scale buttons and note
+cells in Keys, the interval rows in Reference and the note cells on Reference's Notes page can all
+be dragged. Drop one on a pad (with Pads open, or beside Theory) to make it that pad's sound; on the
+**CHORDS** strip to put the chord at the bar under the pointer (a progression goes one chord a bar);
+or on the timeline to make a clip on the track under the pointer, from that bar (a progression makes
+one clip a bar). A seven-note scale can't become one sound — a sound holds six notes — so it says so
+and isn't dropped; a single note, an interval or a five- or six-note scale works.
 
 ## Mixing
 

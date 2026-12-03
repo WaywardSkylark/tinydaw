@@ -21,7 +21,7 @@ header, `src/ui.h` (types, globals, every function's prototype), and each define
 - `src/audio_io.c`: audio devices, the microphone and the demo
 - `src/theory_ui.c`, `src/drums_ui.c`, `src/editor.c`, `src/console.c`: the Theory pane and genre beats,
   the Drums panel, the clip editor window, and the faders, strips and mixing console
-- `src/canvas.c`: the drawing canvas (Create > Draw your music, F6): a freehand stroke becomes a new
+- `src/canvas.c`: the drawing canvas (☰ > Draw your music..., F6): a freehand stroke becomes a new
   note clip, or one cycle of a new sound
 - `src/selftest.c`: the self-test (see Tests)
 
@@ -36,7 +36,10 @@ header, `src/ui.h` (types, globals, every function's prototype), and each define
   look-ahead limiter, and holds the tempo map (frames, beats and bars, either way)
 - `src/scenes.c`: the show's geometry and shader scenes. Lines are drawn by stamping soft points
   along them and blurring once for the glow; per-pixel scenes run on every core
-- `src/project.c`: the `.tdaw` format
+- `src/project.c`: the `.tdaw` format. Sounds are stored as recipes: a sound's kind is `synth`,
+  `vocal`, `gen`, `chord`, `beat`, `hit`, `drawn`, `variant`, `layer`, `file` or `raw`. A `drawn`
+  sound keeps the Generator settings and its cycle (`drawn N` and N points, up to
+  `DRAWN_POINTS`), so it is rendered again at any rate rather than stored as audio
 - `src/plugin.c`, `src/plugin.h`, `src/plugin_impl.h`: hosting plugins, the part both formats share. It
   finds them (`plug_scan`: CLAP_PATH, VST3_PATH, `~/.clap`, `~/.vst3`, `/usr/lib/clap`, `/usr/lib/vst3`; on
   Windows `Common Files\CLAP|VST3` and `%LOCALAPPDATA%\Programs\Common\CLAP|VST3`). It also keeps the
@@ -78,6 +81,11 @@ header, `src/ui.h` (types, globals, every function's prototype), and each define
   A bus at 0 dB, centred, unmuted and with an empty rack adds exactly as before buses existed, so old
   songs render bit for bit the same. Rack knobs are track parameters `TP_RACK + slot * 6 + knob`, so
   macros can turn them (`track_param_info` gives their names and ranges).
+- A note's fades are `Note.fade_in`/`fade_out`, in frames from its start and end (0 = none), saved on
+  the `note` line after velocity; a file without them opens as no fades. `add_pattern` (fx.c) applies
+  them beside the clip fades, `CLIP_EDGE` and `NOTE_ATTACK`. A track with an instrument plugin takes
+  the `pattern_events` path instead, which sends only note-on/off and velocity, so the plugin's own
+  envelope governs; MIDI export has no fades.
 
 ## Tests
 
@@ -88,7 +96,7 @@ comment saying what it covers.
 file: a few seconds for most, about 30 for `selftest.c`.
 
 ```sh
-./tinydaw --selftest                      # 523 checks, driving the real interface with simulated input
+./tinydaw --selftest                      # 623 checks, driving the real interface with simulated input
 ./tinydaw --demo --screenshot ui.bmp      # draw the window off-screen
 TINYDAW_DEBUG_INPUT=1 ./tinydaw           # print every key, controller and MIDI input
 TINYDAW_CHECK_TEXT=1 ./tinydaw            # report any text that overlaps other text or outgrows its button
@@ -99,7 +107,8 @@ TINYDAW_SHOT_MIXER=0 TINYDAW_SHOT_MIXSUB=4 TINYDAW_SHOT_RACK=1 ./tinydaw --demo 
 
 The self-test covers editing, undo, saving and reopening sound for sound, pads, MIDI and controller
 input, every effect measured on rendered audio, the Generator and Singer (pitch included), tempo
-changes, the clip editor window, the drawing canvas, the themes and the example songs.
+changes, the clip editor window, the drawing canvas, Theory drags, the roll's ruler and fades, the
+timeline's playhead, slicing, following and scrollbar, the themes and the example songs.
 
 **Windows builds** are cross-compiled on Linux with llvm-mingw against MSYS2's libraries:
 `make dist-windows`, see [win/README.md](../win/README.md). The version lives in `VERSION`, and the

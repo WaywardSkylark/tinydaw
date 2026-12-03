@@ -5,6 +5,110 @@ what was decided along the way. Newest first. It's here to give context to whoev
 next. The manual (`docs/manual.md`) says how things work for users; this says why they're built the
 way they are.
 
+## 0.10.0 (released 2026-12-02)
+
+### 2026-12-02: Draw your music: a canvas that writes notes, or one cycle of a sound
+
+- **Window:** `canvas.c`, opened by F6 or ☰ > Draw your music..., through the same
+  `pop_open`/`pop_pass` as the clip editor. Two modes, a Clear and an Undo last stroke.
+- **Piano roll:** x is time over the two bars from the playhead's bar, y is pitch over 36 rows
+  around the instrument's root. Letting go quantizes the stroke with `quant_grid` and writes a new
+  note clip (`new_note_clip`) on the selected track at that bar, one note per snapped point, then
+  opens it in the roll. Duplicates on the same row and step are dropped.
+- **Waveform:** x is the phase of one cycle, y the amplitude. `cv_build_cycle` turns the stroke
+  into `DRAWN_POINTS` (128) values; `sample_generate_wave` gives it the Generator's settings and
+  calls `render_drawn`, which removes the shape's mean and reads it at the Generator's pitch, so a
+  stroke that sits high still sings. The sound goes into the library like any other.
+- **Saved:** `Sample.drawn`, `cycle` and `ncycle`; `project.c` writes them as a `drawn` sample next
+  to its `gen` line, so the sound comes back on load, at another rate (`project_set_rate`) and
+  transposed (`variant_render`) from the same shape. This is the new sample kind in the .tdaw file.
+- **Tests:** both modes: the clip on the selected track and bar, its notes on the Snap grid and in
+  pitch range, the clip opening in the roll, the sound in the library with its cycle and settings,
+  save and reopen sample for sample, Undo, and Clear.
+
+### 2026-12-02: Rail pages in windows of their own
+
+- Double-clicking a rail entry calls `pane_pop_open` after `show_panel`, so the page stays in the
+  rail and also opens in a window. It reuses the clip editor's `pop_open`/`pop_pass`: one renderer
+  per window, and the page's drawing function runs with that window's size and mouse.
+- `PANE_WIN` gives each rail page its pop slot, title, default size and minimum: Create, Theory,
+  Pads, Drums, Mixer, Visual and Settings. `PANE_POP_DRAW` maps each to its pane function, and
+  `pane_pop_draw` moves the pane rectangle to the whole window for the pass, so no pane needed a
+  second layout.
+- Esc in a pop window and its close button both `pop_close`; the inline page stays open. Opening
+  again raises the same window. The Mixer page gets this too; the mixing console was already a
+  window of its own.
+- **Tests:** every page opens, its pass fills its window without disturbing the main layout, and it
+  closes again; a rail double-click opens the Pads window.
+
+### 2026-12-02: Theory rows drag onto pads, the chord strip and the timeline
+
+- `th_drag_begin` starts a `D_THPEND` drag with the row's notes, so a click still plays the row and
+  only a moving pointer becomes a drag. Chord rows (Chords), progression rows, scale buttons and
+  note cells (Keys), interval rows and Notes-page cells (Reference) all start one.
+- `theory_drop` tries a pad first: `pad_at_mouse` sees the Pads pane whether it is the open one or
+  the one beside Theory, and the drop makes a library sound and puts it on the pad. Then the
+  CHORDS strip (`theory_to_chords`: the chord at the bar under the pointer, a progression one chord
+  a bar) and the timeline (`theory_to_timeline`: a clip on the track and bar under the pointer, one
+  clip a bar for a progression). A note set dropped on the chord strip that makes no chord is
+  refused, with "drop it on the timeline instead".
+- **Six notes:** a generated sound holds six, so a set with more (a seven-note scale) is refused
+  with the count and a pointer at the CHORDS strip or the individual notes, rather than dropped
+  silently. Five- and six-note scales drag.
+- **Tests:** a chord row to a pad (the pad's sound is C E G) and to the chord strip, a progression
+  to the chord strip, and an interval and a Notes-page cell to the timeline.
+
+### 2026-12-02: The roll gets a ruler, and notes get fades
+
+- **Ruler:** `roll_ruler` above the grid, drawn with the arrange view's `grid_walk`, `time_scale`
+  and `tl_grid_fn`, so bars, beats and time read the same; press or drag it to move the playhead.
+- **Fade lane:** `roll_fade` above the velocity lane draws each note's fade-in and fade-out as a
+  ramp with a handle at each end. `roll_fade_at` picks the nearest; `D_NFIN`/`D_NFOUT` drag it in
+  frames. The drag follows the selection (grabbing an unselected note's handle selects it), and
+  each fade is clamped to the note's length.
+- **Files:** `Note.fade_in`/`fade_out` in `daw.h`, frames from the note's start and end, written
+  after velocity; a `note` line with only the old fields loads with both 0. Note copies
+  (`note_add_fades`), pattern edits and tempo changes carry the fades.
+- **Playback:** `add_pattern` in fx.c applies them to the sampler's gain, beside `NOTE_ATTACK`, the
+  clip fades and `CLIP_EDGE`. A track whose clip plays a CLAP/VST3 instrument takes
+  `pattern_events`, which sends note-on/off and velocity only: the plugin's envelope governs. MIDI
+  export has no fades. The manual says both.
+- **Tests:** the fade ramp in rendered audio, save and reopen, a note line saved before the fades,
+  and both handles dragged in the fade lane.
+
+### 2026-12-02: The timeline follows the playhead
+
+- `follow_playhead` (on by default) moves `view_start` in `console.c`'s frame so the playhead stays
+  inside a tenth of the lanes while playing. Shift+F and ☰ > Follow the playhead toggle it.
+- A wheel scroll over the lanes, or a click or drag on the scrollbar, turns it off and says so:
+  moving the view by hand says where to look. Shift+wheel over the lanes still scrolls the tracks
+  and does not turn it off.
+- **Tests:** following on inside the margin, Shift+F off, and the view staying where it was put
+  afterwards.
+
+### 2026-12-02: Click empty lane space for the playhead; S slices
+
+- Releasing a click on empty lane space with no drag sets `P.playhead` at the pointer (`D_BAND`);
+  a drag still box-selects, and a clip click still selects. The playhead is not snapped.
+- `slice_at_playhead` splits every clip that strictly contains it through `clip_split_one`, in one
+  frame's edit and so one undo step. The right half takes the left's offset plus the cut and the
+  left is shortened; the new inner edges lose their user fades.
+- **The cut:** past `CLIP_EDGE` (64 frames) either side the samples are unchanged, but the engine's
+  built-in edge fade runs at both new edges, so the join is a short fade, not a bit-identical
+  continuation. The self-test measures exactly that.
+- **Tests:** the empty-lane click and the box drag, the ruler, one slice across several clips and
+  the halves carrying on, audio unchanged away from the cut, and a second slice finding nothing.
+
+### 2026-12-02: A scrollbar under the timeline lanes
+
+- `hscrollbar` in ui_core.c is a horizontal bar whose thumb is the view against the song, with half
+  a screen of travel past the end so the playhead can sit in the middle. The thumb drags, a click
+  either side pages 90% of a view, and the wheel over the lanes scrolls.
+- **Tests:** the strip at the bottom, paging either side, dragging the thumb, and the wheel over
+  the lanes.
+
+The self-test is 623 checks, none failing.
+
 ## 0.9.3 (released 2026-11-29)
 
 ### 2026-11-29: Two panels on a 1920x1080 screen at 125%

@@ -45,6 +45,29 @@ Everything tinydaw does, panel by panel. New here? Start with [Your first minute
   everything bigger or smaller together. Automatic matches your screen's scaling, and text stays
   sharp at every size.
 
+## The workspace
+
+The window is a set of docks: a rail of icons on the far left, a left dock, the centre (Arrangement, Piano roll and
+Session as tabs), a right dock split into a top and a bottom, and a bottom dock. Click a rail icon to fold a dock open
+or shut; it keeps what was in it.
+
+Drag a page's tab to move it to another dock. Drag it out of every dock to float it in a window of its own; close that
+window and it docks again. Drag the bars between docks to resize them: they stop at a usable minimum.
+
+**Lock layout** (Ctrl+Shift+L) stops accidental drags, and **Reset layout** puts the default back. A page you close
+comes back from the rail.
+
+Four presets set the whole arrangement at once, from the ☰ menu (> Windows) or Ctrl+Alt+1..4. **Compose** is the
+default: Create on the left, Theory and the Inspector on the right. **Mix** gives the mixer the wider left dock.
+**Sound design** puts Create on the left, Plugins and the Inspector on the right and Pads along the bottom. **Live**
+puts Pads on the left, the session view in the centre and Drums along the bottom. Changing the layout by hand clears
+the tick beside the preset's name. On a first run, or when nothing has been saved, a chooser offers the four.
+
+**The Inspector** is a page like any other, usually docked bottom right. It shows the selected clips (gain, pitch,
+fades, reverse) or, with nothing selected, the track they belong to: instrument sound, MIDI input, rack, output,
+volume and pan. Most of its fields can be edited there, and an edit goes through the same path as the Mixer's, so the
+two never disagree.
+
 ## Arranging
 
 **Sections.** The strip above the tracks names the parts of the song. Drag along it (or press **+**

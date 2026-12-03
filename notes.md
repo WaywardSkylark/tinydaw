@@ -5,7 +5,7 @@ what was decided along the way. Newest first. It's here to give context to whoev
 next. The manual (`docs/manual.md`) says how things work for users; this says why they're built the
 way they are.
 
-## Unreleased: the dockable workspace
+## 0.11.0 (released 2026-12-03)
 
 ### 2026-12-02: A data model behind the layout, and docks that share one draw path
 

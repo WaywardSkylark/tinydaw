@@ -3320,6 +3320,14 @@ int mixer_content(int x, int y, int w)
     int hw = (w - 8) / 2, tw = (w - 16) / 3, rh = 34;
 
     static const char *const SUBS[] = {"Levels", "Clip", "Track", "Effects", "Buses", "Live"};
+    /* A sub-tab double-clicked opens the Mixer page in a window, on that tab: Effects, say, on its
+     * own. The window draws the page, so it can still be moved to another tab from there. */
+    for (int i = 0; i < 6; i++)
+        if (lpress && ldouble && hit(subtab_rect(x, y, w, 6, i))) {
+            mixer_sub = i;
+            pane_pop_open(RI_MIXER);
+            lpress = 0;
+        }
     y = subtabs(x, y, w, SUBS, 6, &mixer_sub);
     if (mixer_sub == 0) y = levels_tab(x, y, w);
     if (mixer_sub == 1) {

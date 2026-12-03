@@ -59,11 +59,13 @@ enum { D_NONE, D_LIBPEND, D_LIB, D_MOVE, D_TRIML, D_TRIMR, D_PLAYHEAD, D_LOOP, D
        D_FADEIN, D_FADEOUT, D_BAND, D_SCROLL, D_SCROLLH, D_AUTO, D_NMOVE, D_NLEN, D_NBAND, D_VEL, D_SLIDE, D_ED, D_FADER,
        D_DRUM, D_SEC, D_SECNEW, D_SECEND, D_BEND, D_BENDX, D_CHD, D_CHDNEW, D_CHDEND, D_CBEND, D_CBENDX, D_SLOT, D_SCENE,
        D_PART, D_TH, D_THPEND, D_NFIN, D_NFOUT };
-/* Pop-out windows: the clip editor and the mixing console. Each has its own renderer and mouse;
- * a drag belongs to the window it started in (drag_pop, -1 = the main window). */
+/* Pop-out windows: the clip editor, the mixing console, and any page of the left column. Each has
+ * its own renderer and mouse; a drag belongs to the window it started in (drag_pop, -1 = the main
+ * window). A pane's window draws that pane's own code, filling the window. */
 typedef struct { int mx, my, ldown, lpress, lrel, rpress, wheel_x, wheel_y, ldouble; } PopIn;
 typedef struct { SDL_Window *win; SDL_Renderer *ren; Uint32 id; PopIn in; } Pop;
-enum { POP_EDITOR, POP_MIXER, NPOPS };
+enum { POP_EDITOR, POP_MIXER, POP_SOUNDS, POP_THEORY, POP_PADS, POP_DRUMS, POP_MIXPANE, POP_VISUAL, POP_SETTINGS,
+       NPOPS };
 #define ewin (pops[POP_EDITOR].win)
 #define eren (pops[POP_EDITOR].ren)
 #define ewin_id (pops[POP_EDITOR].id)
@@ -731,6 +733,7 @@ SDL_Rect dd_item(int i);
 void dd_input(void);
 void dd_draw(void);
 int track_dropdown(SDL_Rect r, const char *prefix, int *track);
+SDL_Rect subtab_rect(int x, int y, int w, int n, int i);
 int subtabs(int x, int y, int w, const char *const *names, int n, int *sel);
 void scrollbar(SDL_Rect area, int *scroll, int content_h);
 int hscrollbar(SDL_Rect area, double *start, double view_secs, double content_secs);
@@ -1262,6 +1265,8 @@ void bus_strip(SDL_Rect r, int b);
 void console_draw(void);
 void mixwin_open(void);
 void mixwin_frame(void);
+void pane_pop_open(int ri);       /* a rail page (RI_*) in a window of its own */
+void pane_pops_frame(void);
 void editor_post(void);
 void editor_frame(void);
 void frame(void);

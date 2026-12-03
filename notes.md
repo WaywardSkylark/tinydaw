@@ -5,6 +5,35 @@ what was decided along the way. Newest first. It's here to give context to whoev
 next. The manual (`docs/manual.md`) says how things work for users; this says why they're built the
 way they are.
 
+## 0.10.5 (unreleased)
+
+### 2026-12-02: Every tab opens in a window of its own on a double-click
+
+Asked for: the Library, Synth and Voice tabs (and every other tab strip) should pop out with a
+double click, as rail pages do.
+
+- **One window per page, one helper:** `subtabs_pop` (`panels.c`) wraps the existing `subtabs` row:
+  on a double-click it sets the tab and calls `pane_pop_open` for that page; a single click still
+  draws the row and switches the tab inline. The window is the page's existing pop-out, so there is
+  no new `POP_*` slot per tab and no second window system; the page's tab state is what the window
+  remembers. `pane_pop_draw` lays `L` out for the pop window (pane at 0, full width, no top or
+  status) and restores it afterwards, so a tab body fills the window like a page body does.
+- **Strips covered:** Create's Library/Synth/Voice/Beats/Parts and Synth's Presets/Tones and Parts'
+  Chords/Bass/Melody/Fills; Pads' Pads/Instrument sound; Theory's Keys/Chords/Reference and
+  Reference's Circle/Intervals/Tempo/Notes; Visual's Analyzer/Meters; Settings' Look/Audio/Input/
+  Keys/About; and the Mixer's five pages. The Mixer pane already had this in 0.10.4; it now uses the
+  same helper. The console's own pages stay as they are: the console is already its own window, so
+  a second pop-out per console page would be redundant.
+- **Drums:** the page has no literal tab row in 0.10.4; its pattern chips are the row that switches
+  the body (one pattern at a time), so a double-click on a chip opens the Drums window on it. The
+  16/32 and Hits/Velocity/Chance rows are modes, not tabs, and stay inline.
+- **Not covered:** the project browser's Recent/My projects/Examples row is a modal full-window
+  chooser, not a page tab, and has no page window to open.
+- **Tests:** every strip above is double-clicked; each case checks the window opens on the right
+  tab, paints from edge to edge, restores the main layout, closes, and leaves the main window
+  framing. Single clicks are checked to still switch inline without opening a window, and the
+  Drums pattern chips do the same. 140 new checks (670 -> 810), 0 failed.
+
 ## 0.10.4 (released 2026-12-02)
 
 ### 2026-12-02: Mixer pages regrouped, smart track, and a roomier console

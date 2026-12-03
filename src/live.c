@@ -711,7 +711,7 @@ int pads_content(int x, int y, int w)
     Uint32 now = SDL_GetTicks();
 
     static const char *const SUBS[] = {"Pads", "Instrument sound"};
-    y = subtabs(x, y, w, SUBS, 2, &pads_sub);
+    y = subtabs_pop(RI_PADS, x, y, w, SUBS, 2, &pads_sub);
     if (pads_sub == 0) {
     char names[MIDI_MAX_DEVICES][64];
     int nm = midi_ok ? midi_devices(names, MIDI_MAX_DEVICES) : 0;
@@ -4083,13 +4083,7 @@ int mixer_content(int x, int y, int w)
     if (mixer_sub < 0 || mixer_sub >= MIXPAGE_COUNT) mixer_sub = MIXPAGE_LEVELS;
     /* A sub-tab double-clicked opens the Mixer page in a window, on that tab: Effects, say, on its
      * own. The window draws the page, so it can still be moved to another tab from there. */
-    for (int i = 0; i < MIXPAGE_COUNT; i++)
-        if (lpress && ldouble && hit(subtab_rect(x, y, w, MIXPAGE_COUNT, i))) {
-            mixer_sub = i;
-            pane_pop_open(RI_MIXER);
-            lpress = 0;
-        }
-    y = subtabs(x, y, w, SUBS, MIXPAGE_COUNT, &mixer_sub);
+    y = subtabs_pop(RI_MIXER, x, y, w, SUBS, MIXPAGE_COUNT, &mixer_sub);
     y = wrapped(x, y, w, mixer_page_about(mixer_sub), DIM) + 2;
     if (mixer_sub == MIXPAGE_LEVELS) y = levels_tab(x, y, w);
     else if (mixer_sub == MIXPAGE_TRACK) y = track_page(x, y, w);

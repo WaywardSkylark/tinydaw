@@ -793,6 +793,7 @@ void dd_draw(void);
 int track_dropdown(SDL_Rect r, const char *prefix, int *track);
 SDL_Rect subtab_rect(int x, int y, int w, int n, int i);
 int subtabs(int x, int y, int w, const char *const *names, int n, int *sel);
+int subtabs_pop(int page, int x, int y, int w, const char *const *names, int n, int *sel);
 void scrollbar(SDL_Rect area, int *scroll, int content_h);
 int hscrollbar(SDL_Rect area, double *start, double view_secs, double content_secs);
 void number_box(SDL_Rect r, const char *label, const char *value, int active);

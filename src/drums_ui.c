@@ -267,8 +267,15 @@ int drums_content(int x, int y, int w)
             int bw = text_w(o->name) + 20;
             if (bx + bw > x + w - 70) break;
             SDL_Rect b = {bx, y, bw, 26};
-            tip(b, "%s: %d steps, %d sound%s. Click to edit it", o->name, o->steps, o->nrows, o->nrows == 1 ? "" : "s");
-            if (button(b, o->name, o->id == drum_cur)) {
+            tip(b, "%s: %d steps, %d sound%s. Click to edit it, double-click to open the Drums page on it",
+                o->name, o->steps, o->nrows, o->nrows == 1 ? "" : "s");
+            /* the pattern chips are this page's tab row: one pattern is the body at a time */
+            if (lpress && ldouble && hit(b)) {
+                drum_cur = o->id;
+                d = o;
+                pane_pop_open(RI_DRUMS);
+                lpress = 0;
+            } else if (button(b, o->name, o->id == drum_cur)) {
                 drum_cur = o->id;
                 d = o;
             }
@@ -964,7 +971,7 @@ void theory_pane(void)
     static int ref_tab = 1;
     if (theory_tab == 6) theory_tab = 0;       /* Beats moved to Create */
     int main_sel = theory_tab == 0 ? 0 : theory_tab == 2 ? 1 : 2, was = main_sel;
-    y = subtabs(x, y, w, MAIN, 3, &main_sel);
+    y = subtabs_pop(RI_THEORY, x, y, w, MAIN, 3, &main_sel);
     if (main_sel != was) {
         theory_tab = main_sel == 0 ? 0 : main_sel == 1 ? 2 : ref_tab;
         th_scroll = 0;
@@ -973,7 +980,7 @@ void theory_pane(void)
         int rs = 0;
         for (int i = 0; i < 4; i++)
             if (REF_ID[i] == theory_tab) rs = i;
-        y = subtabs(x, y - 6, w, REF, 4, &rs);
+        y = subtabs_pop(RI_THEORY, x, y - 6, w, REF, 4, &rs);
         theory_tab = ref_tab = REF_ID[rs];
     }
     if (roll_clip >= 0 && (theory_tab == 0 || theory_tab == 2)) {   /* say where chords can go */

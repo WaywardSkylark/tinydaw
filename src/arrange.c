@@ -974,7 +974,7 @@ int parts_tab(int x, int y, int w)
         y = wrapped(x, y, w, buf, DIM) + 8;
     }
     static const char *const KINDS[] = {"Chords", "Bass", "Melody", "Fills"};
-    y = subtabs(x, y, w, KINDS, 4, &pt_kind);
+    y = subtabs_pop(RI_SOUNDS, x, y, w, KINDS, 4, &pt_kind);
     if (pt_kind < PART_KINDS) {
         int k = pt_kind;
         if (section_begin(x, &y, w, "STYLE")) {

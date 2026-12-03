@@ -82,6 +82,66 @@ void check(int ok, const char *what)
     failures += !ok;
 }
 
+/* a double-click with the interface's own mouse: the press and release frames the main loop runs */
+static void dbl_click(int x, int y)
+{
+    ldouble = 1;
+    sim(x, y, 1, 0, 0, 0);
+    ldouble = 0;
+    sim(x, y, 0, 1, 0, 0);
+}
+
+/* A tab at `tr`: a double-click should open the page's window on it, draw the tab's body there,
+ * close, and leave the main layout and window as they were. `want` -1 accepts Synth's remembered
+ * Presets/Tones page; -2 accepts any of Theory's four Reference pages. */
+static void tab_pop_rect(int pop, int *state, int want, const char *what, SDL_Rect tr)
+{
+    int px = L.pane_x, pw = L.pane_w, top = L.top, st = L.status, w0 = W, h0 = H;
+    char msg[320];
+    if (pops[pop].win) pop_close(pop);
+    dbl_click(tr.x + tr.w / 2, tr.y + tr.h / 2);
+    int got = *state, ok = got == want;
+    if (want == -1) ok = got == 1 || got == 3;
+    if (want == -2) ok = got == 1 || got == 3 || got == 4 || got == 5;
+    check(pops[pop].win != NULL && ok, what);
+    pane_pops_frame();
+    snprintf(msg, sizeof msg, "its window draws the tab body and puts the main layout back (%s)", what);
+    check(pops[pop].win != NULL && L.pane_x == px && L.pane_w == pw && L.top == top && L.status == st && W == w0 &&
+          H == h0, msg);
+    if (pops[pop].win) {                       /* and it really painted the window's own area */
+        Uint32 corner = 0;
+        int ow = 0, oh = 0;
+        SDL_GetRendererOutputSize(pops[pop].ren, &ow, &oh);
+        SDL_Rect at = {ow - 2, oh - 2, 1, 1};
+        int got = SDL_RenderReadPixels(pops[pop].ren, &at, SDL_PIXELFORMAT_ARGB8888, &corner, 4);
+        snprintf(msg, sizeof msg, "its window paints from edge to edge (%s)", what);
+        check(got == 0 && corner == ((Uint32)PANEL.a << 24 | PANEL.r << 16 | PANEL.g << 8 | PANEL.b), msg);
+    }
+    pop_close(pop);
+    pane_pops_frame();
+    snprintf(msg, sizeof msg, "it closes and the main window still frames (%s)", what);
+    frame();
+    check(!pops[pop].win && W == w0 && H == h0 && L.pane_w == pw, msg);
+}
+
+static void tab_pop_case(int pop, int *state, int want, const char *what, int x, int y, int w, int n, int i)
+{
+    tab_pop_rect(pop, state, want, what, subtab_rect(x, y, w, n, i));
+}
+
+/* A plain click on a tab stays inline: it switches the page and opens no window. */
+static void tab_click_case(int pop, int *state, int want, const char *what, int x, int y, int w, int n, int i)
+{
+    char msg[320];
+    if (pops[pop].win) pop_close(pop);
+    SDL_Rect tr = subtab_rect(x, y, w, n, i);
+    sim(tr.x + tr.w / 2, tr.y + tr.h / 2, 1, 0, 0, 0);
+    sim(tr.x + tr.w / 2, tr.y + tr.h / 2, 0, 1, 0, 0);
+    snprintf(msg, sizeof msg, "a single click still switches it inline, with no window (%s)", what);
+    check(*state == want && !pops[pop].win, msg);
+    frame();
+}
+
 int lane_y(int t) { return track_y(t) + L.lane_h / 2; }
 
 int dropdown_probe_snap(int x) { return x >= snap_rect.x && x < snap_rect.x + 4; }
@@ -6055,6 +6115,184 @@ int selftest(void)
         for (int i = 0; i < (int)(sizeof PAGES / sizeof PAGES[0]); i++) closed &= pops[PAGES[i].pop].win == NULL;
         check(closed, "the pane windows are all closed and the main window still frames");
         if (!pads_was && pads_open) open_panel(RI_PADS);   /* leave the panels as the block found them */
+    }
+
+    /* ---- every tab strip: a double-click opens the page's window on that tab, a click stays inline */
+    {
+        new_project();
+        for (int k = 0; k < NPOPS; k++)
+            if (pops[k].win) pop_close(k);
+        frame();
+        int w0 = W, h0 = H;
+        char msg[200];
+
+        /* Create: Library, Synth, Voice, Beats, Parts. The tab row sits below Draw your music on
+         * Library only, so each case starts back on Library to know where it is. */
+        static const char *const CREATE[] = {"Library", "Synth", "Voice", "Beats", "Parts"};
+        static const int CREATE_WANT[] = {0, -1, 2, 4, 5};
+        show_panel(RI_SOUNDS);
+        for (int i = 0; i < 5; i++) {
+            sounds_sub = 0;
+            sounds_scroll = 0;
+            frame();
+            snprintf(msg, sizeof msg, "a double-click on Create's %s tab opens the Create window on it", CREATE[i]);
+            tab_pop_case(POP_SOUNDS, &sounds_sub, CREATE_WANT[i], msg, L.pane_x + 12, L.top + 10 + 38, L.pane_w - 24, 5,
+                         i);
+        }
+        sounds_sub = 0;
+        sounds_scroll = 0;
+        frame();
+        tab_click_case(POP_SOUNDS, &sounds_sub, 2, "Create's Voice tab", L.pane_x + 12, L.top + 10 + 38, L.pane_w - 24, 5,
+                       2);
+
+        /* Create > Synth: Presets and Tones are the body's own row */
+        for (int i = 0; i < 2; i++) {
+            sounds_sub = 1;
+            sounds_scroll = 0;
+            frame();
+            snprintf(msg, sizeof msg, "a double-click on Create > Synth's %s tab opens the Create window on it",
+                     i ? "Tones" : "Presets");
+            tab_pop_case(POP_SOUNDS, &sounds_sub, i ? 3 : 1, msg, L.pane_x + 12, L.top + 10 + 40 - 6, L.pane_w - 24,
+                         2, i);
+        }
+
+        /* Create > Parts: the kind row under the page's tabs. A chord makes its one-line summary
+         * exactly one line, so the row's y is known. */
+        {
+            LOCK();
+            P.nchords = 1;
+            P.chords[0] = (SongChord){0, 4, 0, CH_MAJ, -1};
+            UNLOCK();
+            static const char *const KINDS[] = {"Chords", "Bass", "Melody", "Fills"};
+            int parts_y = L.top + 10 + 40 + font_h + 2 + 8;
+            for (int i = 0; i < 4; i++) {
+                sounds_sub = 5;
+                sounds_scroll = 0;
+                frame();
+                snprintf(msg, sizeof msg, "a double-click on Create > Parts' %s tab opens the Create window on it",
+                         KINDS[i]);
+                tab_pop_case(POP_SOUNDS, &pt_kind, i, msg, L.pane_x + 12, parts_y, L.pane_w - 24 - 14, 4, i);
+            }
+        }
+
+        /* Pads: Pads and Instrument sound */
+        show_panel(RI_PADS);
+        for (int i = 0; i < 2; i++) {
+            pads_sub = 0;
+            pads_scroll = 0;
+            frame();
+            snprintf(msg, sizeof msg, "a double-click on Pads' %s tab opens the Pads window on it",
+                     i ? "Instrument sound" : "Pads");
+            tab_pop_case(POP_PADS, &pads_sub, i, msg, L.pane_x + 14, L.top + 12, L.pane_w - 28, 2, i);
+        }
+        pads_sub = 0;
+        pads_scroll = 0;
+        frame();
+        tab_click_case(POP_PADS, &pads_sub, 1, "Pads' Instrument sound tab", L.pane_x + 14, L.top + 12, L.pane_w - 28, 2,
+                       1);
+
+        /* Theory: Keys, Chords, Reference; and Reference's Circle, Intervals, Tempo, Notes */
+        show_panel(RI_THEORY);
+        for (int i = 0; i < 3; i++) {
+            theory_tab = 0;
+            th_scroll = 0;
+            frame();
+            snprintf(msg, sizeof msg, "a double-click on Theory's %s tab opens the Theory window on it",
+                     i == 0 ? "Keys" : i == 1 ? "Chords" : "Reference");
+            tab_pop_case(POP_THEORY, &theory_tab, i == 0 ? 0 : i == 1 ? 2 : -2, msg, L.pane_x + 14, L.top + 10,
+                         L.pane_w - 28, 3, i);
+        }
+        static const char *const REF[] = {"Circle", "Intervals", "Tempo", "Notes"};
+        static const int REF_ID[] = {1, 3, 4, 5};
+        for (int i = 0; i < 4; i++) {
+            theory_tab = 1;
+            th_scroll = 0;
+            frame();
+            snprintf(msg, sizeof msg, "a double-click on Theory > Reference's %s tab opens the Theory window on it",
+                     REF[i]);
+            tab_pop_case(POP_THEORY, &theory_tab, REF_ID[i], msg, L.pane_x + 14, L.top + 10 + 40 - 6, L.pane_w - 28, 4,
+                         i);
+        }
+        theory_tab = 0;
+        th_scroll = 0;
+        frame();
+        tab_click_case(POP_THEORY, &theory_tab, 2, "Theory's Chords tab", L.pane_x + 14, L.top + 10, L.pane_w - 28, 3,
+                       1);
+
+        /* Visual: Analyzer and Meters */
+        show_panel(RI_VISUAL);
+        for (int i = 0; i < 2; i++) {
+            vis_sub = 0;
+            vis_scroll = 0;
+            frame();
+            snprintf(msg, sizeof msg, "a double-click on Visual's %s tab opens the Visual window on it",
+                     i ? "Meters" : "Analyzer");
+            tab_pop_case(POP_VISUAL, &vis_sub, i, msg, L.pane_x + 14, L.top + 12, L.pane_w - 28, 2, i);
+        }
+        vis_sub = 0;
+        vis_scroll = 0;
+        frame();
+        tab_click_case(POP_VISUAL, &vis_sub, 1, "Visual's Meters tab", L.pane_x + 14, L.top + 12, L.pane_w - 28, 2, 1);
+
+        /* Settings: Look, Audio, Input, Keys, About */
+        static const char *const SETTINGS[] = {"Look", "Audio", "Input", "Keys", "About"};
+        show_panel(RI_SETTINGS);
+        for (int i = 0; i < 5; i++) {
+            settings_sub = 0;
+            settings_scroll = 0;
+            frame();
+            snprintf(msg, sizeof msg, "a double-click on Settings' %s tab opens the Settings window on it", SETTINGS[i]);
+            tab_pop_case(POP_SETTINGS, &settings_sub, i, msg, L.pane_x + 14, L.top + 10, L.pane_w - 28, 5, i);
+        }
+        settings_sub = 0;
+        settings_scroll = 0;
+        frame();
+        tab_click_case(POP_SETTINGS, &settings_sub, 2, "Settings' Input tab", L.pane_x + 14, L.top + 10, L.pane_w - 28, 5,
+                       2);
+
+        /* Mixer: the five pages, each in the Mixer's own window (the console is already a window) */
+        static const char *const MIXTES[] = {"Levels", "Track", "Clips", "Effects", "Buses"};
+        show_panel(RI_MIXER);
+        for (int i = 0; i < MIXPAGE_COUNT; i++) {
+            mixer_sub = 0;
+            mixer_scroll = 0;
+            frame();
+            snprintf(msg, sizeof msg, "a double-click on the Mixer's %s tab opens the Mixer window on it", MIXTES[i]);
+            tab_pop_case(POP_MIXPANE, &mixer_sub, i, msg, L.pane_x + 14, L.top + 12, L.pane_w - 28, MIXPAGE_COUNT, i);
+        }
+        mixer_sub = 0;
+        mixer_scroll = 0;
+        frame();
+        tab_click_case(POP_MIXPANE, &mixer_sub, MIXPAGE_EFFECTS, "the Mixer's Effects tab", L.pane_x + 14, L.top + 12,
+                       L.pane_w - 28, MIXPAGE_COUNT, MIXPAGE_EFFECTS);
+
+        /* Drums: the pattern chips are its tab row (one pattern is the body at a time) */
+        show_panel(RI_DRUMS);
+        sel_track = 0;
+        drums_scroll = 0;
+        drum_cur = 0;
+        DrumPat *d1 = drum_new(0, "Tab one");
+        DrumPat *d2 = drum_new(0, "Tab two");
+        frame();
+        if (d1 && d2) {
+            int dx = L.pane_x + 14, dy = L.top + 12 + 40, dw1 = text_w(d1->name) + 20;
+            SDL_Rect chip1 = {dx, dy, dw1, 26}, chip2 = {dx + dw1 + 4, dy, text_w(d2->name) + 20, 26};
+            drum_cur = d1->id;
+            frame();
+            snprintf(msg, sizeof msg, "a double-click on a Drums pattern chip opens the Drums window on that pattern");
+            tab_pop_rect(POP_DRUMS, &drum_cur, d1->id, msg, chip1);
+            drum_cur = d1->id;
+            frame();
+            sim(chip2.x + chip2.w / 2, chip2.y + chip2.h / 2, 1, 0, 0, 0);
+            sim(chip2.x + chip2.w / 2, chip2.y + chip2.h / 2, 0, 1, 0, 0);
+            check(drum_cur == d2->id && !pops[POP_DRUMS].win,
+                  "a single click still switches the Drums pattern inline, with no window");
+            frame();
+        }
+
+        /* and the main window still frames after all of it */
+        frame();
+        check(W == w0 && H == h0 && L.pane_w == panel_width(panel_focused(), 1), "the main window still frames after every tab");
     }
 
     /* ---- the navigation: rail order, the Plugins page, Create's canvas, sections that fold, menus */

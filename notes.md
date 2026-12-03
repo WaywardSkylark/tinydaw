@@ -5,7 +5,7 @@ what was decided along the way. Newest first. It's here to give context to whoev
 next. The manual (`docs/manual.md`) says how things work for users; this says why they're built the
 way they are.
 
-## 0.10.5 (unreleased)
+## 0.10.5 (released 2026-12-02)
 
 ### 2026-12-02: Every tab opens in a window of its own on a double-click
 

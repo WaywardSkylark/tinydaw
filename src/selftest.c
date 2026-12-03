@@ -345,9 +345,6 @@ int selftest(void)
         long b0 = meter_bar_frame(&P, 0);
         sim_drag(x + 40, prog_y, (int)frame_to_x(b0) + 20, strip.y + strip.h / 2, 0);
         int c4 = chord_at(&P, meter_beats(&P, b0) + 0.01), c8 = chord_at(&P, meter_beats(&P, b0) + 4.01);
-        fprintf(stderr, "DBG prog: x=%d strip=%d,%d,%d,%d b0=%ld tl=%d..%d prog_y=%d c4=%d c8=%d chords=%d\n",
-                (int)frame_to_x(b0) + 20, strip.x, strip.y, strip.w, strip.h, b0, L.tl_x, L.left + L.tl_w,
-                prog_y, c4, c8, P.nchords);
         check(c4 >= 0 && c8 >= 0 && P.chords[c4].root == 0 && P.chords[c8].root == 5,
               "dropping a progression on the chord strip puts one chord a bar from the bar under the pointer");
 
@@ -1013,16 +1010,6 @@ int selftest(void)
                     ws_parse_line(ln);
                     lines++;
                 }
-            if (!(wn > 0 && lines == 4 && ws.ver == WORKSPACE_VER && ws.railw == want.railw))
-                fprintf(stderr, "DBG save: wn=%d lines=%d ver=%d rail=%d/%d split=%f/%f nl=%d/%d nr=%d/%d nrt=%d/%d nb=%d/%d a0=%d/%d visb=%d/%d mix=%d pads=%d\n",
-                        wn, lines, ws.ver, ws.railw, want.railw, ws.splitL, want.splitL, ws.nleft, want.nleft,
-                        ws.nright, want.nright, ws.nrtop, want.nrtop, ws.nbottom, want.nbottom, ws.active[WS_LEFT],
-                        want.active[WS_LEFT], ws.vis[WS_BOTTOM], want.vis[WS_BOTTOM], ws_dock_of(RI_MIXER), ws_dock_of(RI_PADS));
-            fprintf(stderr, "DBG save2: wn=%d lines=%d ver=%d rail=%d/%d sl=%f/%f nl=%d/%d nr=%d/%d nrt=%d/%d nb=%d/%d a0=%d/%d visrb=%d/%d mix=%d/1 pads=%d/2 right0=%d/%d\n",
-                    wn, lines, ws.ver, ws.railw, want.railw, ws.splitL, want.splitL, ws.nleft, want.nleft,
-                    ws.nright, want.nright, ws.nrtop, want.nrtop, ws.nbottom, want.nbottom, ws.active[WS_LEFT],
-                    want.active[WS_LEFT], ws.vis[WS_RIGHT_BOTTOM], want.vis[WS_RIGHT_BOTTOM], ws_dock_of(RI_MIXER),
-                    ws_dock_of(RI_PADS), ws.right[0].pane, want.right[0].pane);
             check(wn > 0 && lines == 4 && ws.ver == WORKSPACE_VER && ws.railw == want.railw &&
                   fabsf(ws.splitL - want.splitL) < 1e-3f && ws.nleft == want.nleft && ws.nright == want.nright &&
                   ws.nrtop == want.nrtop && ws.nbottom == want.nbottom && ws.active[WS_LEFT] == RI_SOUNDS &&
@@ -1040,6 +1027,23 @@ int selftest(void)
             check(ws.ver == WORKSPACE_VER && ws.nleft == def.nleft && ws.left[0].pane == def.left[0].pane &&
                   ws.right[0].pane == def.right[0].pane && ws.railw == def.railw,
                   "an unknown workspace version restores the default and ignores its slots");
+        }
+
+        {   /* a preset (feat-wspresets) sets only the contract's fields: the extras are repaired */
+            Workspace p;
+            ws_default(&p);
+            p.right[0] = (PaneSlot){RI_THEORY, 0.5f};
+            p.right[1] = (PaneSlot){RI_INSPECTOR, 0.5f};
+            p.nright = 2;
+            p.nrtop = 0;
+            memset(p.active, 0, sizeof p.active);
+            memset(p.vis, 0, sizeof p.vis);
+            ws = p;
+            ws_sync();
+            frame();
+            check(ws.nrtop == 1 && ws.active[WS_RIGHT] == RI_THEORY && ws.active[WS_RIGHT_BOTTOM] == RI_INSPECTOR &&
+                  ws.vis[WS_LEFT] && ws.vis[WS_RIGHT] && ws.vis[WS_RIGHT_BOTTOM] && theory_open && inspector_open,
+                  "a contract-only preset applies: Theory over Inspector, its docks shown");
         }
 
         /* lock: no splitter and no tab moves; clicks still switch tabs */
@@ -1105,6 +1109,27 @@ int selftest(void)
         key(kk);
         frame();
         check(ws.vis[WS_LEFT] && ws.vis[WS_RIGHT] && ws.vis[WS_RIGHT_BOTTOM], "and brings them back");
+        {                                       /* the two layout commands are in the app menu */
+            menu_open = 1;
+            frame();
+            int has_lock = 0, has_reset = 0;
+            for (int i = 0; i < menu_nlabels; i++) {
+                has_lock |= !strcmp(menu_labels[i], "Lock layout");
+                has_reset |= !strcmp(menu_labels[i], "Reset layout");
+            }
+            menu_open = 0;
+            frame();
+            check(has_lock && has_reset, "the menu offers Lock layout and Reset layout");
+        }
+        {                                       /* and Ctrl+Shift+L is the keyboard shortcut */
+            ws_locked(0);
+            kk.sym = SDLK_l;
+            kk.mod = KMOD_CTRL | KMOD_SHIFT;
+            key(kk);
+            check(ws_is_locked(), "Ctrl+Shift+L locks the layout");
+            key(kk);
+            check(!ws_is_locked(), "and unlocks it again");
+        }
 
         open_panel(RI_VISUAL);
         Col bg_dark = BG;
@@ -1669,18 +1694,36 @@ int selftest(void)
         LOCK();
         P.playing = 0;
         UNLOCK();
-        view_start = (double)(at + 3 * bar) / SR - 0.2;
-        int n0 = P.nclips, ex = (int)frame_to_x(at + 3 * bar + bf);
+        /* stay inside the song's scroll range (the h-scrollbar clamps the view to the end), and
+         * aim at a lane with nothing under the click: the song is crowded by now */
+        long spot = at + bar;
+        view_start = (double)spot / SR - 0.2;
+        int target_t = -1;
+        for (int tr = 0; tr < P.ntracks && target_t < 0; tr++) {
+            int used = 0;
+            for (int i = 0; i < P.nclips && !used; i++)
+                if (P.clips[i].track == tr && P.clips[i].start < spot + bar && P.clips[i].start + P.clips[i].length > spot)
+                    used = 1;
+            if (!used) target_t = tr;
+        }
+        if (target_t < 0 && P.ntracks < MAX_TRACKS) {
+            LOCK();
+            target_t = project_add_track(&P, "Empty");
+            UNLOCK();
+            lane_first = MAX_TRACKS;
+            layout();
+        }
+        if (target_t < 0) target_t = t;
+        if (!track_shown(target_t)) {
+            lane_first = 0;
+            layout();
+        }
+        int n0 = P.nclips, ex = (int)frame_to_x(spot + bf);
         ldouble = 1;
-        sim(ex, lane_y(t), 1, 0, 0, 0);
-        sim(ex, lane_y(t), 0, 1, 0, 0);
+        sim(ex, lane_y(target_t), 1, 0, 0, 0);
+        sim(ex, lane_y(target_t), 0, 1, 0, 0);
         ldouble = 0;
-        if (!(P.nclips == n0 + 1 && P.clips[n0].pattern > 0 && P.clips[n0].pattern != pat && P.clips[n0].start == at + 3 * bar &&
-              roll_clip == n0))
-            fprintf(stderr, "DBG empty: ex=%d y=%d nclips=%d/%d right=%d tl=%d..%d lanes=%d..%d t=%d start=%ld want=%ld roll=%d pps=%f view=%f at=%ld\n",
-                    ex, lane_y(t), P.nclips, n0, L.right, L.tl_x, L.tl_x + L.tl_w, L.lanes_y, lanes_bottom(), t,
-                    P.nclips > n0 ? P.clips[n0].start : -1L, at + 3 * bar, roll_clip, pps, view_start, at);
-        check(P.nclips == n0 + 1 && P.clips[n0].pattern > 0 && P.clips[n0].pattern != pat && P.clips[n0].start == at + 3 * bar &&
+        check(P.nclips == n0 + 1 && P.clips[n0].pattern > 0 && P.clips[n0].pattern != pat && P.clips[n0].start == spot &&
                   roll_clip == n0, "double-clicking an empty spot makes a new note clip there");
         roll_close();
 
@@ -6097,9 +6140,6 @@ int selftest(void)
         frame();                               /* and let the view settle where it was put */
         double margin = L.tl_w / 10.0 < 24 ? 24 : L.tl_w / 10.0;
         double phx = frame_to_x(P.playhead);
-        if (!(phx >= L.tl_x + margin - 2 && phx <= L.tl_x + L.tl_w - margin + 2))
-            fprintf(stderr, "DBG follow: phx=%f margin=%f tl=%d..%d view=%f playhead=%ld follow=%d\n",
-                    phx, margin, L.tl_x, L.tl_x + L.tl_w, view_start, P.playhead, follow_playhead);
         check(phx >= L.tl_x + margin - 2 && phx <= L.tl_x + L.tl_w - margin + 8,
               "while playing the view follows the playhead, keeping it inside a margin");
         SDL_Keysym fk = {0};

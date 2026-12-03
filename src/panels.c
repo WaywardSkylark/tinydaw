@@ -1803,6 +1803,27 @@ int settings_content(int x, int y, int w)
         y += 40;
         section_end(&y);
         }
+        if (section_begin(x, &y, w, "LAYOUT")) {
+        if (button((SDL_Rect){x, y, w, 28}, ws_is_locked() ? "Lock layout: on (tab and splitter drags are off)"
+                                                          : "Lock layout: off (drag tabs and splitters freely)",
+                   ws_is_locked())) {
+            ws_locked(!ws_is_locked());
+            settings_save();
+            status(ws_is_locked() ? "Layout locked: the docks stay as they are" : "Layout unlocked");
+        }
+        y += 34;
+        if (button((SDL_Rect){x, y, w, 28}, "Reset layout", 0)) {
+            ws_reset();
+            settings_save();
+            status("The Compose layout is back");
+        }
+        y += 34;
+        text(x, y, "Drag a dock's tab to move that page between docks, or out", DIM);
+        y += font_h + 2;
+        text(x, y, "for a window of its own. The rail opens and folds a dock.", DIM);
+        y += font_h + 14;
+        section_end(&y);
+        }
         if (section_begin(x, &y, w, "INTERFACE SIZE")) {
         {                                       /* everything bigger or smaller, sharp at any size */
             static const int SIZES[6] = {0, 100, 125, 150, 175, 200};

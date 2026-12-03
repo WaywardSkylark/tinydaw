@@ -1505,7 +1505,8 @@ enum {
     M_NEW, M_BROWSE, M_RECENT, M_OPENFILE, M_SAVE, M_SAVEAS, M_RECOVER, M_EXAMPLES,
     M_DRAW, M_ROLL,
     M_SLICE, M_FOLLOW, M_MIDIIN, M_MIDIOUT, M_EXPORT,
-    M_CONSOLE, M_PLUGINS, M_SHOW, M_SETTINGS, M_QUIT
+    M_CONSOLE, M_PLUGINS, M_SHOW, M_SETTINGS, M_QUIT,
+    M_LOCK, M_RESET
 };
 
 void file_menu(void)
@@ -1529,6 +1530,9 @@ void file_menu(void)
         {"Import a MIDI file...", NULL, M_MIDIIN, 0},
         {"Export MIDI...", NULL, M_MIDIOUT, 0},
         {"Export audio...", "Ctrl+E", M_EXPORT, 0},
+        {"LAYOUT", NULL, -1, 1},
+        {"Lock layout", "Ctrl+Shift+L", M_LOCK, 0},
+        {"Reset layout", NULL, M_RESET, 0},
         {"WINDOWS", NULL, -1, 1},
         {"Mixing console", NULL, M_CONSOLE, 0},
         {"Plugins", "Ctrl+4", M_PLUGINS, 0},
@@ -1594,6 +1598,16 @@ void file_menu(void)
     case M_SHOW: show_toggle(); break;
     case M_SETTINGS: if (!settings_open) open_panel(RI_SETTINGS); break;
     case M_QUIT: request(ACT_QUIT, NULL); break;
+    case M_LOCK:
+        ws_locked(!ws_is_locked());
+        settings_save();
+        status(ws_is_locked() ? "Layout locked: the docks stay as they are" : "Layout unlocked");
+        break;
+    case M_RESET:
+        ws_reset();
+        settings_save();
+        status("The Compose layout is back");
+        break;
     }
 }
 

@@ -313,8 +313,51 @@ void ws_reset(void)
     ws_sync();
 }
 
+/* A preset (feat-wspresets) assigns a contract-only Workspace: no nrtop, active or vis, so the
+ * right column looks like one dock and every dock says "Create". Repair that here, where both the
+ * preset path and a hand-assigned model pass: infer the right split when there is none, give each
+ * dock a page it actually holds, and show the docks the preset filled. A Ctrl+B'd layout (all vis
+ * 0 but every active page valid) is left hidden, which is the case this must not reopen. */
+static int pane_in_dock(int d, int pane)
+{
+    int n;
+    PaneSlot *s = dock_slots(d, &n);
+    for (int i = 0; i < n; i++)
+        if (s[i].pane == pane) return 1;
+    return 0;
+}
+
+static void ws_repair(void)
+{
+    if (ws.ver != WORKSPACE_VER) ws_default(&ws);
+    if (ws.nrtop <= 0 && ws.nright >= 2) ws.nrtop = ws.nright - 1;
+    if (ws.nrtop > ws.nright) ws.nrtop = ws.nright;
+    int unset = 1;
+    for (int d = 0; d < WS_DOCKS; d++) unset &= !ws.vis[d];
+    if (unset) {                            /* a contract-only preset leaves every active 0 too */
+        int zeroed = 1;
+        for (int d = 0; d < WS_DOCKS; d++) {
+            int n;
+            dock_slots(d, &n);
+            if (n > 0 && ws.active[d] != 0) zeroed = 0;
+        }
+        unset = zeroed;
+    }
+    for (int d = 0; d < WS_DOCKS; d++) {
+        int n;
+        PaneSlot *s = dock_slots(d, &n);
+        if (n <= 0) {
+            ws.active[d] = -1;
+            continue;
+        }
+        if (unset) ws.vis[d] = 1;          /* a preset's docks are all open */
+        if (ws.active[d] < 0 || !pane_in_dock(d, ws.active[d])) ws.active[d] = s[0].pane;
+    }
+}
+
 void ws_sync(void)
 {
+    ws_repair();
     if (ws.ver != WORKSPACE_VER) ws_default(&ws);
     for (int i = 0; i < RI_COUNT; i++) *RAIL_FLAG[i] = 0;
     for (int d = 0; d < WS_DOCKS; d++) {
@@ -539,9 +582,9 @@ int panel_focused(void)
     return -1;
 }
 
-void open_panel(int which) { ws_toggle(which); }
-void show_panel(int which) { ws_show(which); }
-void open_beside(int which) { ws_show(which); }   /* the two-panel system is gone: open it, never beside */
+void open_panel(int which) { ws_toggle(which); settings_save(); }
+void show_panel(int which) { ws_show(which); settings_save(); }
+void open_beside(int which) { ws_show(which); settings_save(); }   /* the two-panel system is gone */
 
 void panes_hide_toggle(void)
 {
@@ -566,7 +609,7 @@ void panes_hide_toggle(void)
 
 void ws_solve(void)
 {
-    if (ws.ver != WORKSPACE_VER) ws_default(&ws);
+    ws_repair();
     int top = UI_TOP, status = 26;
     int rail = ws.railw <= 0 ? 0 : clampi(ws.railw, WS_RAIL_MIN, WS_RAIL_MAX);
     int colh = H - top - status;

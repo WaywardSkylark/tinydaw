@@ -5,6 +5,51 @@ what was decided along the way. Newest first. It's here to give context to whoev
 next. The manual (`docs/manual.md`) says how things work for users; this says why they're built the
 way they are.
 
+## Unreleased: the dockable workspace
+
+### 2026-12-02: A data model behind the layout, and docks that share one draw path
+
+Asked for: a dockable workspace with a rail that toggles docks, tabbed left/centre/right/bottom
+regions, two stacked right docks, a collapsible Pads dock, draggable splitters, save/restore with
+a `ver`, lock and reset, and an Inspector.
+
+- **Why a model first:** the old layout rebuilt `T_L` every frame from hardcoded rules and
+  globals (`pane_other`, `RAIL_FLAG`, `pane_req`, `pane_swap`), so a second panel was a special
+  case. `Workspace` (`src/workspace.h`, fixed by `docs/dock-contract.md`) replaces it: arrays of
+  `PaneSlot {pane, frac}` for the left, right and bottom docks (the right column's `right[0..nrtop)`
+  is the top dock), `railw`, and the splitter shares. `layout()` calls `ws_solve()`, which turns
+  the model into `ws_cell`/`ws_body` and `L.left/tl_x/tl_w/right/bottom`.
+- **Panes were not rewritten:** a dock body sets `L.pane_x/L.pane_w/L.top/L.status` to the body and
+  calls the pane's existing draw function, which is what `pane_pop_draw` already did with the whole
+  window. The panes therefore keep computing absolute window coordinates, which the cross-dock
+  drags (library -> pads, Theory -> timeline) depend on. The old two-panel system is gone.
+- **Tabs and drags:** a dock with several pages shows one body and a tab row. Pressing a tab picks
+  it; dragging it over another dock moves the page there (`ws_move`), and dragging it out of every
+  dock gives it its existing pop-out window (`ws_float`); closing that window puts it back. A page
+  that is not in the saved layout (the Compose preset leaves most of them out) is one rail click
+  away, and `ws_place()` finds it a dock with room.
+- **The centre:** Arrangement / Piano roll / Session are tabs above the same views, setting
+  `roll_clip`/`session_view` so the old shortcuts (Tab, Esc, double-click a clip) still work.
+- **The default is Compose:** `ws_default()` is exactly the Compose preset from
+  `src/workspace_presets.c` (Create left; Theory over the Inspector right; no bottom dock), because
+  the presets branch applies and restores through it.
+- **Persistence:** `settings.conf` stores the model with a `ver`; an unknown or old version restores
+  the default instead of misreading it. Lock layout (Ctrl+Shift+L, the menu, Settings > Look) stops
+  tab and splitter drags; Reset layout puts Compose back.
+- **Inspector:** `RI_INSPECTOR` is a real pane id and a dock page. feat-inspector owns
+  `src/inspector.c`; `workspace.c` keeps a weak fallback (`inspector_pane`, `inspector_scroll`) so
+  the docks branch links alone and the strong definitions win at merge. It shows the selection
+  through `mix_target()`, with "Instrument sound" and "MIDI input" as adjacent rows.
+- **Two deliberate deviations from the contract text, reported to the lead:**
+  the right column's second dock and the tab/visibility state need fields the contract's struct
+  does not have, so `nrtop`, `splitV`, `active[]` and `vis[]` are appended *after* its fields;
+  and a dock cell sets `L` to the body rect, not `0/W/0/0` (which stays right for pop-outs), because
+  panes store absolute rects used by cross-dock drags.
+- **Tests:** the dock workspace has its own block (default rects and minimums, each cell drawing,
+  tabs switching, a tab moved between docks and floated/redocked, splitters including their
+  minimums, save -> restore, a bad ver, lock, reset, the rail folding, Ctrl+B, the Inspector
+  following the selection, and the menu/shortcut commands). 823 checks, 0 failed.
+
 ## 0.10.5 (released 2026-12-02)
 
 ### 2026-12-02: Every tab opens in a window of its own on a double-click

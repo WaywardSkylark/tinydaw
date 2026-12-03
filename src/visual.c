@@ -224,7 +224,7 @@ int vis_content(int x, int y, int w)
 {
     char buf[64];
     static const char *const SUBS[] = {"Analyzer", "Meters"};
-    y = subtabs(x, y, w, SUBS, 2, &vis_sub);
+    y = subtabs_pop(RI_VISUAL, x, y, w, SUBS, 2, &vis_sub);
     {                                           /* the show: which scene, cycling, how long each */
         static const char *names[SCENE_COUNT + 1];
         for (int k = 0; k <= SCENE_COUNT; k++) names[k] = show_name(k);

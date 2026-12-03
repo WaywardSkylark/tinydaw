@@ -1958,7 +1958,7 @@ void sounds_pane(void)
     } else {
         create_draw_r = (SDL_Rect){0, 0, 0, 0};
     }
-    y = subtabs(x, y, w, SUBS, 5, &top);
+    y = subtabs_pop(RI_SOUNDS, x, y, w, SUBS, 5, &top);
     if (top != was) {
         sounds_sub = top == 0 ? 0 : top == 1 ? synth_last : top == 2 ? 2 : top == 3 ? 4 : 5;
         sounds_scroll = 0;
@@ -1966,7 +1966,7 @@ void sounds_pane(void)
     if (top == 1) {                             /* Synth: the Generator's presets, or plain tones */
         static const char *const SYN[] = {"Presets", "Tones"};
         int s2 = sounds_sub == 3, w2 = s2;
-        y = subtabs(x, y - 6, w, SYN, 2, &s2);
+        y = subtabs_pop(RI_SOUNDS, x, y - 6, w, SYN, 2, &s2);
         if (s2 != w2) sounds_scroll = 0;
         sounds_sub = synth_last = s2 ? 3 : 1;
     }
@@ -2002,7 +2002,7 @@ int settings_content(int x, int y, int w)
 {
     char buf[1200];
     static const char *const SUBS[] = {"Look", "Audio", "Input", "Keys", "About"};
-    y = subtabs(x, y, w, SUBS, 5, &settings_sub);
+    y = subtabs_pop(RI_SETTINGS, x, y, w, SUBS, 5, &settings_sub);
     int tw = (w - 8) / 3;
     switch (settings_sub) {
     case 0: {
@@ -2915,4 +2915,22 @@ void pane_pops_frame(void)
 {
     for (int ri = 0; ri < RI_COUNT; ri++)
         if (pops[PANE_WIN[ri].pop].win) pop_pass(PANE_WIN[ri].pop, PANE_POP_DRAW[ri]);
+}
+
+/* A row of tabs inside a page. A double-click on one opens the page's own window (or raises it)
+ * on that tab, exactly as a double-click on the page's rail item does; a single click still just
+ * switches the tab. One window serves all of a page's tabs: the page's tab state is the memory of
+ * which one it was opened on, so the tab body is laid out by the same pane pass (pane_pop_draw) and
+ * no extra POP_* slot is needed for every tab. The page stays open inline as well. */
+int subtabs_pop(int page, int x, int y, int w, const char *const *names, int n, int *sel)
+{
+    if (lpress && ldouble)
+        for (int i = 0; i < n; i++)
+            if (hit(subtab_rect(x, y, w, n, i))) {
+                *sel = i;
+                pane_pop_open(page);
+                lpress = 0;                 /* the press made the window; it is not also a plain click */
+                break;
+            }
+    return subtabs(x, y, w, names, n, sel);
 }

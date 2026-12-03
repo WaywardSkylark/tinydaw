@@ -13,7 +13,11 @@ header, `src/ui.h` (types, globals, every function's prototype), and each define
 - `src/files.c`: opening and saving, the file dialogs, recent projects and the project browser
 - `src/live.c`: pads and live input, the library, the Generator, the Singer and tones
 - `src/visual.c`: the visualizer and the full-screen show
-- `src/panels.c`: the rail and its panels, the mixer pane, automation lanes and note clips
+- `src/panels.c`: the rail and its pages, the mixer pane, automation lanes and note clips
+- `src/workspace.c` and `src/workspace.h`: the dockable workspace: the model, the solver behind
+  `layout()`, the dock tab bars and splitters, save/restore with its `ver`, lock and reset. The
+  `Workspace` model and its API are fixed by [dock-contract.md](dock-contract.md); other branches
+  (the Inspector, the workspace presets) build against that header and must not change it
 - `src/roll.c`: the piano roll
 - `src/arrange.c`: the chord track, Create > Parts, and the timeline
 - `src/session.c`: the session view
@@ -102,8 +106,22 @@ header, `src/ui.h` (types, globals, every function's prototype), and each define
   window per page serves all its tabs (there is no `POP_*` per tab), and `pane_pop_draw` lays `L` out
   for the pop pass and restores it. The Drums page's pattern chips are its tab row; the console's
   pages are already a window, so they need no second one.
-- The rail (`panels.c`) is the app's main navigation: Create, Mixer, Drums, Plugins, Pads, Theory,
-  Visual, Settings, in Ctrl+1..Ctrl+8 order, most-used first. Panel headings are drawn with
+- **The docks (`workspace.c`):** the rail is an icon strip (Create, Mixer, Drums, Plugins, Pads,
+  Theory, Visual, Settings, in Ctrl+1..Ctrl+8 order); each icon opens its page's dock, picks that
+  tab, or folds the dock away. `Workspace` holds the pages of the left dock, of the right column
+  (two stacked docks: `right[0..nrtop)` over the rest) and of the bottom dock, each as a `PaneSlot`
+  (page id + share), plus `railw` and the splitter shares. `layout()` calls `ws_solve()` to turn it
+  into `ws_cell`/`ws_body`, `L.left/tl_x/tl_w/right/bottom` and the dock splitter rects. A dock body
+  draws its pane with `L.pane_x/w/top/status` set to the body (the same trick `pane_pop_draw` uses
+  with the whole window), so every pane still reads only `L` and no pane body was rewritten.
+  `ws_move(pane, dock, index)` is a tab moving between docks (never duplicated); dragging one out of
+  every dock opens its existing pop-out window (`ws_float`), and closing that window docks it again.
+  `ws_default()` is the Compose preset; the settings file stores the whole model with `ver`, and an
+  unknown version restores the default. Lock layout (Ctrl+Shift+L, the menu, Settings > Look) stops
+  tab and splitter drags; Reset layout puts the default back. The Inspector is a dock page
+  (`RI_INSPECTOR`) drawn by `inspector.c`, with `workspace.c`'s weak fallback until that file is
+  linked.
+- Pages use headings drawn with
   `section_begin`/`section_end` (`live.c`): the heading folds its body away, and the fold is kept in
   `secs[]` for the run. `plugins_pane`/`plugins_content` (`live.c`) lists `plug_scan`'s cache and
   `Project.plugs`, and reuses `plug_scan_again` (the per-file cache means unchanged files aren't
@@ -125,7 +143,7 @@ comment saying what it covers.
 file: a few seconds for most, about 30 for `selftest.c`.
 
 ```sh
-./tinydaw --selftest                      # 810 checks, driving the real interface with simulated input
+./tinydaw --selftest                      # 823 checks, driving the real interface with simulated input
 ./tinydaw --demo --screenshot ui.bmp      # draw the window off-screen
 TINYDAW_DEBUG_INPUT=1 ./tinydaw           # print every key, controller and MIDI input
 TINYDAW_CHECK_TEXT=1 ./tinydaw            # report any text that overlaps other text or outgrows its button

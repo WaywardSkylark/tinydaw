@@ -23,7 +23,7 @@ void roll_open(int c)
     roll_top = -1;                              /* centred on the notes when first drawn */
     const Clip *cl = &P.clips[c];
     double secs = (double)cl->length / SR;
-    pps = (W - L.tl_x - 60) / (secs > 0.5 ? secs : 0.5);
+    pps = (L.right - L.tl_x - 60) / (secs > 0.5 ? secs : 0.5);
     if (pps > 2000) pps = 2000;
     view_start = (double)cl->start / SR - 20 / pps;
     if (view_start < 0) view_start = 0;
@@ -602,13 +602,13 @@ void tl_grid_fn(int x, int bar, int kind, int labelled, void *ud)
 void piano_roll(void)
 {
     Clip *c = &P.clips[roll_clip];
-    int x0 = L.left, top = L.top, bottom = H - L.status;
+    int x0 = L.left, top = L.top, bottom = L.bottom;
     char buf[160];
 
     /* the bar along the top: the sound, its root, the length, sharing, Done */
-    SDL_Rect bar = {x0, top, W - x0, 40};
+    SDL_Rect bar = {x0, top, L.right - x0, 40};
     fill(bar, PANEL);
-    line(x0, top + 39, W, top + 39, LINE);
+    line(x0, top + 39, L.right, top + 39, LINE);
     int x = x0 + 12, by = top + 6, bh = 28;
     fill((SDL_Rect){x0, top, 4, 40}, TRACK_COL[c->track]);
     text(x, by + (bh - font_h) / 2, "PIANO ROLL", DIM);
@@ -623,7 +623,7 @@ void piano_roll(void)
             snames[ns++] = P.samples[i].name;
         }
     if (dd.changed_for != &ssel && !(dd.open && dd.sel == &ssel)) ssel = cur;
-    int sw = W - x - 760 > 320 ? 320 : W - x - 760 > 160 ? W - x - 760 : 160;
+    int sw = L.right - x - 760 > 320 ? 320 : L.right - x - 760 > 160 ? L.right - x - 760 : 160;
     if (ns && dropdown((SDL_Rect){x, by, sw, bh}, "Sound: ", snames, ns, &ssel, 0) && ssel != cur) {
         int s = smap[ssel];
         LOCK();
@@ -668,17 +668,17 @@ void piano_roll(void)
         snprintf(buf, sizeof buf, "Shared by %d: make unique", shared);
         if (button((SDL_Rect){x, by, text_w(buf) + 20, bh}, buf, 0)) roll_make_unique();
     }
-    if (button((SDL_Rect){W - 96, by, 84, bh}, "Done", 1)) {
+    if (button((SDL_Rect){L.right - 96, by, 84, bh}, "Done", 1)) {
         roll_close();
         return;
     }
 
     /* areas: the arrange view's ruler, the fade lane above the velocity lane, then the keys */
-    roll_ruler = (SDL_Rect){L.tl_x, top + 40, W - L.tl_x, L.ruler};
+    roll_ruler = (SDL_Rect){L.tl_x, top + 40, L.right - L.tl_x, L.ruler};
     int vh = 76, fh = 64;
-    roll_vel = (SDL_Rect){L.tl_x, bottom - vh, W - L.tl_x, vh};
-    roll_fade = (SDL_Rect){L.tl_x, roll_vel.y - fh, W - L.tl_x, fh};
-    roll_grid = (SDL_Rect){L.tl_x, roll_ruler.y + roll_ruler.h, W - L.tl_x, roll_fade.y - roll_ruler.y - roll_ruler.h};
+    roll_vel = (SDL_Rect){L.tl_x, bottom - vh, L.right - L.tl_x, vh};
+    roll_fade = (SDL_Rect){L.tl_x, roll_vel.y - fh, L.right - L.tl_x, fh};
+    roll_grid = (SDL_Rect){L.tl_x, roll_ruler.y + roll_ruler.h, L.right - L.tl_x, roll_fade.y - roll_ruler.y - roll_ruler.h};
     roll_keys = (SDL_Rect){x0, roll_grid.y, L.tl_x - x0, roll_grid.h};
     int rows = roll_grid.h / roll_kh + 1;
     if (roll_top < 0) {                         /* centre on the notes, or on the root */
@@ -697,7 +697,7 @@ void piano_roll(void)
     /* the ruler: bar numbers; click or drag it to move the playhead */
     fill(roll_ruler, PANEL);
     fill((SDL_Rect){x0, roll_ruler.y, L.tl_x - x0, roll_ruler.h}, PANEL);
-    SDL_Rect gridall = {x0, roll_ruler.y, W - x0, roll_vel.y + roll_vel.h - roll_ruler.y};
+    SDL_Rect gridall = {x0, roll_ruler.y, L.right - x0, roll_vel.y + roll_vel.h - roll_ruler.y};
     SDL_RenderSetClipRect(ren, &gridall);
 
     /* rows: one per note, the black keys darker, a stronger line under each C */
@@ -706,7 +706,7 @@ void piano_roll(void)
         if (note < 0) break;
         int blk = black_key(note);
         fill((SDL_Rect){roll_grid.x, y, roll_grid.w, roll_kh}, blk ? tone(BG, theme_light ? 0.9f : 0.82f) : tone(BG, theme_light ? 1.0f : 1.12f));
-        if (note % 12 == 0) line(roll_grid.x, y + roll_kh - 1, W, y + roll_kh - 1, LINE);
+        if (note % 12 == 0) line(roll_grid.x, y + roll_kh - 1, L.right, y + roll_kh - 1, LINE);
         Col kc = blk ? rgb(38, 38, 44) : rgb(226, 226, 232);
         if (note == roll_voice) kc = ACCENT;
         fill((SDL_Rect){x0, y, roll_keys.w - 1, roll_kh - 1}, kc);
@@ -716,13 +716,13 @@ void piano_roll(void)
         }
     }
     {                                           /* bars and beats, as the arrange view reads them */
-        TlGrid tg = {{L.tl_x, roll_grid.y, W - L.tl_x, roll_vel.y + roll_vel.h - roll_grid.y}, roll_ruler.y};
-        grid_walk(L.tl_x, W, snap_beats() > 0 ? snap_beats() : 0, tl_grid_fn, &tg);
-        time_scale((SDL_Rect){L.tl_x, roll_ruler.y + 24, W - L.tl_x, roll_ruler.h - 24});
+        TlGrid tg = {{L.tl_x, roll_grid.y, L.right - L.tl_x, roll_vel.y + roll_vel.h - roll_grid.y}, roll_ruler.y};
+        grid_walk(L.tl_x, L.right, snap_beats() > 0 ? snap_beats() : 0, tl_grid_fn, &tg);
+        time_scale((SDL_Rect){L.tl_x, roll_ruler.y + 24, L.right - L.tl_x, roll_ruler.h - 24});
     }
     int cx0 = (int)frame_to_x(c->start), cx1 = (int)frame_to_x(c->start + c->length);   /* outside the clip: dimmed */
     if (cx0 > L.tl_x) fill((SDL_Rect){L.tl_x, roll_grid.y, cx0 - L.tl_x, roll_grid.h}, alpha(DARK, 110));
-    if (cx1 < W) fill((SDL_Rect){cx1, roll_grid.y, W - cx1, roll_grid.h}, alpha(DARK, 110));
+    if (cx1 < L.right) fill((SDL_Rect){cx1, roll_grid.y, L.right - cx1, roll_grid.h}, alpha(DARK, 110));
     line(cx1, roll_ruler.y, cx1, roll_grid.y + roll_grid.h, ACCENT);
 
     /* notes */
@@ -732,7 +732,7 @@ void piano_roll(void)
         const Note *n = &P.notes[i];
         if (n->pattern != roll_pattern) continue;
         SDL_Rect r = note_rect(i);
-        if (r.x > W || r.x + r.w < L.tl_x) continue;
+        if (r.x > L.right || r.x + r.w < L.tl_x) continue;
         fill(r, tone(tc, 0.55f + 0.5f * n->vel));
         outline(r, nsel[i] ? rgb(255, 255, 255) : shade(tc, 0.55f));
         if (nsel[i]) outline((SDL_Rect){r.x + 1, r.y + 1, r.w - 2, r.h - 2}, rgb(255, 255, 255));
@@ -757,7 +757,7 @@ void piano_roll(void)
 
     /* velocity lane */
     fill(roll_vel, tone(PANEL, 0.9f));
-    line(roll_vel.x, roll_vel.y, W, roll_vel.y, LINE);
+    line(roll_vel.x, roll_vel.y, L.right, roll_vel.y, LINE);
     fill((SDL_Rect){x0, roll_vel.y, roll_keys.w, roll_vel.h}, PANEL);
     text(x0 + 12, roll_vel.y + 8, "VELOCITY", DIM);
     text_clip((SDL_Rect){x0 + 12, roll_vel.y + 26, roll_keys.w - 16, 2 * font_h + 6}, x0 + 12, roll_vel.y + 28, "drag to set", DIM);
@@ -765,7 +765,7 @@ void piano_roll(void)
         const Note *n = &P.notes[i];
         if (n->pattern != roll_pattern) continue;
         int xx = (int)frame_to_x(origin + n->start), hh = (int)(n->vel * (roll_vel.h - 10));
-        if (xx < L.tl_x - 4 || xx > W) continue;
+        if (xx < L.tl_x - 4 || xx > L.right) continue;
         Col vc = nsel[i] ? rgb(255, 255, 255) : tone(tc, 0.6f + 0.5f * n->vel);
         fill((SDL_Rect){xx, roll_vel.y + roll_vel.h - 4 - hh, 4, hh}, vc);
         fill((SDL_Rect){xx - 2, roll_vel.y + roll_vel.h - 6 - hh, 8, 3}, vc);
@@ -773,7 +773,7 @@ void piano_roll(void)
 
     /* fade lane: each note's fade-in and fade-out as a ramp, its ends draggable */
     fill(roll_fade, tone(PANEL, 0.86f));
-    line(roll_fade.x, roll_fade.y, W, roll_fade.y, LINE);
+    line(roll_fade.x, roll_fade.y, L.right, roll_fade.y, LINE);
     fill((SDL_Rect){x0, roll_fade.y, roll_keys.w, roll_fade.h}, PANEL);
     text(x0 + 12, roll_fade.y + 8, "FADES", DIM);
     text_clip((SDL_Rect){x0 + 12, roll_fade.y + 26, roll_keys.w - 16, 2 * font_h + 6}, x0 + 12, roll_fade.y + 28,
@@ -782,7 +782,7 @@ void piano_roll(void)
         const Note *n = &P.notes[i];
         if (n->pattern != roll_pattern) continue;
         double a = frame_to_x(origin + n->start), b = frame_to_x(origin + n->start + n->length);
-        if (b < L.tl_x || a > W) continue;
+        if (b < L.tl_x || a > L.right) continue;
         int fy0 = roll_fade.y + 12, fy1 = roll_fade.y + roll_fade.h - 6;
         int fi = (int)frame_to_x(origin + n->start + n->fade_in);
         int fo = (int)frame_to_x(origin + n->start + n->length - n->fade_out);
@@ -796,7 +796,7 @@ void piano_roll(void)
 
     /* the playhead */
     int phx = (int)frame_to_x(P.playhead);
-    if (phx >= L.tl_x && phx < W) {
+    if (phx >= L.tl_x && phx < L.right) {
         line(phx, roll_ruler.y, phx, roll_vel.y + roll_vel.h, HEAD);
         fill((SDL_Rect){phx - 5, roll_ruler.y, 11, 7}, HEAD);
     }
@@ -812,7 +812,7 @@ void piano_roll(void)
     if (drag.kind != D_NONE) return;
 
     /* wheel: up and down the keys; Shift+wheel: along; Ctrl+wheel: zoom */
-    SDL_Rect wheel_area = {x0, roll_grid.y, W - x0, roll_vel.y + roll_vel.h - roll_grid.y};
+    SDL_Rect wheel_area = {x0, roll_grid.y, L.right - x0, roll_vel.y + roll_vel.h - roll_grid.y};
     if (hit(wheel_area) && (wheel_y || wheel_x)) {
         if (mods & KMOD_CTRL) zoom(pow(1.25, wheel_y), mx);
         else if ((mods & KMOD_SHIFT) || wheel_x) {
@@ -1064,7 +1064,7 @@ void time_scale(SDL_Rect r)
     double t0 = floor(view_start / minor) * minor;
     for (double t = t0;; t += minor) {
         double xd = L.tl_x + (t - view_start) * pps;
-        if (xd > W) break;
+        if (xd > L.right) break;
         if (xd < r.x) continue;
         int x = (int)xd;
         int is_major = fabs(t / major - floor(t / major + 0.5)) < 1e-6;
@@ -1204,7 +1204,7 @@ void arranger_strip(void)
 {
     SDL_Rect strip = {L.tl_x, L.top + L.ruler, L.tl_w, L.arr};
     fill(strip, tone(PANEL, 0.92f));
-    line(L.tl_x, strip.y + strip.h - 1, W, strip.y + strip.h - 1, LINE);
+    line(L.tl_x, strip.y + strip.h - 1, L.right, strip.y + strip.h - 1, LINE);
     int over = -1, edge = -1;
     long now = P.playhead;
     for (int i = 0; i < P.nsections; i++) {
@@ -1212,7 +1212,7 @@ void arranger_strip(void)
         int x0 = (int)frame_to_x(meter_bar_frame(&P, sc->bar)), x1 = (int)frame_to_x(meter_bar_frame(&P, sc->bar + sc->bars));
         SDL_Rect r = {x0, strip.y + 2, x1 - x0 - 1, strip.h - 4};
         sec_rect_[i] = r;
-        if (r.x + r.w < L.tl_x || r.x > W) continue;
+        if (r.x + r.w < L.tl_x || r.x > L.right) continue;
         Col c = sec_col(sc->name);
         int here = now >= meter_bar_frame(&P, sc->bar) && now < meter_bar_frame(&P, sc->bar + sc->bars);
         int dragged = drag.kind == D_SEC && drag.clip == i && abs(mx - drag.sx) > 4;

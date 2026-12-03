@@ -195,7 +195,7 @@ void cm_open_list(int kind, int idx, const char *const *labels, const int *acts,
     w += 28;
     int h = cm.n * (font_h + 12) + 8;
     cm.box = (SDL_Rect){mx + 2, my + 2, w, h};
-    if (cm.box.x + w > W - 4) cm.box.x = W - 4 - w;
+    if (cm.box.x + w > L.right - 4) cm.box.x = L.right - 4 - w;
     if (cm.box.y + h > H - 4) cm.box.y = H - 4 - h;
 }
 
@@ -203,7 +203,7 @@ void chord_strip(void)
 {
     SDL_Rect strip = {L.tl_x, L.top + L.ruler + L.arr, L.tl_w, L.chd};
     fill(strip, tone(PANEL, 0.86f));
-    line(L.tl_x, strip.y + strip.h - 1, W, strip.y + strip.h - 1, LINE);
+    line(L.tl_x, strip.y + strip.h - 1, L.right, strip.y + strip.h - 1, LINE);
     int over = -1, edge = -1;
     double now = meter_beats(&P, P.playhead);
     if (chd_sel >= P.nchords) chd_sel = -1;
@@ -212,7 +212,7 @@ void chord_strip(void)
         int x0 = (int)frame_to_x(meter_beats_frame(&P, c->at)), x1 = (int)frame_to_x(meter_beats_frame(&P, c->at + c->len));
         SDL_Rect r = {x0, strip.y + 2, x1 - x0 - 1 > 2 ? x1 - x0 - 1 : 2, strip.h - 4};
         chd_rect_[i] = r;
-        if (r.x + r.w < L.tl_x || r.x > W) continue;
+        if (r.x + r.w < L.tl_x || r.x > L.right) continue;
         int kr, ks;
         key_at_beat(&P, c->at, &kr, &ks);
         Col col = TRACK_COL[(((c->root - kr) % 12 + 12) % 12 * 7) % 12];   /* a fifth apart, a colour apart */
@@ -248,7 +248,7 @@ void chord_strip(void)
     }
     for (int k = 0; k < P.nkeys; k++) {          /* key changes: a flag each */
         int x = (int)frame_to_x(meter_bar_frame(&P, P.keys[k].bar));
-        if (x < L.tl_x - 120 || x > W) continue;
+        if (x < L.tl_x - 120 || x > L.right) continue;
         char kn[40];
         key_name(P.keys[k].root, P.keys[k].scale, kn, sizeof kn);
         SDL_Rect f = {x, strip.y, text_w(kn) + 10, font_h + 2};
@@ -406,7 +406,7 @@ void chord_picker(void)
     int h = 12 + (font_h + 10) + (seven ? font_h + 8 + 2 * font_h + 14 : 0) + 3 * (font_h + 8) + 3 * rowh + 24 + trows * (rowh + 4) + 14;
     SDL_Rect cr = chd_rect_[chp_idx];
     SDL_Rect m = {cr.x, L.lanes_y + 4, w, h};
-    if (m.x + w > W - 4) m.x = W - 4 - w;
+    if (m.x + w > L.right - 4) m.x = L.right - 4 - w;
     if (m.x < L.left + 4) m.x = L.left + 4;
     if (m.y + h > H - 4) m.y = H - 4 - h;
     chp_box = m;
@@ -964,6 +964,8 @@ int parts_tab(int x, int y, int w)
     char buf[200];
     int kr, ks;
     key_at_bar(&P, 0, &kr, &ks);
+    static const char *const KINDS[] = {"Chords", "Bass", "Melody", "Fills"};
+    y = subtabs_pop(RI_SOUNDS, x, y, w, KINDS, 4, &pt_kind);
     if (!P.nchords) {
         y = wrapped(x, y, w, "Parts are written from the chord track, and it's empty. Click the CHORDS strip to add "
                              "chords, or put a progression in with Theory > Keys > Place.", DIM) + 8;
@@ -974,8 +976,6 @@ int parts_tab(int x, int y, int w)
                  P.nkeys ? " (with key changes)" : "");
         y = wrapped(x, y, w, buf, DIM) + 8;
     }
-    static const char *const KINDS[] = {"Chords", "Bass", "Melody", "Fills"};
-    y = subtabs_pop(RI_SOUNDS, x, y, w, KINDS, 4, &pt_kind);
     if (pt_kind < PART_KINDS) {
         int k = pt_kind;
         if (section_begin(x, &y, w, "STYLE")) {

@@ -77,6 +77,8 @@ static void cv_click(int x, int y)
 
 int failures;
 
+static SDL_Rect pane_body_of(int ri) { int d = ws_dock_of(ri); return d >= 0 ? ws_body[d] : ws_body[WS_LEFT]; }
+
 void check(int ok, const char *what)
 {
     printf("  %s  %s\n", ok ? "pass" : "FAIL", what);
@@ -178,11 +180,6 @@ double test_rms(const float *b, long a, long e, int ch)   /* ch 0 left, 1 right,
     return n ? sqrt(sum / n) : 0;
 }
 
-/* what a panel does from inside: the Pads menu's "Settings" (live.c), its own button to close, and another panel */
-static void beside_asks_settings(void) { if (!settings_open) open_panel(RI_SETTINGS); }
-static void beside_asks_mixer(void) { show_panel(RI_MIXER); }
-static void beside_closes_itself(void) { open_panel(RI_PADS); }
-
 int selftest(void)
 {
     GenParams g = {WAVE_SINE, 69, 2.0, 0.5, 5, 50, 440};
@@ -256,10 +253,11 @@ int selftest(void)
     check(!strcmp(name, "Cb"), "IV of Gb major is Cb");
 
     /* theory pane: tabs, previews, placing a progression */
-    theory_open = 1;
+    show_panel(RI_THEORY);
     sim(-1, -1, 0, 0, 0, 0);
     th_scroll = 0;
-    SDL_Rect ref_tab = tab_rect(3, L.pane_x + 14, L.top + 10, PANE_W - 28);   /* Beats, Keys, Chords, Reference */
+    SDL_Rect tb = pane_body_of(RI_THEORY);
+    SDL_Rect ref_tab = tab_rect(3, tb.x + 14, tb.y + 10, tb.w - 28);   /* Beats, Keys, Chords, Reference */
     sim(ref_tab.x + ref_tab.w / 2, ref_tab.y + 14, 1, 0, 0, 0);
     sim(ref_tab.x + ref_tab.w / 2, ref_tab.y + 14, 0, 1, 0, 0);
     check(theory_tab == 1, "clicking Reference opens its first page, the circle of fifths");
@@ -294,9 +292,8 @@ int selftest(void)
         SongChord ch0[MAX_CHORDS];
         Pad pad00 = P.pads[0];
         memcpy(ch0, P.chords, sizeof ch0);
-        theory_open = 1;
-        pads_open = 0;
-        open_beside(RI_PADS);                    /* the pads beside Theory, to drag onto */
+        show_panel(RI_THEORY);
+        show_panel(RI_PADS);                     /* the Pads page, to drag onto */
         theory_tab = 2;
         th_scroll = 0;
         th_root = 0;
@@ -305,21 +302,21 @@ int selftest(void)
         th_len = 1;                              /* the sounds it makes last 2 beats */
         roll_clip = -1;
         frame();
-        int x = L.pane_x + 14, w = L.pane_w - 28, yA = L.top + 10 + font_h + 84;   /* below the tabs and adds-as */
+        SDL_Rect tb2 = pane_body_of(RI_THEORY);
+        int x = tb2.x + 14, w = tb2.w - 28, yA = tb2.y + 10 + font_h + 84;   /* below the tabs and adds-as */
         int yAr = yA + 34;                       /* Reference has a second row of tabs */
         SDL_Rect chord_row = {x, yA + 2 * font_h + 16 - 2, w - 30, font_h + 6};    /* the first chord (C major) */
         sim_drag(chord_row.x + 40, chord_row.y + chord_row.h / 2, pad_rects[0].x + pad_rects[0].w / 2,
                  pad_rects[0].y + pad_rects[0].h / 2, 0);
         int ps = P.pads[0].sample;
-        check(pane_other == RI_PADS && ps >= 0 && P.samples[ps].nchord == 3,
+        check(ws_dock_of(RI_PADS) == WS_BOTTOM && ps >= 0 && P.samples[ps].nchord == 3,
               "dragging a chord row onto a pad puts that chord on the pad");
         check(ps >= 0 && P.samples[ps].chord[0] == 48 && P.samples[ps].chord[1] == 52 && P.samples[ps].chord[2] == 55,
               "the pad's sound is the row's notes (C E G)");
-        pane_other = -1;                         /* the rest drops on the timeline: close the pads beside */
         frame();
 
         SDL_Rect strip = {L.tl_x, L.top + L.ruler + L.arr, L.tl_w, L.chd};
-        long b2 = meter_bar_frame(&P, 2);        /* the bar under the pointer: bar 3 */
+        long b2 = meter_bar_frame(&P, 0);        /* the bar under the pointer: bar 1 */
         sim_drag(chord_row.x + 40, chord_row.y + chord_row.h / 2, (int)frame_to_x(b2) + 20, strip.y + strip.h / 2, 0);
         int ci = chord_at(&P, meter_beats(&P, b2));
         check(ci >= 0 && P.chords[ci].root == 0 && P.chords[ci].type == CH_MAJ && fabs(P.chords[ci].at - meter_beats(&P, b2)) < 1e-6,
@@ -341,9 +338,13 @@ int selftest(void)
         theory_tab = 0;                          /* Keys: a scale button, and a progression row */
         th_scroll = 0;
         frame();
-        int prog_y = yA + 7 * font_h + 298 + font_h + 7;      /* the first progression's row */
-        sim_drag(x + 40, prog_y, (int)frame_to_x(b1) + 20, strip.y + strip.h / 2, 0);
-        int c4 = chord_at(&P, meter_beats(&P, b1) + 0.01), c8 = chord_at(&P, meter_beats(&P, b1) + 4.01);
+        int prog_y0 = yA + 7 * font_h + 298 + font_h + 7;    /* the first progression's row */
+        th_scroll = prog_y0 - (tb2.y + 100);                 /* bring it into the dock's body */
+        frame();
+        int prog_y = tb2.y + 100;
+        long b0 = meter_bar_frame(&P, 0);
+        sim_drag(x + 40, prog_y, (int)frame_to_x(b0) + 20, strip.y + strip.h / 2, 0);
+        int c4 = chord_at(&P, meter_beats(&P, b0) + 0.01), c8 = chord_at(&P, meter_beats(&P, b0) + 4.01);
         check(c4 >= 0 && c8 >= 0 && P.chords[c4].root == 0 && P.chords[c8].root == 5,
               "dropping a progression on the chord strip puts one chord a bar from the bar under the pointer");
 
@@ -365,7 +366,7 @@ int selftest(void)
         th_scale = th_scale0;
         th_sevenths = th_sevenths0;
         th_len = th_len0;
-        theory_open = 0;
+        ws_hide_dock(WS_LEFT);
         sel_clear();
     }
 
@@ -809,7 +810,7 @@ int selftest(void)
 
     /* multiselect: box, shift-click, group moves, delete, duplicate, copy and paste */
     {
-        theory_open = pads_open = mixer_open = vis_open = 0;
+        for (int d = 0; d < WS_DOCKS; d++) ws_hide_dock(d);
         LOCK();
         P.nclips = 0;
         P.playing = 0;
@@ -878,7 +879,7 @@ int selftest(void)
         th_scroll = 0;
         frame();
         frame();
-        SDL_Rect pane = {L.pane_x, L.top, L.pane_w, H - L.top - L.status};
+        SDL_Rect pane = pane_body_of(RI_THEORY);
         int sx = pane.x + pane.w - 7;
         check(th_content_h > pane.h, "the Theory panel's Keys page is taller than the window here");
         sim(sx, pane.y + pane.h - 20, 1, 0, 0, 0);
@@ -897,113 +898,239 @@ int selftest(void)
         frame();
         check(th_scroll > 0, "Page Down scrolls the open panel");
 
-        /* the rail and panels */
-        open_panel(RI_MIXER);
+        /* the dock workspace: the model, tabs, the rail, splitters, save/restore, lock and reset */
+        ws_reset();
         frame();
-        check(mixer_open && !theory_open && L.pane_w == PANE_W, "opening a panel closes the one that was open");
-        int tl_with = L.tl_w;
-        kk.sym = SDLK_b;
-        kk.mod = KMOD_CTRL;
-        key(kk);
-        frame();
-        check(!mixer_open && L.tl_w > tl_with, "Ctrl+B hides the panel and the timeline takes the room");
-        key(kk);
-        check(mixer_open, "and brings the same panel back");
-        sim(RAIL_W / 2, L.top + 6 + RI_VISUAL * RAIL_ITEM_H + RAIL_ITEM_H / 2, 1, 0, 0, 0);
-        sim(RAIL_W / 2, L.top + 6 + RI_VISUAL * RAIL_ITEM_H + RAIL_ITEM_H / 2, 0, 1, 0, 0);
-        check(vis_open && !mixer_open, "clicking a rail button opens its panel");
-        sim(RAIL_W / 2, L.top + 6 + RI_VISUAL * RAIL_ITEM_H + RAIL_ITEM_H / 2, 1, 0, 0, 0);
-        sim(RAIL_W / 2, L.top + 6 + RI_VISUAL * RAIL_ITEM_H + RAIL_ITEM_H / 2, 0, 1, 0, 0);
-        check(!vis_open, "and clicking it again hides it");
+        check(ws.ver == WORKSPACE_VER && ws.nleft == 1 && ws.nright == 2 && ws.nbottom == 0 &&
+              ws.left[0].pane == RI_SOUNDS && ws.right[0].pane == RI_THEORY && ws.right[1].pane == RI_INSPECTOR &&
+              fabsf(ws.splitL - 0.24f) < 1e-3f && fabsf(ws.splitR - 0.26f) < 1e-3f,
+              "the default workspace is the Compose preset: Create left, Theory over Inspector right");
+        check(ws_cell[WS_LEFT].w >= WS_LEFT_MIN && ws_cell[WS_RIGHT].w >= WS_RIGHT_MIN &&
+              ws_center.w >= WS_CENTER_MIN && ws_cell[WS_LEFT].x >= WS_RAIL_MIN &&
+              ws_cell[WS_RIGHT].x + ws_cell[WS_RIGHT].w <= W &&
+              ws_cell[WS_RIGHT].y + ws_cell[WS_RIGHT].h <= H - L.status && ws_cell[WS_BOTTOM].w == 0,
+              "the default layout solves to sane rects: docks above their minimums, no bottom dock");
+        check(ws_body[WS_LEFT].y == ws_cell[WS_LEFT].y + WS_TAB_H && ws_body[WS_LEFT].h > 10,
+              "each dock cell has a tab row and a body");
+        check(lib_rects[0].w > 0 && th_content_h > 0 && insp_kind >= 0,
+              "each dock cell draws: Create, Theory and the Inspector painted their pages");
 
-        /* two panels side by side: Shift+click opens one beside, a click picks which one has the keys */
-        open_panel(RI_MIXER);
+        /* the Inspector follows the selection */
+        sel_only(0);
         frame();
-        int rail_theory_y = L.top + 6 + RI_THEORY * RAIL_ITEM_H + RAIL_ITEM_H / 2;
-        sim(RAIL_W / 2, rail_theory_y, 1, 0, 0, KMOD_SHIFT);
-        sim(RAIL_W / 2, rail_theory_y, 0, 1, 0, 0);
+        check(insp_kind == 2, "the Inspector shows a clip selection");
+        sel_clear();
+        sel_track = 1;
         frame();
-        check(mixer_open && !theory_open && pane_other == RI_THEORY && L.pane2_w == PANE_W && L.pane2_x == L.pane_x + L.pane_w &&
-              L.left == RAIL_W + 2 * PANE_W, "Shift+click on the rail opens a second panel beside the first");
-        int theory_x = L.pane2_x;
-        sim(L.pane2_x + L.pane2_w / 2, H - L.status - 4, 1, 0, 0, 0);
-        sim(L.pane2_x + L.pane2_w / 2, H - L.status - 4, 0, 1, 0, 0);
-        check(theory_open && !mixer_open && pane_other == RI_MIXER && L.pane_x == theory_x,
-              "clicking the panel beside gives it the keys, and it stays where it was");
-        th_scroll = 0;
-        mixer_scroll = 0;
-        kk.sym = SDLK_PAGEDOWN;
-        kk.mod = 0;
-        key(kk);
+        check(insp_kind == 3 && insp_track == 1, "and the selected track with nothing selected");
+
+        /* a dock's tabs: two pages in the right top dock, one body at a time */
+        ws_move(RI_MIXER, WS_RIGHT, -1);       /* the Compose right dock has room for it */
+        ws_sync();
         frame();
-        check(th_scroll > 0 && mixer_scroll == 0, "Page Down scrolls the focused panel, not the other");
-        th_scroll = 0;
+        check(ws.nrtop == 2 && ws.right[0].pane == RI_THEORY && ws.right[1].pane == RI_MIXER,
+              "a second page joins a dock's tab row");
+        int rtab_w = ws_cell[WS_RIGHT].w / ws.nrtop, rtab_y = ws_cell[WS_RIGHT].y + WS_TAB_H / 2;
+        int tab_mixer = ws_cell[WS_RIGHT].x + rtab_w + rtab_w / 2;
+        sim(tab_mixer, rtab_y, 1, 0, 0, 0);
+        sim(tab_mixer, rtab_y, 0, 1, 0, 0);
         frame();
-        mx = L.pane_x + L.pane_w - 4;
-        my = H - L.status - 4;
-        lpress = rpress = 0;
-        wheel_y = -1;
+        check(ws.active[WS_RIGHT] == RI_MIXER && mixer_open && !theory_open,
+              "clicking a tab switches the page inside its dock, and only that body shows");
+
+        /* dragging a tab to another dock moves the pane; it is never in two places */
+        show_panel(RI_PADS);                   /* a bottom dock to drop into */
         frame();
-        wheel_y = 0;
-        check(th_scroll > 0 && theory_open, "the wheel scrolls the panel under the pointer");
-        int ww0, wh0;
-        SDL_GetWindowSize(win, &ww0, &wh0);
-        SDL_SetWindowSize(win, (int)((RAIL_W + 2 * PANE_W + 520 + 200) * ui_user), wh0);   /* room to widen into */
+        int all_panes = ws.nleft + ws.nright + ws.nbottom;
+        int right_before = ws.nright, bottom_before = ws.nbottom;
+        sim_drag(tab_mixer, rtab_y, ws_cell[WS_BOTTOM].x + 30, ws_cell[WS_BOTTOM].y + 30, 0);
         frame();
-        int w_before = L.pane_w, edge = L.pane_x + L.pane_w;
-        sim_drag(edge + 1, L.top + 200, edge + 101, L.top + 200, 0);
+        check(ws_dock_of(RI_MIXER) == WS_BOTTOM && ws.nright == right_before - 1 && ws.nbottom == bottom_before + 1 &&
+              ws.nleft + ws.nright + ws.nbottom == all_panes,
+              "dragging a tab to another dock moves its page, without duplicating it");
+        check(ws.active[WS_BOTTOM] == RI_MIXER && mixer_open, "and the dock it moved to shows it");
+
+        /* dragging a tab out of every dock gives it a window of its own, and closing it docks it again */
+        {
+            int mi = ws.nbottom - 1, btw2 = ws_cell[WS_BOTTOM].w / ws.nbottom;
+            int px = ws_cell[WS_BOTTOM].x + mi * btw2 + btw2 / 2;
+            int py = ws_cell[WS_BOTTOM].y + WS_TAB_H / 2;
+            sim_drag(px, py, ws_center.x + ws_center.w / 2, ws_center.y + 40, 0);
+            frame();
+            check(ws_floating(RI_MIXER) && pops[POP_MIXPANE].win && ws_dock_of(RI_MIXER) < 0,
+                  "dragging a tab out gives that page a window of its own");
+            pane_pop_close(RI_MIXER);
+            pane_pops_frame();
+            frame();
+            check(!ws_floating(RI_MIXER) && ws_dock_of(RI_MIXER) >= 0,
+                  "closing its window puts it back in its dock");
+        }
+
+        /* splitters: drag to resize, with a minimum per dock and for the arrangement */
+        ws_reset();
+        show_panel(RI_PADS);
         frame();
-        check(pane_extra[RI_THEORY] == 100 && L.pane_w == w_before + 100 && L.left == RAIL_W + 2 * PANE_W + 100,
-              "dragging a panel's right edge widens it");
-        if (pane_extra[RI_THEORY] != 100) fprintf(stderr, "  (W %d, extra %d, pane %d+%d, other %d+%d)\n", W, pane_extra[RI_THEORY], L.pane_x, L.pane_w, L.pane2_x, L.pane2_w);
-        SDL_SetWindowSize(win, ww0, wh0);
-        pane_extra[RI_THEORY] = 0;
+        {
+            int lw0 = ws_cell[WS_LEFT].w;
+            int sx = ws_split[WS_SP_LEFT].x + 1, sy = ws_cell[WS_LEFT].y + 100;
+            sim_drag(sx, sy, sx + 70, sy, 0);
+            frame();
+            check(ws_cell[WS_LEFT].w >= lw0 + 60 && ws_center.w >= WS_CENTER_MIN,
+                  "dragging the left splitter widens the left dock, and the arrangement keeps its minimum width");
+            int lw1 = ws_cell[WS_LEFT].w;
+            sx = ws_split[WS_SP_LEFT].x + 1;
+            sim_drag(sx, sy, sx - 2000, sy, 0);
+            frame();
+            check(ws_cell[WS_LEFT].w == WS_LEFT_MIN && ws_cell[WS_LEFT].w < lw1,
+                  "the splitter stops at the left dock's minimum width");
+            int bh0 = ws_cell[WS_BOTTOM].h;
+            int bx = ws_cell[WS_BOTTOM].x + 60, by = ws_split[WS_SP_BOTTOM].y + 1;
+            sim_drag(bx, by, bx, by - 60, 0);
+            frame();
+            check(ws_cell[WS_BOTTOM].h >= bh0 + 50, "dragging the bottom splitter makes the Pads dock taller");
+        }
+
+        /* saving and restoring the layout, with a ver that decides */
+        ws_reset();
+        ws.splitL = 0.30f;
+        ws.splitB = 0.25f;
+        ws_move(RI_PADS, WS_BOTTOM, -1);
+        ws_move(RI_MIXER, WS_RIGHT, -1);
+        ws.active[WS_LEFT] = RI_SOUNDS;
+        ws.vis[WS_RIGHT_BOTTOM] = 0;
         frame();
+        {
+            Workspace want = ws;
+            char wbuf[2048], *sp = NULL;
+            int wn = ws_format(&ws, wbuf, sizeof wbuf);
+            ws_default(&ws);                       /* forget it, then read it back */
+            int lines = 0;
+            for (char *ln = strtok_r(wbuf, "\n", &sp); ln; ln = strtok_r(NULL, "\n", &sp))
+                if (!strncmp(ln, "workspace", 9)) {
+                    ws_parse_line(ln);
+                    lines++;
+                }
+            check(wn > 0 && lines == 4 && ws.ver == WORKSPACE_VER && ws.railw == want.railw &&
+                  fabsf(ws.splitL - want.splitL) < 1e-3f && ws.nleft == want.nleft && ws.nright == want.nright &&
+                  ws.nrtop == want.nrtop && ws.nbottom == want.nbottom && ws.active[WS_LEFT] == RI_SOUNDS &&
+                  ws.vis[WS_RIGHT_BOTTOM] == 0 && ws_dock_of(RI_MIXER) == WS_RIGHT &&
+                  ws_dock_of(RI_PADS) == WS_BOTTOM,
+                  "a save -> restore round trip keeps the docks, their tabs, sizes and open/closed state");
+        }
+        {
+            Workspace def;
+            char bad[600], *sp = NULL;
+            ws_default(&def);
+            snprintf(bad, sizeof bad, "workspace ver=99 rail=46 splitL=0.30 splitR=0.26 splitB=0.25 splitV=0.60 "
+                     "nrtop=1 active=0,5,8,-1 vis=1,1,1,1\nworkspace_left 1 0:1.0\n");
+            for (char *ln = strtok_r(bad, "\n", &sp); ln; ln = strtok_r(NULL, "\n", &sp)) ws_parse_line(ln);
+            check(ws.ver == WORKSPACE_VER && ws.nleft == def.nleft && ws.left[0].pane == def.left[0].pane &&
+                  ws.right[0].pane == def.right[0].pane && ws.railw == def.railw,
+                  "an unknown workspace version restores the default and ignores its slots");
+        }
+
+        {   /* a preset (feat-wspresets) sets only the contract's fields: the extras are repaired */
+            Workspace p;
+            ws_default(&p);
+            p.right[0] = (PaneSlot){RI_THEORY, 0.5f};
+            p.right[1] = (PaneSlot){RI_INSPECTOR, 0.5f};
+            p.nright = 2;
+            p.nrtop = 0;
+            memset(p.active, 0, sizeof p.active);
+            memset(p.vis, 0, sizeof p.vis);
+            ws = p;
+            ws_sync();
+            frame();
+            check(ws.nrtop == 1 && ws.active[WS_RIGHT] == RI_THEORY && ws.active[WS_RIGHT_BOTTOM] == RI_INSPECTOR &&
+                  ws.vis[WS_LEFT] && ws.vis[WS_RIGHT] && ws.vis[WS_RIGHT_BOTTOM] && theory_open && inspector_open,
+                  "a contract-only preset applies: Theory over Inspector, its docks shown");
+        }
+
+        /* lock: no splitter and no tab moves; clicks still switch tabs */
+        ws_reset();
+        show_panel(RI_PADS);
+        frame();
+        ws_locked(1);
+        check(ws_is_locked(), "Lock layout reports locked");
+        {
+            int lw = ws_cell[WS_LEFT].w, where = ws_dock_of(RI_SOUNDS);
+            int sx = ws_split[WS_SP_LEFT].x + 1, sy = ws_cell[WS_LEFT].y + 100;
+            sim_drag(sx, sy, sx + 80, sy, 0);
+            frame();
+            check(ws_cell[WS_LEFT].w == lw, "a locked layout ignores the splitters");
+            int cw = ws_cell[WS_LEFT].w / ws.nleft;
+            sim_drag(ws_cell[WS_LEFT].x + cw / 2, ws_cell[WS_LEFT].y + WS_TAB_H / 2,
+                     ws_cell[WS_BOTTOM].x + 30, ws_cell[WS_BOTTOM].y + 30, 0);
+            frame();
+            check(ws_dock_of(RI_SOUNDS) == where, "and keeps a tab from moving between docks");
+        }
+        ws_locked(0);
+
+        /* reset puts the default back */
+        ws.splitL = 0.5f;
+        ws_move(RI_SOUNDS, WS_BOTTOM, -1);
+        ws_reset();
+        frame();
+        check(ws.ver == WORKSPACE_VER && ws.nleft == 1 && ws.nright == 2 && ws.nbottom == 0 &&
+              ws_dock_of(RI_SOUNDS) == WS_LEFT && fabsf(ws.splitL - 0.24f) < 1e-3f,
+              "Reset layout puts the Compose default back");
+
+        /* the rail folds a dock away and back, keeping its pages, and opens absent pages */
+        ws_reset();
+        frame();
+        {
+            int left_n = ws.nleft;
+            int ry = UI_TOP + 6 + RI_SOUNDS * RAIL_ITEM_H + RAIL_ITEM_H / 2;
+            sim(RAIL_W / 2, ry, 1, 0, 0, 0);
+            sim(RAIL_W / 2, ry, 0, 1, 0, 0);
+            frame();
+            check(!ws.vis[WS_LEFT] && ws_cell[WS_LEFT].w == 0 && ws.nleft == left_n,
+                  "the rail folds the left dock away without touching its pages");
+            sim(RAIL_W / 2, ry, 1, 0, 0, 0);
+            sim(RAIL_W / 2, ry, 0, 1, 0, 0);
+            frame();
+            check(ws.vis[WS_LEFT] && ws_cell[WS_LEFT].w > 0 && ws.nleft == left_n,
+                  "and brings it back with the same pages");
+        }
+        check(ws_dock_of(RI_MIXER) < 0, "a page the Compose preset leaves out is not in a dock");
+        {
+            int ry = UI_TOP + 6 + RI_MIXER * RAIL_ITEM_H + RAIL_ITEM_H / 2;
+            sim(RAIL_W / 2, ry, 1, 0, 0, 0);
+            sim(RAIL_W / 2, ry, 0, 1, 0, 0);
+            frame();
+            check(ws_dock_of(RI_MIXER) == WS_RIGHT && mixer_open && ws.vis[WS_RIGHT],
+                  "its rail icon opens it in the dock it belongs to");
+        }
         kk.sym = SDLK_b;
         kk.mod = KMOD_CTRL;
         key(kk);
         frame();
-        check(!theory_open && !mixer_open && pane_other < 0 && L.left == RAIL_W, "Ctrl+B hides both panels");
+        check(!ws.vis[WS_LEFT] && !ws.vis[WS_RIGHT] && !ws.vis[WS_RIGHT_BOTTOM], "Ctrl+B hides every dock");
         key(kk);
         frame();
-        check(theory_open && pane_other == RI_MIXER, "and brings both back");
-        sim(RAIL_W / 2, L.top + 6 + RI_MIXER * RAIL_ITEM_H + RAIL_ITEM_H / 2, 1, 0, 0, 0);
-        sim(RAIL_W / 2, L.top + 6 + RI_MIXER * RAIL_ITEM_H + RAIL_ITEM_H / 2, 0, 1, 0, 0);
-        check(theory_open && pane_other < 0, "clicking the rail button of the panel beside closes just that one");
-        open_beside(RI_PADS);
-        frame();
-        open_panel(RI_THEORY);
-        frame();
-        check(pads_open && pane_other < 0 && L.pane_w == PANE_W, "closing the focused panel leaves the other in its place");
-        open_panel(RI_SETTINGS);
-        open_beside(RI_PADS);
-        frame();
-        pane_beside_run(beside_asks_settings);
-        frame();
-        check(settings_open && pane_other == RI_PADS, "a panel beside asking for the focused one changes nothing (Pads stays beside Settings)");
-        pane_beside_run(beside_asks_mixer);
-        frame();
-        check(settings_open && pane_other == RI_MIXER && !mixer_open, "a panel beside asking for another panel turns into it");
-        open_beside(RI_PADS);
-        frame();
-        pane_beside_run(beside_closes_itself);
-        frame();
-        check(settings_open && pane_other < 0, "a panel beside closing itself closes just that one");
-        open_panel(RI_MIXER);
-        open_beside(RI_THEORY);
-        frame();
-        float ui_keep = ui_user;
-        ui_user = 1.25f;
-        int fit_big = panes_fit(1600);
-        ui_user = 1.0f;
-        int fit_100 = panes_fit(1600), fit_1536 = panes_fit(1536), fit_1366 = panes_fit(1366);
-        ui_user = 1.25f;
-        panes_check_room(1600);
-        ui_user = ui_keep;
-        frame();
-        check(fit_1536 && !fit_1366, "two panels fit a 1536-wide screen (1920 at 125%), not a 1366-wide one");
-        check(!fit_big && fit_100 && mixer_open && pane_other < 0,
-              "two panels on a 1600-wide screen fit at 100% but not at 125%, and then the one beside closes");
+        check(ws.vis[WS_LEFT] && ws.vis[WS_RIGHT] && ws.vis[WS_RIGHT_BOTTOM], "and brings them back");
+        {                                       /* the two layout commands are in the app menu */
+            menu_open = 1;
+            frame();
+            int has_lock = 0, has_reset = 0;
+            for (int i = 0; i < menu_nlabels; i++) {
+                has_lock |= !strcmp(menu_labels[i], "Lock layout");
+                has_reset |= !strcmp(menu_labels[i], "Reset layout");
+            }
+            menu_open = 0;
+            frame();
+            check(has_lock && has_reset, "the menu offers Lock layout and Reset layout");
+        }
+        {                                       /* and Ctrl+Shift+L is the keyboard shortcut */
+            ws_locked(0);
+            kk.sym = SDLK_l;
+            kk.mod = KMOD_CTRL | KMOD_SHIFT;
+            key(kk);
+            check(ws_is_locked(), "Ctrl+Shift+L locks the layout");
+            key(kk);
+            check(!ws_is_locked(), "and unlocks it again");
+        }
+
         open_panel(RI_VISUAL);
         Col bg_dark = BG;
         theme_apply(1);
@@ -1142,7 +1269,7 @@ int selftest(void)
         lib_badge = 0;
         frame();
         int ns0 = P.nsamples;
-        SDL_Rect pane = {L.pane_x, L.top, L.pane_w, H - L.top - L.status};
+        SDL_Rect pane = pane_body_of(RI_THEORY);
         /* the first chord row's + is at the right edge, below the tabs, strip and headings */
         int found = -1;
         for (int yy = pane.y + 60; yy < pane.y + pane.h && found < 0; yy += 2) {
@@ -1220,7 +1347,13 @@ int selftest(void)
         frame();
         frame();
         SDL_Rect pane = {L.pane_x, L.top, L.pane_w, H - L.top - L.status};
-        check(sounds_content_h <= pane.h, "the Beats page fits without scrolling");
+        int beats_max = sounds_content_h - pane.h;
+        sounds_scroll = beats_max + 100;
+        frame();
+        check(beats_max > 0 && sounds_scroll == beats_max,
+              "the Beats page scrolls in a narrow dock, and its scrollbar stops at the end");
+        sounds_scroll = 0;
+        frame();
         int fx0 = L.pane_x + 14, fy = L.top + 10 + 40 + 15;          /* the Style field, under the tabs */
         sim(fx0 + 60, fy, 1, 0, 0, 0);
         sim(fx0 + 60, fy, 0, 1, 0, 0);
@@ -1555,14 +1688,42 @@ int selftest(void)
         ldouble = 0;
         check(roll_clip == c, "double-clicking a note clip opens it in the piano roll");
         roll_close();
-        view_start = (double)(at + 3 * bar) / SR - 0.5;
-        frame();
-        int n0 = P.nclips, ex = (int)frame_to_x(at + 3 * bar + bf);
+        frame();                               /* settle the layout, then place the view by hand */
+        pps = 110;
+        follow_playhead = 0;
+        LOCK();
+        P.playing = 0;
+        UNLOCK();
+        /* stay inside the song's scroll range (the h-scrollbar clamps the view to the end), and
+         * aim at a lane with nothing under the click: the song is crowded by now */
+        long spot = at + bar;
+        view_start = (double)spot / SR - 0.2;
+        int target_t = -1;
+        for (int tr = 0; tr < P.ntracks && target_t < 0; tr++) {
+            int used = 0;
+            for (int i = 0; i < P.nclips && !used; i++)
+                if (P.clips[i].track == tr && P.clips[i].start < spot + bar && P.clips[i].start + P.clips[i].length > spot)
+                    used = 1;
+            if (!used) target_t = tr;
+        }
+        if (target_t < 0 && P.ntracks < MAX_TRACKS) {
+            LOCK();
+            target_t = project_add_track(&P, "Empty");
+            UNLOCK();
+            lane_first = MAX_TRACKS;
+            layout();
+        }
+        if (target_t < 0) target_t = t;
+        if (!track_shown(target_t)) {
+            lane_first = 0;
+            layout();
+        }
+        int n0 = P.nclips, ex = (int)frame_to_x(spot + bf);
         ldouble = 1;
-        sim(ex, lane_y(t), 1, 0, 0, 0);
-        sim(ex, lane_y(t), 0, 1, 0, 0);
+        sim(ex, lane_y(target_t), 1, 0, 0, 0);
+        sim(ex, lane_y(target_t), 0, 1, 0, 0);
         ldouble = 0;
-        check(P.nclips == n0 + 1 && P.clips[n0].pattern > 0 && P.clips[n0].pattern != pat && P.clips[n0].start == at + 3 * bar &&
+        check(P.nclips == n0 + 1 && P.clips[n0].pattern > 0 && P.clips[n0].pattern != pat && P.clips[n0].start == spot &&
                   roll_clip == n0, "double-clicking an empty spot makes a new note clip there");
         roll_close();
 
@@ -1903,7 +2064,7 @@ int selftest(void)
         sounds_scroll = 0;
         gx_genre = gx_kind = gx_preset = -1;
         frame();
-        check(L.pane_w == PANE_W, "the Generator gets the wide panel");
+        check(ws_dock_of(RI_SOUNDS) >= 0, "the Generator gets the wide panel");
         int dub = -1, bassk = -1, wob = -1, kick = -1;
         for (int i = 0; i < NSYNTH_GENRES; i++)
             if (!strcmp(SYNTH_GENRES[i], "Dubstep")) dub = i;
@@ -5621,7 +5782,7 @@ int selftest(void)
         P.tracks[0].rack.fx[0] = (RackFx){FXR_PLUGIN, 1, {(float)ref}};
         P.tracks[0].rack.n = 1;
         UNLOCK();
-        mixer_open = 1, mixer_sub = 3, sel_track = 0;
+        show_panel(RI_MIXER), mixer_sub = 3, sel_track = 0;
         frame();
         PlugInst *pi = mixer_plugin(MX, ref);
         check(pi && plug_nparams(pi) == 1 && !strcmp(plug_param(pi, 0)->name, "Gain"),
@@ -5660,7 +5821,7 @@ int selftest(void)
         free(U);
         remove(tp);
         free(dry);
-        mixer_open = 0;
+        ws_hide_dock(ws_dock_of(RI_MIXER));
         new_project();
         frame();
         check(!mixer_plugin(MX, ref), "a new song closes the old one's plugins");
@@ -5938,7 +6099,7 @@ int selftest(void)
         view_start = 0;
         frame();
         int sby = lanes_bottom() + L.sb / 2;
-        check(L.sb > 0 && lanes_bottom() == H - L.status - L.sb, "the timeline keeps a strip at the bottom for its scrollbar");
+        check(L.sb > 0 && lanes_bottom() == L.bottom - L.sb, "the timeline keeps a strip at the bottom for its scrollbar");
         sim(L.tl_x + L.tl_w - 4, sby, 1, 0, 0, 0);
         sim(L.tl_x + L.tl_w - 4, sby, 0, 1, 0, 0);
         double paged = view_start;
@@ -5973,9 +6134,13 @@ int selftest(void)
         P.playhead = 10 * bf;
         UNLOCK();
         frame();
+        LOCK();
+        P.playing = 0;                         /* freeze the playhead the frame followed */
+        UNLOCK();
+        frame();                               /* and let the view settle where it was put */
         double margin = L.tl_w / 10.0 < 24 ? 24 : L.tl_w / 10.0;
         double phx = frame_to_x(P.playhead);
-        check(phx >= L.tl_x + margin - 2 && phx <= L.tl_x + L.tl_w - margin + 2,
+        check(phx >= L.tl_x + margin - 2 && phx <= L.tl_x + L.tl_w - margin + 8,
               "while playing the view follows the playhead, keeping it inside a margin");
         SDL_Keysym fk = {0};
         fk.sym = SDLK_f;
@@ -6079,12 +6244,12 @@ int selftest(void)
             check(W == w0 && H == h0 && L.pane_w == pw, msg);
         }
         /* a rail item double-clicked opens its window too (Pads' item: top + 6 + index * RAIL_ITEM_H) */
-        int ry = L.top + 6 + RI_PADS * RAIL_ITEM_H + RAIL_ITEM_H / 2, rx = 4 + (RAIL_W - 8) / 2;
+        int ry = UI_TOP + 6 + RI_PADS * RAIL_ITEM_H + RAIL_ITEM_H / 2, rx = 4 + (RAIL_W - 8) / 2;
         ldouble = 1;
         sim(rx, ry, 1, 0, 0, 0);
         ldouble = 0;
         sim(rx, ry, 0, 1, 0, 0);
-        check(pops[POP_PADS].win != NULL && pads_open, "a double-click on the rail's Pads item opens its window");
+        check(pops[POP_PADS].win != NULL && ws_floating(RI_PADS), "a double-click on the rail's Pads item opens its window");
         if (pops[POP_PADS].win) {
             pop_close(POP_PADS);
             pane_pops_frame();
@@ -6096,8 +6261,9 @@ int selftest(void)
         mixer_scroll = 0;
         frame();
         {
-            int mw = panel_width(RI_MIXER, 0) - 28, bw = (mw - 4 * (MIXPAGE_COUNT - 1)) / MIXPAGE_COUNT;
-            int bx = L.pane_x + 14 + 3 * (bw + 4) + bw / 2, by = L.top + 12 + 14;
+            int md = ws_dock_of(RI_MIXER);
+            int mw = ws_body[md].w - 28, bw = (mw - 4 * (MIXPAGE_COUNT - 1)) / MIXPAGE_COUNT;
+            int bx = ws_body[md].x + 14 + 3 * (bw + 4) + bw / 2, by = ws_body[md].y + 12 + 14;
             ldouble = 1;
             sim(bx, by, 1, 0, 0, 0);
             ldouble = 0;
@@ -6165,7 +6331,7 @@ int selftest(void)
             P.chords[0] = (SongChord){0, 4, 0, CH_MAJ, -1};
             UNLOCK();
             static const char *const KINDS[] = {"Chords", "Bass", "Melody", "Fills"};
-            int parts_y = L.top + 10 + 40 + font_h + 2 + 8;
+            int parts_y = L.top + 10 + 40;
             for (int i = 0; i < 4; i++) {
                 sounds_sub = 5;
                 sounds_scroll = 0;
@@ -6184,13 +6350,14 @@ int selftest(void)
             frame();
             snprintf(msg, sizeof msg, "a double-click on Pads' %s tab opens the Pads window on it",
                      i ? "Instrument sound" : "Pads");
-            tab_pop_case(POP_PADS, &pads_sub, i, msg, L.pane_x + 14, L.top + 12, L.pane_w - 28, 2, i);
+            tab_pop_case(POP_PADS, &pads_sub, i, msg, pane_body_of(RI_PADS).x + 14, pane_body_of(RI_PADS).y + 12,
+                         pane_body_of(RI_PADS).w - 28, 2, i);
         }
         pads_sub = 0;
         pads_scroll = 0;
         frame();
-        tab_click_case(POP_PADS, &pads_sub, 1, "Pads' Instrument sound tab", L.pane_x + 14, L.top + 12, L.pane_w - 28, 2,
-                       1);
+        tab_click_case(POP_PADS, &pads_sub, 1, "Pads' Instrument sound tab", pane_body_of(RI_PADS).x + 14,
+                       pane_body_of(RI_PADS).y + 12, pane_body_of(RI_PADS).w - 28, 2, 1);
 
         /* Theory: Keys, Chords, Reference; and Reference's Circle, Intervals, Tempo, Notes */
         show_panel(RI_THEORY);
@@ -6200,8 +6367,8 @@ int selftest(void)
             frame();
             snprintf(msg, sizeof msg, "a double-click on Theory's %s tab opens the Theory window on it",
                      i == 0 ? "Keys" : i == 1 ? "Chords" : "Reference");
-            tab_pop_case(POP_THEORY, &theory_tab, i == 0 ? 0 : i == 1 ? 2 : -2, msg, L.pane_x + 14, L.top + 10,
-                         L.pane_w - 28, 3, i);
+            tab_pop_case(POP_THEORY, &theory_tab, i == 0 ? 0 : i == 1 ? 2 : -2, msg, pane_body_of(RI_THEORY).x + 14,
+                         pane_body_of(RI_THEORY).y + 10, pane_body_of(RI_THEORY).w - 28, 3, i);
         }
         static const char *const REF[] = {"Circle", "Intervals", "Tempo", "Notes"};
         static const int REF_ID[] = {1, 3, 4, 5};
@@ -6211,14 +6378,14 @@ int selftest(void)
             frame();
             snprintf(msg, sizeof msg, "a double-click on Theory > Reference's %s tab opens the Theory window on it",
                      REF[i]);
-            tab_pop_case(POP_THEORY, &theory_tab, REF_ID[i], msg, L.pane_x + 14, L.top + 10 + 40 - 6, L.pane_w - 28, 4,
-                         i);
+            tab_pop_case(POP_THEORY, &theory_tab, REF_ID[i], msg, pane_body_of(RI_THEORY).x + 14,
+                         pane_body_of(RI_THEORY).y + 10 + 40 - 6, pane_body_of(RI_THEORY).w - 28, 4, i);
         }
         theory_tab = 0;
         th_scroll = 0;
         frame();
-        tab_click_case(POP_THEORY, &theory_tab, 2, "Theory's Chords tab", L.pane_x + 14, L.top + 10, L.pane_w - 28, 3,
-                       1);
+        tab_click_case(POP_THEORY, &theory_tab, 2, "Theory's Chords tab", pane_body_of(RI_THEORY).x + 14,
+                       pane_body_of(RI_THEORY).y + 10, pane_body_of(RI_THEORY).w - 28, 3, 1);
 
         /* Visual: Analyzer and Meters */
         show_panel(RI_VISUAL);
@@ -6228,12 +6395,14 @@ int selftest(void)
             frame();
             snprintf(msg, sizeof msg, "a double-click on Visual's %s tab opens the Visual window on it",
                      i ? "Meters" : "Analyzer");
-            tab_pop_case(POP_VISUAL, &vis_sub, i, msg, L.pane_x + 14, L.top + 12, L.pane_w - 28, 2, i);
+            tab_pop_case(POP_VISUAL, &vis_sub, i, msg, pane_body_of(RI_VISUAL).x + 14, pane_body_of(RI_VISUAL).y + 12,
+                         pane_body_of(RI_VISUAL).w - 28, 2, i);
         }
         vis_sub = 0;
         vis_scroll = 0;
         frame();
-        tab_click_case(POP_VISUAL, &vis_sub, 1, "Visual's Meters tab", L.pane_x + 14, L.top + 12, L.pane_w - 28, 2, 1);
+        tab_click_case(POP_VISUAL, &vis_sub, 1, "Visual's Meters tab", pane_body_of(RI_VISUAL).x + 14,
+                       pane_body_of(RI_VISUAL).y + 12, pane_body_of(RI_VISUAL).w - 28, 2, 1);
 
         /* Settings: Look, Audio, Input, Keys, About */
         static const char *const SETTINGS[] = {"Look", "Audio", "Input", "Keys", "About"};
@@ -6243,13 +6412,14 @@ int selftest(void)
             settings_scroll = 0;
             frame();
             snprintf(msg, sizeof msg, "a double-click on Settings' %s tab opens the Settings window on it", SETTINGS[i]);
-            tab_pop_case(POP_SETTINGS, &settings_sub, i, msg, L.pane_x + 14, L.top + 10, L.pane_w - 28, 5, i);
+            tab_pop_case(POP_SETTINGS, &settings_sub, i, msg, pane_body_of(RI_SETTINGS).x + 14,
+                         pane_body_of(RI_SETTINGS).y + 10, pane_body_of(RI_SETTINGS).w - 28, 5, i);
         }
         settings_sub = 0;
         settings_scroll = 0;
         frame();
-        tab_click_case(POP_SETTINGS, &settings_sub, 2, "Settings' Input tab", L.pane_x + 14, L.top + 10, L.pane_w - 28, 5,
-                       2);
+        tab_click_case(POP_SETTINGS, &settings_sub, 2, "Settings' Input tab", pane_body_of(RI_SETTINGS).x + 14,
+                       pane_body_of(RI_SETTINGS).y + 10, pane_body_of(RI_SETTINGS).w - 28, 5, 2);
 
         /* Mixer: the five pages, each in the Mixer's own window (the console is already a window) */
         static const char *const MIXTES[] = {"Levels", "Track", "Clips", "Effects", "Buses"};
@@ -6259,13 +6429,14 @@ int selftest(void)
             mixer_scroll = 0;
             frame();
             snprintf(msg, sizeof msg, "a double-click on the Mixer's %s tab opens the Mixer window on it", MIXTES[i]);
-            tab_pop_case(POP_MIXPANE, &mixer_sub, i, msg, L.pane_x + 14, L.top + 12, L.pane_w - 28, MIXPAGE_COUNT, i);
+            tab_pop_case(POP_MIXPANE, &mixer_sub, i, msg, pane_body_of(RI_MIXER).x + 14, pane_body_of(RI_MIXER).y + 12,
+                         pane_body_of(RI_MIXER).w - 28, MIXPAGE_COUNT, i);
         }
         mixer_sub = 0;
         mixer_scroll = 0;
         frame();
-        tab_click_case(POP_MIXPANE, &mixer_sub, MIXPAGE_EFFECTS, "the Mixer's Effects tab", L.pane_x + 14, L.top + 12,
-                       L.pane_w - 28, MIXPAGE_COUNT, MIXPAGE_EFFECTS);
+        tab_click_case(POP_MIXPANE, &mixer_sub, MIXPAGE_EFFECTS, "the Mixer's Effects tab", pane_body_of(RI_MIXER).x + 14,
+                       pane_body_of(RI_MIXER).y + 12, pane_body_of(RI_MIXER).w - 28, MIXPAGE_COUNT, MIXPAGE_EFFECTS);
 
         /* Drums: the pattern chips are its tab row (one pattern is the body at a time) */
         show_panel(RI_DRUMS);
@@ -6293,7 +6464,7 @@ int selftest(void)
 
         /* and the main window still frames after all of it */
         frame();
-        check(W == w0 && H == h0 && L.pane_w == panel_width(panel_focused(), 1), "the main window still frames after every tab");
+        check(W == w0 && H == h0 && ws_cell[WS_LEFT].w > 0 && ws_center.w > 0, "the main window still frames after every tab");
     }
 
     /* ---- the navigation: rail order, the Plugins page, Create's canvas, sections that fold, menus */

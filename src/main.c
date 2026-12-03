@@ -291,6 +291,7 @@ int main(int argc, char **argv)
 
     open_audio();
     if (!status_msg[0]) status("Generate a sound or drop audio files on the window, then drag them onto a track.");
+    ws_setup();                              /* the shipped layout unless settings_load restored one */
     if (headless) {
         binds_default();
     } else {
@@ -301,8 +302,6 @@ int main(int argc, char **argv)
         else theme_apply(theme_choice);
         if (audio_out[0]) open_audio();          /* the saved output device */
         metronome_prepare();
-        open_panel(last_panel);
-        sounds_open = last_panel == RI_SOUNDS;
         binds_load();
         midi_ok = midi_start(midi_in, NULL) == 0;
         if (getenv("TINYDAW_DEBUG_INPUT")) {
@@ -327,7 +326,7 @@ int main(int argc, char **argv)
         selected = P.nclips > 0 ? P.nclips - 1 : -1;
         if (getenv("TINYDAW_SHOT_EXPORT")) open_export();   /* screenshot the dialog */
         if (getenv("TINYDAW_SHOT_PADS")) {
-            pads_open = 1;
+            show_panel(RI_PADS);
             for (int i = 0; i < NPADS && i < P.nsamples; i++) P.pads[i].sample = i;
             pad_flash[5] = SDL_GetTicks();
             pads_scroll = atoi(getenv("TINYDAW_SHOT_PADS"));
@@ -370,7 +369,7 @@ int main(int argc, char **argv)
             show_started[k] = 0;
         }
         if (getenv("TINYDAW_SHOT_FIT")) {
-            for (int i = 0; i < RI_COUNT; i++) *RAIL_FLAG[i] = 0;
+            for (int d = 0; d < WS_DOCKS; d++) ws_hide_dock(d);
             layout();
             zoom_to_fit();
         }
@@ -391,7 +390,6 @@ int main(int argc, char **argv)
         }
         if (getenv("TINYDAW_SHOT_SESSION")) {    /* scenes from sections, slots playing: 1 the session view, 2 the timeline */
             session_view = atoi(getenv("TINYDAW_SHOT_SESSION")) != 2;
-            for (int i = 0; i < RI_COUNT; i++) *RAIL_FLAG[i] = 0;
             if (!P.nscenes) sess_from_sections();
             P.playing = 1;
             for (int t = 0; t < P.ntracks && t < 3; t++)
@@ -406,11 +404,10 @@ int main(int argc, char **argv)
         if (getenv("TINYDAW_SHOT_PANEL")) {      /* "index[:sub]", or -1 for none */
             int pn = -1, sub = 0;
             sscanf(getenv("TINYDAW_SHOT_PANEL"), "%d:%d", &pn, &sub);
-            for (int i = 0; i < RI_COUNT; i++) *RAIL_FLAG[i] = 0;
-            if (pn >= 0 && pn < RI_COUNT) open_panel(pn);
+            if (pn >= 0 && pn < RI_COUNT) ws_show(pn);
             int *subs[RI_COUNT] = {&sounds_sub, &mixer_sub, &drum_mode, &plugins_sub, &pads_sub, &theory_tab,
-                                   &vis_sub, &settings_sub};
-            if (pn >= 0 && pn < RI_COUNT) *subs[pn] = sub;
+                                   &vis_sub, &settings_sub, NULL};
+            if (pn >= 0 && pn < RI_COUNT && subs[pn]) *subs[pn] = sub;
             if (pn == RI_THEORY) {                 /* show the badge as if three sounds were added */
                 lib_badge = 3;
                 lib_badge_at = 0;
@@ -482,7 +479,7 @@ int main(int argc, char **argv)
             sounds_scroll = sc;
         }
         if (getenv("TINYDAW_SHOT_VIS") || getenv("TINYDAW_SHOT_SHOW")) {   /* fill the meters with the demo */
-            vis_open = getenv("TINYDAW_SHOT_VIS") != NULL;
+            if (getenv("TINYDAW_SHOT_VIS")) show_panel(RI_VISUAL);
             show_open = getenv("TINYDAW_SHOT_SHOW") != NULL;
             P.playing = 1;
             long target = (long)(atof(getenv(show_open ? "TINYDAW_SHOT_SHOW" : "TINYDAW_SHOT_VIS")) * beat_frames());
@@ -505,7 +502,7 @@ int main(int argc, char **argv)
             P.playing = 1;
         }
         if (getenv("TINYDAW_SHOT_MIXER")) {
-            mixer_open = 1;
+            show_panel(RI_MIXER);
             mixer_scroll = atoi(getenv("TINYDAW_SHOT_MIXER"));
             mixer_content_h = 3000;
             if (getenv("TINYDAW_SHOT_MIXSUB")) mixer_sub = atoi(getenv("TINYDAW_SHOT_MIXSUB"));   /* 4: Buses */
@@ -540,7 +537,7 @@ int main(int argc, char **argv)
             for (int i = 0; i < P.nclips; i++)
                 if (P.clips[i].track == 3 || P.clips[i].track == 4) csel[i] = 1;
             sel_fix_primary();
-            mixer_open = 1;
+            show_panel(RI_MIXER);
             mixer_scroll = atoi(getenv("TINYDAW_SHOT_SELECT"));
             mixer_content_h = 3000;
         }
@@ -548,18 +545,13 @@ int main(int argc, char **argv)
         const char *gs = getenv("TINYDAW_SHOT_GENRE");
         if (gs) gn_sel = atoi(gs);
         if (th) {
-            theory_open = 1;
+            show_panel(RI_THEORY);
             sscanf(th, "%d,%d,%d", &theory_tab, &th_root, &th_scale);
         }
-        if (getenv("TINYDAW_SHOT_BESIDE")) {     /* "n": panel n open beside the other one (n,1: and widened) */
-            int o = -1, wide = 0;
-            sscanf(getenv("TINYDAW_SHOT_BESIDE"), "%d,%d", &o, &wide);
-            panes_fix();
-            if (o >= 0 && o < RI_COUNT && o != panel_focused()) {
-                pane_other = o;
-                pane_other_right = 1;
-                if (wide) pane_extra[o] = 160;
-            }
+        if (getenv("TINYDAW_SHOT_BESIDE")) {     /* "n": a second page shown alongside (the docks keep their defaults) */
+            int o = -1;
+            sscanf(getenv("TINYDAW_SHOT_BESIDE"), "%d,%d", &o, &(int){0});
+            if (o >= 0 && o < RI_COUNT) ws_show(o);
         }
         frame();
         if (getenv("TINYDAW_SHOT_CLICK")) {      /* "x,y": click there first (opens a list, a menu...) */

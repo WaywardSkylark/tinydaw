@@ -446,6 +446,13 @@ void key(SDL_Keysym k)
         case SDLK_b:                    /* hide the panels, or bring the last ones back */
             panes_hide_toggle();
             return;
+        case SDLK_l:                    /* Ctrl+Shift+L: lock or unlock the dock layout */
+            if (shift) {
+                ws_locked(!ws_is_locked());
+                settings_save();
+                status(ws_is_locked() ? "Layout locked: the docks stay as they are" : "Layout unlocked");
+            }
+            return;
         case SDLK_q:
             request(ACT_QUIT, NULL);
             return;

@@ -47,6 +47,39 @@ the selected clips/notes when there is a selection and at the selected track oth
   track has its own plugin instance); instrument choice and macro links stay with the shown track,
   as the target bar's note says. The pane and console deliberately keep separate page state.
 
+### 2026-12-02: Navigation: a Plugins page, most-used-first rail, foldable sections, menus in pop-outs
+
+- **Plugins (Ctrl+4):** a rail page in `live.c` that lists every `plug_scan` result with its name,
+  format (CLAP/VST3), vendor and use in the song, and the song's own plugins (marked missing when
+  not installed). **Scan for plugins** calls the new `plug_scan_again`, which resets the found list
+  and re-walks the standard folders; the existing per-file cache means unchanged files aren't
+  loaded again. It reuses `Project.plugs` and the mixer's slots; nothing opens a plugin by itself.
+- **Rail order:** Create, Mixer, Drums, Plugins, Pads, Theory, Visual, Settings (Ctrl+1..Ctrl+8).
+  Rail buttons are `RAIL_ITEM_H` high, all in one column, so Settings no longer floats to the
+  bottom and the eight fit the minimum window. No feature moved out of reach.
+- **Top bar:** Save, Export and Roll are buttons now; A4 tuning moved into the metronome arrow's
+  menu, with the tempo changes. Roll opens the selected note clip, or makes one on the selected
+  track. The ☰ menu is grouped (Project, Create, Song, Windows), puts Draw your music under Create,
+  and adds the piano roll. It shrinks its rows to fit a short window.
+- **Instrument vs MIDI:** user-facing text now says "instrument sound (virtual instrument)" for the
+  sound and "MIDI input" for the keyboard/devices: Pads' second tab and heading, Mixer > Track,
+  Settings > Input, status lines and tooltips. Code types keep their names.
+- **Menus in pop-outs:** an open drop-down or right-click menu now remembers the window it was
+  opened in (`pass_pop`, `dd_pop`, `cm_pop`). `pop_pass` runs that menu's input before the pane and
+  draws it with the pop-out's renderer and mouse; the main window skips menus it doesn't own, and
+  `pop_close` forgets them. No new event routing was needed.
+- **Foldable sections:** `section_begin`/`section_end` replace the old `section()`; a heading is a
+  clickable row with a fold arrow, the body is drawn by the caller only when open, and the fold is
+  kept in `secs[]` for the run. Every panel, tab and clip-editor section uses it.
+- **Drums:** **Play pattern** / **Stop** auditions a pattern once through the scratch preview buffer,
+  with its rows' current drum sounds, velocity, chance and swing; the timeline is untouched.
+- **Test fix:** the slot launch-mode block pauses the audio device (as the other audio-timing
+  blocks do), so the audio thread can't carry the queued launch away between the click and its
+  check. Same assertions, no timing assumption.
+- **Tests:** rail order, the menu's remaining actions, Plugins page listing and Scan, Draw your
+  music from Create and F6, fold/unfold and remembering it, pattern audition start/stop, and a
+  drop-down opened and picked inside a Drums pop-out. With the mixer pages' 26 checks: 671 passing, 0 failed.
+
 ## 0.10.0 (released 2026-12-02)
 
 ### 2026-12-02: Draw your music: a canvas that writes notes, or one cycle of a sound

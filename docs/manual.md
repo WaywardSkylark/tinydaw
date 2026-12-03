@@ -21,21 +21,24 @@ Everything tinydaw does, panel by panel. New here? Start with [Your first minute
 
 ## Finding your way around
 
-- **Top bar:**
-  - the ☰ menu: new, open, save, examples, export, settings, draw your music, full-screen show, quit
-  - undo and redo
-  - play and loop
-  - tempo, snap and the metronome
-  - where you are in the song, and the master level
-- **The rail** down the left holds Create, Theory, Pads, Drums, Mixer, Visual and Settings. Each
-  opens a panel with its own tabs. Click the open one again, or press **Ctrl+B**, to hide it and give
-  the timeline the full width. **Ctrl+1** to **Ctrl+7** open them from the keyboard.
+- **Top bar:** the ☰ menu (grouped by task: Project, Create, Song, Windows); undo and redo; **Save**
+  and **Export**; play and loop; **Roll** for the piano roll; tempo, time signature, Snap and the
+  metronome (whose arrow also has tuning A4 and tempo changes); where you are in the song; and the
+  master level.
+- **The rail** down the left, most-used first: Create, Mixer, Drums, Plugins, Pads, Theory, Visual
+  and Settings. Each opens a panel with its own tabs. Click the open one again, or press **Ctrl+B**,
+  to hide it and give the timeline the full width. **Ctrl+1** to **Ctrl+8** open them from the
+  keyboard, in that order. The **Plugins** page lists every CLAP and VST3 plugin found, with its
+  format and vendor and where this song uses it, and rescans from there.
   **Double-click** a rail entry to open that page in a window of its own as well; the page stays in
   the rail, and **Esc** or the window's close button closes it.
   **Shift+click** (or right-click) a second one to open it beside the first, when the window is wide
   enough. Click inside a panel to give it the keys (it gets a coloured line along its top); click its
   rail button to close it. Drag a panel's right edge to make it wider.
 - **The timeline:** tracks down the side, bars and minutes:seconds along the top.
+- **Sections that fold:** panel headings (THEME, DELAY, INSTRUMENT SOUND...) fold their controls
+  away: click a heading, or its arrow, and click it again to open it. What is folded stays folded
+  while tinydaw runs.
 - **Tooltips:** hold the mouse still over anything for a moment and it says what it is and how to
   use it (turn them off in Settings > Look).
 - **Size:** Settings > Look > **Interface size** (or Ctrl+= and Ctrl+-, Ctrl+0 for automatic) makes
@@ -62,10 +65,10 @@ sections with the same name share a colour.
 | Put a sound in the song | Drag it from the library onto a track |
 | Hear a sound first | Click it in the library (click again to stop) |
 | Remove a sound | The **×** on its row in the library, or right-click it > **Remove from the library**. Its clips go too; Ctrl+Z brings both back |
-| Give a sound layers | Right-click it > **Open in the clip editor** > **Layers** 1-4 and **Round-robins** 1-3 (**Hear them** plays each). Generator sounds get 3 x 2 as they're made (set it under the sliders), drum kits too; the library shows it as "3x2". Drum patterns, note clips, pads and MIDI pick a layer by how hard each hit is |
+| Give a sound layers | Right-click it > **Open in the clip editor** > **Layers** 1-4 and **Round-robins** 1-3 (**Hear them** plays each). Generator sounds get 3 x 2 as they're made (set it under the sliders), drum kits too; the library shows it as "3x2". Drum patterns, note clips, pads and MIDI input pick a layer by how hard each hit is |
 | Edit a clip or a sound | Double-click an audio clip: the clip editor opens in its own window (trim, fades, gain, pitch, reverse, normalize, split). Right-click a library sound > **Open in the clip editor** to shape the sound itself, then **Save as a new sound** (the original stays) |
 | Keep a sound for later | Right-click it in the library > **Save for future sessions**: a copy goes in Music/tinydaw/Saved sounds, and every project's library has it. **Pin to the top** keeps it first in the list (and saves it). **Forget the saved copy** moves the file out to Unsaved sounds |
-| Copy a sound | Right-click a library sound, pad or the instrument slot > **Copy**, then right-click another > **Paste** (or Ctrl+C / Ctrl+V over them). Pad to pad copies its settings too |
+| Copy a sound | Right-click a library sound, pad or the instrument sound slot > **Copy**, then right-click another > **Paste** (or Ctrl+C / Ctrl+V over them). Pad to pad copies its settings too |
 | Make a sound of clips | Drag clips onto the library: they become one new sound with their tracks' effects, saved as a WAV in `Music/tinydaw/Sounds` |
 | Move a clip | Drag it, in time and between tracks. Arrow keys nudge it |
 | Put the playhead there | A plain click on empty lane space (the selection clears); dragging from there still box-selects, and clicking a clip still selects it |
@@ -158,8 +161,9 @@ Scenes and slots are saved with the song.
 ## Notes and automation
 
 **Piano roll.** Double-click an empty spot on a track to make a note clip (one bar, using the
-Instrument sound from Pads, or a saw if none is set), or double-click a note clip (or select it and
-press Enter) to open it. The roll takes over the timeline until you press **Done** or Esc.
+instrument sound chosen in Pads, or a saw if none is set). Press **Roll** in the top bar to open the
+selected note clip, or to make one on the selected track; double-click a note clip (or select it and
+press Enter) also opens it. The roll takes over the timeline until you press **Done** or Esc.
 
 | To | Do this |
 |---|---|
@@ -186,10 +190,11 @@ are applied by the sampler, so they hold for playback, mixdown, export (stems in
 clips. A note clip played through a CLAP or VST3 instrument only sends the plugin note-on, note-off
 and velocity, so there the plugin's own envelope decides; MIDI export has no fades.
 
-**Drums.** The Drums panel (Ctrl+4) holds each track's drum patterns: a row per sound, 16 or 32
+**Drums.** The Drums panel (Ctrl+3) holds each track's drum patterns: a row per sound, 16 or 32
 steps of a 16th each. Start one with **New from style** (any of Theory's 30 beats, with its kit), or
 drag a sound from the panel's list onto it; dropping a sound on a step puts a hit there, on a row's
-name swaps that row's sound. Create > Beats > **Edit in Drums** turns the beat you see into one.
+name swaps that row's sound. **Play pattern** hears it once with the drum sounds on its rows, and
+**Stop** stops it. Create > Beats > **Edit in Drums** turns the beat you see into one.
 
 | To | Do this |
 |---|---|
@@ -211,7 +216,9 @@ has points. Automating the cutoff turns the track's filter on as a low-pass if i
 
 ## Making sounds and parts
 
-Everything that makes something new is in **Create** (Ctrl+1), beside your library:
+Everything that makes something new is in **Create** (Ctrl+1), beside your library. The first
+button on its Library tab is **Draw your music...** (F6): a melody or a new sound, drawn by hand
+(see [Drawing music](#drawing-music)):
 
 | Tab | What it makes |
 |---|---|
@@ -245,8 +252,8 @@ me** picks a random sound that fits your choices, with a little variation. Then:
 
 - **+ Library** keeps it, ready to drag onto a track.
 - **Put it at the playhead** places it straight into the song, on the first free track.
-- **Play notes with it** makes it the instrument, so double-clicking a track writes notes with it
-  in the piano roll, and a MIDI keyboard plays it.
+- **Play notes with it** makes it the instrument sound, so double-clicking a track writes notes with it
+  in the piano roll, and your MIDI input plays it.
 
 Generator sounds are saved as recipes, like everything else that tinydaw makes.
 
@@ -279,14 +286,15 @@ snare or hat. Then set the note, length, volume and envelope (attack, release), 
 
 ### Drawing music
 
-☰ > **Draw your music...** (or **F6**) opens a canvas in a window of its own, with two modes:
+Create (Ctrl+1) > **Draw your music...** (or **F6**; also in the ☰ menu's Create group) opens a
+canvas in a window of its own, with two modes:
 
 - **Piano roll:** left to right is time, up and down is pitch. Draw a line; on letting go it snaps to
   the Snap grid and becomes a new note clip on the selected track at the bar the playhead is in (the
   first track if none is selected), which then opens in the piano roll.
 - **Waveform:** left to right is the phase of one cycle, up and down is its height. The stroke becomes
   a 128-point cycle, played with the Generator's settings (the same pitch, length, envelope and
-  volume as Create > Synth > Presets) and added to the library for a pad or the instrument. The
+  volume as Create > Synth > Presets) and added to the library for a pad or the instrument sound. The
   middle line is silence: draw above and below it. The cycle is saved with the song, so the sound
   survives reopening and a change of sample rate.
 
@@ -304,7 +312,7 @@ orange bar onto any track.
 
 **Create > Parts** writes a part from the chord track, in the key wherever it is. Pick the part,
 its style, how busy it is, its octave and its sound (any Generator preset that suits it, or the
-instrument chosen in Pads), and where it goes: the whole chord track, the loop, or the section the
+instrument sound chosen in Pads), and where it goes: the whole chord track, the loop, or the section the
 playhead is in. **Make it** puts it on a free track as a note clip you can edit in the piano roll;
 **Try another** writes it again differently, in the same clip.
 
@@ -347,7 +355,7 @@ page is for:
 | Page | What's there |
 |---|---|
 | Levels | Every track's fader (in dB, with its meter), pan, mute and solo, then the buses, the master and the loudness. Drag a fader or use the wheel over it (half a dB a notch, Shift for a tenth); double-click puts it back to 0 dB. A fader whose volume is automated follows its lane. Click a name for its track, or a bus for its controls |
-| Track | The track the next effect goes to. Volume, pan, a filter (low-, high- or band-pass with cutoff and resonance), 3-band EQ, drive, how much it ducks, its sends to the delay and reverb, its stereo width (0 mono to 2 twice as wide) and its own compressor (threshold, ratio, attack, release, makeup, and how hard it's working). Below them: the track's **Instrument**, its live controls (**Bend range** and the mod wheel), where it plays (its **Output**), its sends to your buses, its **effect rack** and its macros |
+| Track | The track the next effect goes to. Volume, pan, a filter (low-, high- or band-pass with cutoff and resonance), 3-band EQ, drive, how much it ducks, its sends to the delay and reverb, its stereo width (0 mono to 2 twice as wide) and its own compressor (threshold, ratio, attack, release, makeup, and how hard it's working). Below them: the track's **Instrument sound**, its live controls (**Bend range** and the mod wheel), where it plays (its **Output**), its sends to your buses, its **effect rack** and its macros |
 | Clips | Gain, pitch, fades and reverse for the selected clips, and a pitch bend drawn over them |
 | Effects | The delay (in time with the tempo, 1/16 to 1/2 including dotted and triplet, feedback, tone, ping-pong), the reverb (size, damping), the sidechain (which track makes the others duck), and the master: **Off**, **Glue** or **Loud**, or set the compressor and the limiter's ceiling yourself, with a loudness meter |
 | Buses | The Delay and Reverb buses and your own, each with a level, pan, mute and an effect rack |
@@ -372,9 +380,15 @@ to take it out. Click a number to type it, or drag it.
 installed: `~/.clap`, `~/.vst3`, `/usr/lib/clap` and `/usr/lib/vst3` on Linux; `Common Files\CLAP` and
 `Common Files\VST3` on Windows; and any folders in `CLAP_PATH` or `VST3_PATH`.
 
+- **The Plugins page (Ctrl+4)** is the home for them: every plugin found, with its name, format
+  (CLAP or VST3), vendor and whether this song uses it (its instrument sound, or a slot in a track's
+  or bus's rack). **Scan for plugins** looks again in the folders above, so one installed while
+  tinydaw runs shows up. A song's own plugins that aren't installed here are listed too, marked
+  "not installed".
 - **Effects** appear in the rack's list as **Plugin: name (CLAP)** or **(VST3)**.
-- **Instruments:** Mixer > Track > **Instrument** picks one for the track. It then plays the track's
-  note clips instead of pitching a sound, and your MIDI keyboard when it's the instrument track.
+- **Instrument sounds:** Mixer > Track > **Instrument sound** picks one for the track (a virtual
+  instrument plugin, not your keyboard). It then plays the track's note clips instead of pitching a
+  sound, and your MIDI input when it's the instrument track.
 - **Their own windows:** **Window** opens the plugin's own window, with all its controls. Its settings
   also show as sliders in tinydaw (up to 64 of them).
 - **Automation:** a track's macros can link to a plugin's settings (in **Links**), so a macro knob or
@@ -464,8 +478,9 @@ sounds exactly like what you hear, including the delay and reverb dying away aft
 - **Pitch bend:** a MIDI pitch wheel, or a controller stick (the right stick's up/down to start
   with; choose another or turn it off in Settings > Input). It springs back to centre; **Bend
   range** on the Mixer's Track page sets how far it bends.
-- **Instrument:** a MIDI keyboard plays a chosen sound at every pitch. On a piano keyboard, press
-  **Stop MIDI notes triggering pads** in Settings > Input so every key plays the instrument.
+- **Instrument sound:** a MIDI input device (a keyboard or pad controller) plays a chosen sound at
+  every pitch. On a piano keyboard, press **Stop MIDI input triggering pads** in Settings > Input so
+  every key plays the instrument sound.
 - **Recording:** press **Rec** (it starts the song, after a count-in if one is set) and play along.
   A timer runs beside the transport; when you stop, the take is on an open track (a new one if
   none is free). Pad hits become clips; MIDI keys become notes in a note clip you can edit in the
@@ -574,7 +589,8 @@ fills written by Create > Parts, from the command line (`--part`, `--fills`). Ea
   the screen has room for).
 - **Audio:** output device; the microphone input, its gain, hearing yourself and the recording
   offset; the project's sample rate (44.1 to 192 kHz) and master volume.
-- **Input:** connected controllers and MIDI devices, MIDI options, and which stick bends pitch.
+- **Input:** MIDI input devices and controllers, MIDI input options (play pads or the instrument
+  sound), and which stick bends pitch.
 - **Keys:** every shortcut.
 - **About:** the version, and where projects, pad bindings and autosaves are kept.
 

@@ -30,6 +30,27 @@ void roll_open(int c)
     status("Piano roll: click to add a note, drag to move, drag its end to stretch, right-click deletes. Esc closes");
 }
 
+/* The top bar's Roll: show the selected note clip, or write a new one on the selected track. */
+void roll_toggle(void)
+{
+    if (roll_clip >= 0) {
+        roll_close();
+        return;
+    }
+    if (selected >= 0 && selected < P.nclips && P.clips[selected].pattern > 0) {
+        roll_open(selected);
+        return;
+    }
+    for (int i = 0; i < P.nclips; i++)
+        if (csel[i] && P.clips[i].pattern > 0) {
+            roll_open(i);
+            return;
+        }
+    int t = sel_track >= 0 && sel_track < P.ntracks ? sel_track : 0;
+    if (new_note_clip(t, snap(P.playhead)) < 0)
+        status("Couldn't make a note clip: the library is full");
+}
+
 void roll_quiet(void)
 {
     if (roll_voice < 0) return;

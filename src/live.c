@@ -646,7 +646,7 @@ int pads_drop(int sample)
         LOCK();
         P.inst_sample = sample;
         UNLOCK();
-        status("MIDI keys play \"%s\" (unpitched at %s)", P.samples[sample].name, "the root note");
+        status("MIDI input plays \"%s\" (unpitched at %s)", P.samples[sample].name, "the root note");
         return 1;
     }
     return 0;
@@ -670,7 +670,7 @@ void device_row(int x, int y, int w, const char *name, Uint32 flash, Col c)
 int devices_section(int x, int y, int w)
 {
     char buf[160];
-    text(x, y, "INPUT DEVICES", DIM);
+    text(x, y, "MIDI INPUT AND INPUT DEVICES", DIM);
     y += font_h + 8;
     device_row(x, y, w, "Computer keyboard (plays pads while the Pads panel is open)", key_flash, ACCENT);
     y += font_h + 6;
@@ -683,7 +683,7 @@ int devices_section(int x, int y, int w)
     char names[MIDI_MAX_DEVICES][64];
     int nm = midi_ok ? midi_devices(names, MIDI_MAX_DEVICES) : 0;
     for (int i = 0; i < nm; i++) {
-        snprintf(buf, sizeof buf, "MIDI: %.63s", names[i]);
+        snprintf(buf, sizeof buf, "MIDI input: %.63s", names[i]);
         device_row(x, y, w, buf, midi_flash[i], TRACK_COL[3]);
         y += font_h + 6;
     }
@@ -692,7 +692,7 @@ int devices_section(int x, int y, int w)
         y += font_h + 6;
     }
     if (!nm) {
-        snprintf(buf, sizeof buf, midi_ok ? "No MIDI devices: plug in a keyboard or pad controller" : "MIDI off: %s",
+        snprintf(buf, sizeof buf, midi_ok ? "No MIDI input devices: plug in a keyboard or pad controller" : "MIDI input off: %s",
                  midi_error());
         text_clip((SDL_Rect){x + 16, y, w - 16, font_h + 2}, x + 16, y, buf, DIM);
         y += font_h + 6;
@@ -710,18 +710,18 @@ int pads_content(int x, int y, int w)
     char buf[160], b2[64];
     Uint32 now = SDL_GetTicks();
 
-    static const char *const SUBS[] = {"Pads", "Instrument"};
+    static const char *const SUBS[] = {"Pads", "Instrument sound"};
     y = subtabs(x, y, w, SUBS, 2, &pads_sub);
     if (pads_sub == 0) {
     char names[MIDI_MAX_DEVICES][64];
     int nm = midi_ok ? midi_devices(names, MIDI_MAX_DEVICES) : 0;
-    snprintf(buf, sizeof buf, "Playing from: keyboard%s%s%s%s   (Settings > Input)", njoys ? ", " : "",
+    snprintf(buf, sizeof buf, "MIDI input: keyboard%s%s%s%s   (Settings > Input)", njoys ? ", " : "",
              njoys ? (njoys == 1 ? "1 controller" : "controllers") : "", nm ? ", " : "", nm ? "MIDI" : "");
     text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, buf, DIM);
     y += font_h + 10;
     y += 6;
     if (button((SDL_Rect){x, y, 76, 28}, pads_rec ? "● Rec" : "Rec", pads_rec)) rec_toggle();
-    snprintf(buf, sizeof buf, "pads record hits (snap %s), MIDI keys record notes", SNAP_NAMES[snap_i]);
+    snprintf(buf, sizeof buf, "pads record hits (snap %s), MIDI input records notes", SNAP_NAMES[snap_i]);
     text_clip((SDL_Rect){x + 86, y, w - 86, 28}, x + 86, y + (28 - font_h) / 2, buf, pads_rec ? HEAD : DIM);
     y += 34;
     if (button((SDL_Rect){x, y, w, 26}, rec_quantize ? "Quantize recorded notes: on (to the Snap grid)"
@@ -742,7 +742,7 @@ int pads_content(int x, int y, int w)
                   "and the Tones wave. Ctrl+Z puts the old pads back.", DIM);
         y += 2 * font_h + 12;
     }
-    text(x, y + 6, "PADS", DIM);
+    if (section_begin(x, &y, w, "PADS")) {
     if (button((SDL_Rect){x + w - 246, y, 150, 26}, "Fill from library", 0)) {
         int s = 0, filled = 0;
         LOCK();
@@ -865,14 +865,17 @@ int pads_content(int x, int y, int w)
     text(x, y, learn_pad >= 0 ? "Press a key, button or MIDI note (Esc cancels)"
                               : "Learn input, then press a key, button or MIDI note", DIM);
     y += font_h + 18;
-
+    section_end(&y);
+    }
     } else {
-    /* the instrument */
+    /* the instrument sound: the sound, not the MIDI input */
+    if (section_begin(x, &y, w, "INSTRUMENT SOUND (VIRTUAL INSTRUMENT)")) {
     int hw = (w - 8) / 2;
-    text(x, y, "INSTRUMENT", DIM);
-    y += font_h + 4;
-    text(x, y, "MIDI notes that aren't on a pad play this sound, pitched", DIM);
-    y += font_h + 8;
+    text(x, y, "The sound MIDI input plays when a note isn't on a pad.", DIM);
+    y += font_h + 2;
+    text(x, y, "It is a sound, not your keyboard. Pick your keyboard", DIM);
+    text(x, y + font_h + 2, "(MIDI input) in Settings > Input.", DIM);
+    y += 2 * font_h + 8;
     inst_drop = (SDL_Rect){x, y, w, 30};
     if (hit(inst_drop) && rpress && drag.kind == D_NONE) {
         rpress = 0;
@@ -894,12 +897,12 @@ int pads_content(int x, int y, int w)
             LOCK();
             P.inst_sample = s;
             UNLOCK();
-            status("MIDI keys play the generator's %s sound", WAVE_NAMES[g.wave]);
+            status("MIDI input plays the generator's %s sound", WAVE_NAMES[g.wave]);
         }
     }
     y += 38;
     note_number((SDL_Rect){x, y, hw, 26}, "Root note", &P.inst_root);
-    if (button((SDL_Rect){x + hw + 8, y, hw, 26}, inst_midi ? "MIDI keys: on" : "MIDI keys: off", inst_midi)) {
+    if (button((SDL_Rect){x + hw + 8, y, hw, 26}, inst_midi ? "MIDI input: on" : "MIDI input: off", inst_midi)) {
         inst_midi = !inst_midi;
         binds_changed = 1;
     }
@@ -910,13 +913,16 @@ int pads_content(int x, int y, int w)
         for (int i = 0; i < NPADS; i++) binds[i].midi = -1;
         UNLOCK();
         binds_changed = 1;
-        status("MIDI notes no longer trigger pads: every key plays the instrument");
+        status("MIDI input no longer triggers pads: every key plays the instrument sound");
     }
     y += 34;
-    text(x, y, "Pads use MIDI notes 36-51 (C2-D#3) by default, like", DIM);
-    text(x, y + font_h + 2, "most pad controllers. Playing a piano keyboard? Press", DIM);
-    text(x, y + 2 * font_h + 4, "No MIDI on pads so every key plays the instrument.", DIM);
-    y += 3 * font_h + 12;
+    text(x, y, "Pads use MIDI input notes 36-51 (C2-D#3) by default,", DIM);
+    text(x, y + font_h + 2, "like most pad controllers. Playing a piano keyboard?", DIM);
+    text(x, y + 2 * font_h + 4, "Press No MIDI on pads: every note plays this", DIM);
+    text(x, y + 3 * font_h + 6, "instrument sound.", DIM);
+    y += 4 * font_h + 14;
+    section_end(&y);
+    }
     }
     return y;
 }
@@ -1467,6 +1473,7 @@ void recent_menu(SDL_Rect anchor)        /* the newest few, as a drop-down */
         return;
     }
     dd.open = 1;
+    dd_pop = -1;                                    /* the File menu is the main window's */
     dd.sel = &recent_pick;
     recent_pick = -1;
     dd.n = n;
@@ -1481,6 +1488,7 @@ void examples_menu(SDL_Rect anchor)   /* the list of examples, as a drop-down */
         return;
     }
     dd.open = 1;
+    dd_pop = -1;                                    /* the File menu is the main window's */
     dd.sel = &example_pick;
     example_pick = -1;
     dd.n = nexamples;
@@ -1488,59 +1496,103 @@ void examples_menu(SDL_Rect anchor)   /* the list of examples, as a drop-down */
     dd.anchor = anchor;
 }
 
+int menu_nlabels;                /* the menu's items, for the self-test */
+char menu_labels[64][64];
+
+enum { FM_PROJECT, FM_CREATE, FM_SONG, FM_WINDOWS };
+enum {
+    M_NEW, M_BROWSE, M_RECENT, M_OPENFILE, M_SAVE, M_SAVEAS, M_RECOVER, M_EXAMPLES,
+    M_DRAW, M_ROLL,
+    M_SLICE, M_FOLLOW, M_MIDIIN, M_MIDIOUT, M_EXPORT,
+    M_CONSOLE, M_PLUGINS, M_SHOW, M_SETTINGS, M_QUIT
+};
+
 void file_menu(void)
 {
-    int w = 270, ih = 30;
-    static const struct { const char *label, *keys; } ITEMS[] = {
-        {"New", "Ctrl+N"}, {"Browse projects...", "Ctrl+O"}, {"Open a recent project", NULL}, {"Open a file...", NULL},
-        {"Save", "Ctrl+S"}, {"Save As...", "Ctrl+Shift+S"},
-        {"Recover unsaved work", NULL}, {NULL, NULL}, {"Export audio...", "Ctrl+E"}, {NULL, NULL},
-        {"Settings", "Ctrl+,"}, {"Full-screen show", "F11"}, {NULL, NULL}, {"Quit", "Ctrl+Q"},
-        {NULL, NULL}, {"Open an example song", NULL}, {"Import a MIDI file...", NULL}, {"Export MIDI...", NULL},
-        {"Mixing console", NULL}, {"Draw your music...", "F6"}, {NULL, NULL}, {"Slice clips at the playhead", "S"},
-        {"Follow the playhead", "Shift+F"}};
-    int n = sizeof ITEMS / sizeof *ITEMS, hgt = 8;
-    for (int i = 0; i < n; i++) hgt += ITEMS[i].label ? ih : 9;
-    SDL_Rect m = {file_btn.x, file_btn.y + file_btn.h + 2, w, hgt + font_h + 12};
+    static const struct { const char *label, *keys; int act; int heading; } ITEMS[] = {
+        {"PROJECT", NULL, -1, 1},
+        {"New", "Ctrl+N", M_NEW, 0},
+        {"Browse projects...", "Ctrl+O", M_BROWSE, 0},
+        {"Open a recent project", NULL, M_RECENT, 0},
+        {"Open a file...", NULL, M_OPENFILE, 0},
+        {"Open an example song", NULL, M_EXAMPLES, 0},
+        {"Save", "Ctrl+S", M_SAVE, 0},
+        {"Save As...", "Ctrl+Shift+S", M_SAVEAS, 0},
+        {"Recover unsaved work", NULL, M_RECOVER, 0},
+        {"CREATE", NULL, -1, 1},
+        {"Draw your music...", "F6", M_DRAW, 0},
+        {"Piano roll (selected clip or a new one)", NULL, M_ROLL, 0},
+        {"SONG", NULL, -1, 1},
+        {"Slice clips at the playhead", "S", M_SLICE, 0},
+        {"Follow the playhead", "Shift+F", M_FOLLOW, 0},
+        {"Import a MIDI file...", NULL, M_MIDIIN, 0},
+        {"Export MIDI...", NULL, M_MIDIOUT, 0},
+        {"Export audio...", "Ctrl+E", M_EXPORT, 0},
+        {"WINDOWS", NULL, -1, 1},
+        {"Mixing console", NULL, M_CONSOLE, 0},
+        {"Plugins", "Ctrl+4", M_PLUGINS, 0},
+        {"Full-screen show", "F11", M_SHOW, 0},
+        {"Settings", "Ctrl+,", M_SETTINGS, 0},
+        {"Quit", "Ctrl+Q", M_QUIT, 0},
+    };
+    int n = sizeof ITEMS / sizeof *ITEMS, heads = 0, rows = 0;
+    menu_nlabels = 0;
+    for (int i = 0; i < n; i++) heads += ITEMS[i].heading, rows += !ITEMS[i].heading;
+    int w = 292, mh = 20, ih, my = file_btn.y + file_btn.h + 2;
+    int room = H - my - 6 - (font_h + 14) - 8 - heads * mh;   /* the room the items have */
+    ih = rows ? room / rows : 24;
+    if (ih > 28) ih = 28;
+    if (ih < 17) ih = 17;
+    int hgt = rows * ih + heads * mh;
+    SDL_Rect m = {file_btn.x, my, w, hgt + font_h + 14};
     fill(m, PANEL);
     outline(m, LINE);
-    int y = m.y + 4, act = -1;
+    int y = m.y + 5, act = -1;
+    SDL_Rect anchor = {m.x + m.w - 4, m.y + 4, 4, 4};
     for (int i = 0; i < n; i++) {
-        if (!ITEMS[i].label) {
-            line(m.x + 8, y + 4, m.x + w - 8, y + 4, LINE);
-            y += 9;
+        if (ITEMS[i].heading) {
+            line(m.x + 10, y + mh / 2, m.x + w - 10, y + mh / 2, LINE);
+            fill((SDL_Rect){m.x + 10, y, text_w(ITEMS[i].label) + 8, mh}, PANEL);
+            text(m.x + 14, y + (mh - font_h) / 2, ITEMS[i].label, DIM);
+            y += mh;
             continue;
         }
-        int enabled = i != 6 || autosave_exists();
-        if (menu_item((SDL_Rect){m.x + 1, y, w - 2, ih}, ITEMS[i].label, ITEMS[i].keys, enabled)) act = i;
+        if (menu_nlabels < 64) snprintf(menu_labels[menu_nlabels++], sizeof menu_labels[0], "%s", ITEMS[i].label);
+        int enabled = ITEMS[i].act != M_RECOVER || autosave_exists();
+        if (menu_item((SDL_Rect){m.x + 1, y, w - 2, ih}, ITEMS[i].label, ITEMS[i].keys, enabled)) {
+            act = ITEMS[i].act;
+            anchor = (SDL_Rect){m.x + m.w - 4, y, 4, 4};
+        }
         y += ih;
     }
-    line(m.x + 8, y + 4, m.x + w - 8, y + 4, LINE);
-    text(m.x + 12, y + 9, "tinydaw " TINYDAW_VERSION, DIM);
+    line(m.x + 10, y + 4, m.x + w - 10, y + 4, LINE);
+    text(m.x + 14, y + 8, "tinydaw " TINYDAW_VERSION, DIM);
     if (act >= 0 || lpress || rpress) menu_open = 0;   /* any click closes it */
     lpress = rpress = 0;
     switch (act) {
-    case 0: request(ACT_NEW, NULL); break;
-    case 1: browse_show(); break;
-    case 2: recent_menu((SDL_Rect){m.x + m.w - 4, m.y + 4 + 2 * ih, 4, 4}); break;
-    case 3: request(ACT_OPEN, NULL); break;
-    case 4: save_project(0); break;
-    case 5: save_project(1); break;
-    case 6: request(ACT_RECOVER, NULL); break;
-    case 8: open_export(); break;
-    case 10: if (!settings_open) open_panel(RI_SETTINGS); break;
-    case 11: show_toggle(); break;
-    case 13: request(ACT_QUIT, NULL); break;
-    case 15: examples_menu((SDL_Rect){m.x + m.w - 4, y - 5 * ih - font_h, 4, 4}); break;
-    case 16: midi_file_dialog(0); break;
-    case 17: midi_file_dialog(1); break;
-    case 18: mixwin_open(); break;
-    case 19: canvas_open(); break;
-    case 21: slice_at_playhead(); break;
-    case 22:
+    case M_NEW: request(ACT_NEW, NULL); break;
+    case M_BROWSE: browse_show(); break;
+    case M_RECENT: recent_menu((SDL_Rect){m.x + m.w - 4, anchor.y, 4, 4}); break;
+    case M_OPENFILE: request(ACT_OPEN, NULL); break;
+    case M_EXAMPLES: examples_menu((SDL_Rect){m.x + m.w - 4, anchor.y, 4, 4}); break;
+    case M_SAVE: save_project(0); break;
+    case M_SAVEAS: save_project(1); break;
+    case M_RECOVER: request(ACT_RECOVER, NULL); break;
+    case M_DRAW: canvas_open(); break;
+    case M_ROLL: roll_toggle(); break;
+    case M_SLICE: slice_at_playhead(); break;
+    case M_FOLLOW:
         follow_playhead = !follow_playhead;
         status(follow_playhead ? "Following the playhead" : "The view stays where you put it (Shift+F follows again)");
         break;
+    case M_MIDIIN: midi_file_dialog(0); break;
+    case M_MIDIOUT: midi_file_dialog(1); break;
+    case M_EXPORT: open_export(); break;
+    case M_CONSOLE: mixwin_open(); break;
+    case M_PLUGINS: show_panel(RI_PLUGINS); break;
+    case M_SHOW: show_toggle(); break;
+    case M_SETTINGS: if (!settings_open) open_panel(RI_SETTINGS); break;
+    case M_QUIT: request(ACT_QUIT, NULL); break;
     }
 }
 
@@ -1872,7 +1924,7 @@ void song_edit(SongEdit e)
 /* The metronome's options and the tempo, under the arrow next to Click. */
 void metronome_menu(void)
 {
-    int w = 380, h = 404 + 44 + (P.nchanges ? 30 : 0);
+    int w = 380, h = 404 + 44 + 34 + (P.nchanges ? 30 : 0);
     SDL_Rect m = {met_btn.x + met_btn.w - w, met_btn.y + met_btn.h + 2, w, h};
     if (m.x < 4) m.x = 4;
     fill(m, PANEL);
@@ -1934,6 +1986,11 @@ void metronome_menu(void)
         snprintf(buf, sizeof buf, "beat %.0f ms, bar %.2f s", 60000.0 / bpm, (double)bl / SR);
     }
     text_clip((SDL_Rect){x + 158, y, iw - 158, 28}, x + 158, y + 7, buf, DIM);
+    y += 34;
+    text(x, y + 7, "Tuning", DIM);                  /* A4: the pitch new sounds are made at */
+    a4_rect = (SDL_Rect){x + 80, y, iw - 80, 28};
+    number(a4_rect, "A4", &P.a4, 415, 466, 0.05, "%.1f Hz");
+    tip(a4_rect, "A4 tuning, 415-466 Hz: new sounds use it (e.g. 432)");
     y += 34;
     {                                               /* tempo and time signature changes */
         int here = change_at(P.playhead), at_bar = here >= 0 && P.changes[here].bar ==
@@ -2050,13 +2107,69 @@ int track_has_fx(const Track *t)
 
 int mixer_scroll, mixer_content_h;
 
-int section(int x, int y, int w, const char *title)
+/* Collapsible sections: every heading is a button that folds its controls away, and what is folded
+ * stays folded for the run (not saved with the song). Panels draw a heading and its body with
+ *     if (section_begin(x, &y, w, "TITLE")) { ...controls...; section_end(&y); }
+ * so a folded one costs only its heading. */
+typedef struct { char title[64]; int collapsed; SDL_Rect r; } T_sec;
+static T_sec secs[96];
+static int nsecs;
+
+static T_sec *sec_find(const char *title, int add)
 {
-    line(x, y + font_h / 2, x + w, y + font_h / 2, LINE);
+    for (int i = 0; i < nsecs; i++)
+        if (!strcmp(secs[i].title, title)) return &secs[i];
+    if (!add || nsecs >= (int)(sizeof secs / sizeof *secs)) return NULL;
+    T_sec *s = &secs[nsecs++];
+    memset(s, 0, sizeof *s);
+    snprintf(s->title, sizeof s->title, "%s", title);
+    return s;
+}
+
+int section_begin(int x, int *y, int w, const char *title)
+{
+    T_sec *s = sec_find(title, 1);
+    int yy = *y, open = !s || !s->collapsed;
+    SDL_Rect hd = {x, yy, w, font_h + 8};
+    int hov = hit(hd) && drag.kind == D_NONE;
+    line(x, yy + font_h / 2, x + w, yy + font_h / 2, hov ? ACCENT : LINE);
     int tw = text_w(title) + 12;
-    fill((SDL_Rect){x, y, tw, font_h + 2}, PANEL);
-    text(x, y, title, DIM);
-    return y + font_h + 10;
+    fill((SDL_Rect){x, yy, tw, font_h + 2}, PANEL);
+    text(x, yy, title, hov ? TEXT : DIM);
+    int cx = x + w - 9, cy = yy + font_h / 2;     /* the fold marker: down open, right folded */
+    if (open) {
+        for (int i = 0; i < 4; i++) line(cx - 4 + i, cy - 2 + i, cx + 4 - i, cy - 2 + i, hov ? TEXT : DIM);
+    } else {
+        for (int i = 0; i < 4; i++) line(cx - 2 + i, cy - 4 + i, cx - 2 + i, cy + 4 - i, hov ? TEXT : DIM);
+    }
+    if (s) s->r = hd;
+    if (hov && lpress) {
+        lpress = 0;
+        if (s) s->collapsed = !s->collapsed;
+        open = s && !s->collapsed;
+    }
+    *y = yy + font_h + 10;
+    return open;
+}
+
+void section_end(int *y) { *y += 10; }
+
+int section_collapsed(const char *title)
+{
+    T_sec *s = sec_find(title, 0);
+    return s ? s->collapsed : 0;
+}
+
+void section_set(const char *title, int collapsed)
+{
+    T_sec *s = sec_find(title, 1);
+    if (s) s->collapsed = collapsed != 0;
+}
+
+SDL_Rect section_rect(const char *title)
+{
+    T_sec *s = sec_find(title, 0);
+    return s ? s->r : (SDL_Rect){0, 0, 0, 0};
 }
 
 /* ---- Mixer > Clips > Pitch bend: a curve drawn over the selected clip(s), for any kind of clip */
@@ -2990,6 +3103,174 @@ static int plugin_params(int x, int y, int w, const RackFx *f, int key, int s)
     return y + (k ? (k + per - 1) / per * 30 : font_h + 4) + 6;
 }
 
+/* ---- Plugins (Ctrl+4): what was found, and where this song uses it
+ *
+ * One place to see the CLAP and VST3 plugins on this computer: their name, format and vendor, and
+ * whether this song has them in a rack slot, as a track's instrument sound, or not at all. The
+ * scan is the same one the mixer uses (plug_scan / plug_scan_again); this page never opens, runs
+ * or scans a plugin in a way of its own. */
+
+SDL_Rect plugins_scan_r, plugins_list_r[512];
+int plugins_nrows;
+
+/* Where ref (a Project.plugs index) is used, in plain words: "instrument sound on track 2", "rack on
+ * Aux", or "" when no track or bus plays it. */
+static void plug_ref_where(int ref, char *buf, size_t n)
+{
+    buf[0] = 0;
+    size_t at = 0;
+    for (int t = 0; t < P.ntracks && at < n; t++) {
+        if (P.tracks[t].instrument - 1 == ref)
+            at += (size_t)snprintf(buf + at, n - at, "%sinstrument sound on %s", at ? ", " : "", P.tracks[t].name);
+        for (int s = 0; s < P.tracks[t].rack.n && at < n; s++)
+            if (P.tracks[t].rack.fx[s].kind == FXR_PLUGIN && (int)lroundf(P.tracks[t].rack.fx[s].p[0]) == ref)
+                at += (size_t)snprintf(buf + at, n - at, "%srack on %s", at ? ", " : "", P.tracks[t].name);
+    }
+    for (int b = 0; b < P.nbuses && at < n; b++)
+        for (int s = 0; s < P.buses[b].rack.n && at < n; s++)
+            if (P.buses[b].rack.fx[s].kind == FXR_PLUGIN && (int)lroundf(P.buses[b].rack.fx[s].p[0]) == ref)
+                at += (size_t)snprintf(buf + at, n - at, "%srack on %s", at ? ", " : "", P.buses[b].name);
+}
+
+/* how this song uses a found plugin (by its id), or that it doesn't */
+static void plug_found_where(const char *id, char *buf, size_t n)
+{
+    int used = 0;
+    for (int i = 0; i < P.nplugs && !used; i++)
+        if (!strcmp(P.plugs[i].id, id)) {
+            plug_ref_where(i, buf, n);
+            used = 1;
+        }
+    if (!used) snprintf(buf, n, "not in this song");
+    else if (!buf[0]) snprintf(buf, n, "in this song (no slot now)");
+}
+
+int plugins_content(int x, int y, int w)
+{
+    char buf[300], where[200];
+    int y0 = y;
+    plugins_row0[0] = 0;
+    text(x, y, "Plugins: CLAP and VST3, found where they are installed", HEAD);
+    y += font_h + 6;
+    y = wrapped(x, y, w, "Instrument sounds are chosen in Mixer > Track; effects from a rack's + Add.", DIM) + 8;
+
+    plugins_scan_r = (SDL_Rect){x, y, 178, 30};
+    if (button(plugins_scan_r, "Scan for plugins", 0)) {
+        int n = plug_scan_again();
+        status(n ? "Found %d plugin%s" : "No plugins found in the usual folders", n, n == 1 ? "" : "s");
+    }
+    tip(plugins_scan_r, "Look again in ~/.clap, ~/.vst3, /usr/lib/clap, /usr/lib/vst3, and any folders in "
+                        "CLAP_PATH or VST3_PATH");
+    if (button((SDL_Rect){x + 184, y, 150, 30}, "How to install", 0))
+        status("Put .clap files in ~/.clap, or .vst3 bundles in ~/.vst3 (or add a folder to CLAP_PATH / VST3_PATH), "
+               "then Scan for plugins");
+    y += 40;
+
+    plug_scan(NULL);                            /* the lazy first scan: the same path the mixer uses */
+    int n = plug_count(), ni = 0, ne = 0;
+    for (int i = 0; i < n; i++) {
+        ni += plug_info(i)->instrument != 0;
+        ne += plug_info(i)->effect != 0;
+    }
+    snprintf(buf, sizeof buf, "%d plugin%s found: %d instrument%s and %d effect%s", n, n == 1 ? "" : "s", ni,
+             ni == 1 ? "" : "s", ne, ne == 1 ? "" : "s");
+    text(x, y, buf, n ? TEXT : DIM);
+    y += font_h + 6;
+    snprintf(buf, sizeof buf, "This song loads %d: its instrument sounds and effect racks.", P.nplugs);
+    text(x, y, buf, DIM);
+    y += font_h + 12;
+
+    /* what the song itself uses, including a plugin this computer doesn't have */
+    if (section_begin(x, &y, w, "IN THIS SONG")) {
+        plugins_loaded = P.nplugs;
+        if (!P.nplugs) {
+            text(x, y, "None yet. Add one from Mixer > Track (Instrument sound) or a rack's + Add.", DIM);
+            y += font_h + 12;
+        }
+        for (int i = 0; i < P.nplugs; i++) {
+            int fi = plug_find(P.plugs[i].id);
+            const PlugInfo *pi = fi >= 0 ? plug_info(fi) : NULL;
+            plug_ref_where(i, where, sizeof where);
+            snprintf(buf, sizeof buf, "%s%s", P.plugs[i].name, pi ? "" : "  (not installed)");
+            SDL_Rect row = {x, y, w, font_h + 8};
+            fill(row, i % 2 ? PANEL : tone(PANEL, 1.1f));
+            text_clip((SDL_Rect){x + 4, y, w - 8, font_h + 2}, x + 4, y + 4, buf, pi ? TEXT : DIM);
+            snprintf(buf, sizeof buf, "%s%s%s", pi ? PLUG_FORMAT_NAMES[pi->format] : "missing",
+                     pi && pi->vendor[0] ? "  " : "", pi ? pi->vendor : "");
+            text(x + w - 4 - text_w(buf), y + 4, buf, DIM);
+            y += font_h + 8;
+            text_clip((SDL_Rect){x + 4, y, w - 8, font_h + 2}, x + 4, y, where[0] ? where : "in this song (no slot now)",
+                      DIM);
+            y += font_h + 6;
+            if (plugins_nrows < 512) plugins_list_r[plugins_nrows++] = row;
+        }
+        section_end(&y);
+    }
+
+    /* everything found */
+    if (section_begin(x, &y, w, "FOUND ON THIS COMPUTER")) {
+        plugins_listed = n;
+        if (!n) {
+            text(x, y, "Nothing yet. Install a CLAP or VST3 plugin, then Scan for plugins.", DIM);
+            y += font_h + 12;
+        }
+        for (int i = 0; i < n; i++) {
+            const PlugInfo *pi = plug_info(i);
+            char kind[48];
+            if (pi->instrument && pi->effect) snprintf(kind, sizeof kind, "instrument + effect");
+            else if (pi->instrument) snprintf(kind, sizeof kind, "instrument");
+            else snprintf(kind, sizeof kind, "effect");
+            plug_found_where(pi->id, where, sizeof where);
+            if (i == 0) snprintf(plugins_row0, sizeof plugins_row0, "%s|%s|%s|%s", pi->name,
+                                 PLUG_FORMAT_NAMES[pi->format], pi->vendor, where);
+            SDL_Rect row = {x, y, w, 2 * font_h + 11};
+            fill(row, i % 2 ? PANEL : tone(PANEL, 1.1f));
+            snprintf(buf, sizeof buf, "%s", pi->name);
+            text_clip((SDL_Rect){x + 4, y, w - 8, font_h + 2}, x + 4, y + 3, buf, TEXT);
+            snprintf(buf, sizeof buf, "%s  %s%s%s", PLUG_FORMAT_NAMES[pi->format], kind,
+                     pi->vendor[0] ? "  " : "", pi->vendor);
+            text_clip((SDL_Rect){x + 4, y + 5 + font_h, w - 8, font_h + 2}, x + 4, y + 5 + font_h, buf, DIM);
+            text_clip((SDL_Rect){x + 4, y + 5 + font_h, w - 8, font_h + 2}, x + w - 4 - text_w(where),
+                      y + 5 + font_h, where, where[0] && strcmp(where, "not in this song") ? ACCENT : DIM);
+            y += 2 * font_h + 11;
+            if (plugins_nrows < 512) plugins_list_r[plugins_nrows++] = row;
+        }
+        if (plug_blocked_count()) {
+            snprintf(buf, sizeof buf, "%d file%s crashed or hung while scanned, so they're left out:",
+                     plug_blocked_count(), plug_blocked_count() == 1 ? "" : "s");
+            text(x, y + 4, buf, DIM);
+            y += font_h + 8;
+            for (int i = 0; i < plug_blocked_count() && i < 6; i++) {
+                text_clip((SDL_Rect){x + 8, y, w - 8, font_h + 2}, x + 8, y, plug_blocked(i), DIM);
+                y += font_h + 4;
+            }
+        }
+        section_end(&y);
+    }
+
+    /* what to do with what's here */
+    if (section_begin(x, &y, w, "USING THEM")) {
+        y = wrapped(x, y, w, "Instrument sound: Mixer > Track > Instrument sound (the sound, not your keyboard).",
+                    DIM) + 4;
+        y = wrapped(x, y, w, "Effect: Mixer > Track > + Add an effect, at the end of the rack.", DIM) + 4;
+        y = wrapped(x, y, w, "MIDI input (your keyboard) is picked in Settings > Input.", DIM) + 8;
+        section_end(&y);
+    }
+    plugins_content_h = y - y0 + 12;
+    return y;
+}
+
+void plugins_pane(void)
+{
+    SDL_Rect pane = panel_rect();
+    int saved, inside = panel_begin(pane, &plugins_scroll, plugins_content_h, &saved);
+    plugins_nrows = 0;
+    int x = pane.x + 14, w = pane.w - 28, y0 = pane.y + 10 - plugins_scroll;
+    int y = plugins_content(x, y0, w - 14);
+    plugins_content_h = y - y0 + 10;
+    panel_end(pane, &plugins_scroll, plugins_content_h, inside, saved);
+}
+
 /* a track's instrument: a plugin that plays its note clips (and the keyboard, on the instrument track) */
 int instrument_section(int x, int y, int w, Track *t)
 {
@@ -3015,7 +3296,7 @@ int instrument_section(int x, int y, int w, Track *t)
         names[n] = missing;
         pick = cur = n++;
     }
-    if (dropdown((SDL_Rect){x, y, ww, 26}, "Instrument: ", names, n, &pick, 0) && pick != cur && pick <= found) {
+    if (dropdown((SDL_Rect){x, y, ww, 26}, "Instrument sound: ", names, n, &pick, 0) && pick != cur && pick <= found) {
         int nr = 0;
         if (pick > 0) {
             const PlugInfo *pl = plug_info(pidx[pick - 1]);
@@ -3023,7 +3304,7 @@ int instrument_section(int x, int y, int w, Track *t)
             nr = plugref_add(&P, pl->id, pl->name) + 1;
             UNLOCK();
             if (nr <= 0) status("This song has as many plugins as it can (%d)", MAX_PLUGS);
-            else status("%s plays this track's note clips now", pl->name);
+            else status("%s is this track's instrument sound now: it plays its note clips", pl->name);
         }
         if (pick == 0 || nr > 0) {
             LOCK();
@@ -3031,8 +3312,8 @@ int instrument_section(int x, int y, int w, Track *t)
             UNLOCK();
         }
     }
-    tip((SDL_Rect){x, y, ww, 26}, "A plugin instrument plays this track's note clips (and, on the instrument track, "
-                                  "your keyboard) instead of pitching a sound");
+    tip((SDL_Rect){x, y, ww, 26}, "The instrument sound (a virtual instrument): a plugin that plays this track's "
+                                  "note clips, and on the instrument track your MIDI input, instead of pitching a sound");
     PlugInst *pi = t->instrument > 0 ? mixer_plugin(MX, t->instrument - 1) : NULL;
     if (pi && plug_has_gui(pi)) {
         SDL_Rect wb = {x + ww + 6, y, 72, 26};
@@ -3234,7 +3515,7 @@ int buses_tab(int x, int y, int w)
 {
     char buf[120];
     if (sel_bus >= P.nbuses) sel_bus = P.nbuses - 1;
-    y = section(x, y, w, "BUSES");
+    if (section_begin(x, &y, w, "BUSES")) {
     mix_controls |= 1u << MIXCTL_BUS_LIST;
     for (int b = 0; b < P.nbuses; b++) {
         Bus *bs = &P.buses[b];
@@ -3263,9 +3544,11 @@ int buses_tab(int x, int y, int w)
     }
     tip((SDL_Rect){x, y + 2, 140, 28}, "A bus sums the tracks played into it (a group) or sent to it, through its own rack");
     y += 40;
+    section_end(&y);
+    }
     Bus *bs = &P.buses[sel_bus];
     snprintf(buf, sizeof buf, "%s", sel_bus == BUS_DELAY ? "THE DELAY BUS" : sel_bus == BUS_REVERB ? "THE REVERB BUS" : "THIS BUS");
-    y = section(x, y, w, buf);
+    if (section_begin(x, &y, w, buf)) {
     mix_controls |= 1u << MIXCTL_BUS_DETAIL;
     if (sel_bus >= 2) {
         textfield((SDL_Rect){x, y, w - 120, 26}, bs->name, sizeof bs->name, 0, "name");
@@ -3313,9 +3596,14 @@ int buses_tab(int x, int y, int w)
         fnumber((SDL_Rect){x + hw + 8, y, hw, 26}, "To the reverb", &bs->send_r, 0, 1, 0.004, "%.2f");
         y += 32;
     }
-    y = section(x, y + 4, w, "ITS EFFECT RACK");
+    section_end(&y);
+    }
+    y += 4;
+    if (section_begin(x, &y, w, "ITS EFFECT RACK")) {
     y = rack_editor(x, y, w, &bs->rack, MAX_TRACKS + sel_bus);
     mix_controls |= 1u << MIXCTL_BUS_RACK;
+    section_end(&y);
+    }
     return y;
 }
 
@@ -3378,7 +3666,7 @@ int clips_page(int x, int y, int w)
 {
     char buf[160];
     int hw = (w - 8) / 2, tw = (w - 16) / 3, rh = 34;
-    y = section(x, y, w, "CLIP");
+    if (section_begin(x, &y, w, "CLIP")) {
     if (selected >= 0 && selected < P.nclips) {
         Clip *c = &P.clips[selected];
         int many = sel_count();
@@ -3438,12 +3726,17 @@ int clips_page(int x, int y, int w)
         y += rh;
         text(x, y, "Drag the squares on a clip's top corners to fade it", DIM);
         y += font_h + 14;
-        y = section(x, y, w, "PITCH BEND");
+        section_end(&y);
+        if (section_begin(x, &y, w, "PITCH BEND")) {
         y = clip_bend_editor(x, y, w);
         mix_controls |= 1u << MIXCTL_CLIP_BEND;
+        section_end(&y);
+        }
     } else {
         text(x, y, "Click a clip, or drag a box around several", DIM);
         y += font_h + 14;
+        section_end(&y);
+    }
     }
     return y;
 }
@@ -3473,7 +3766,7 @@ int track_page(int x, int y, int w)
                  tg.ntracks, P.tracks[pt].name);
         y = wrapped(x, y, w, note, DIM) + 4;
     }
-    y = section(x, y, w, "TRACK");
+    if (section_begin(x, &y, w, "TRACK")) {
     fill((SDL_Rect){x, y + 4, 4, 18}, TRACK_COL[pt % MAX_TRACKS]);
     int pick = pt;
     if (track_dropdown((SDL_Rect){x + 10, y, w - 10, 26}, "Track ", &pick)) {
@@ -3557,7 +3850,9 @@ int track_page(int x, int y, int w)
     fnumber((SDL_Rect){x + hw + 8, y, hw, 26}, "Reverb send", &t->reverb_send, 0, 1, 0.004, "%.2f");
     mix_controls |= 1u << MIXCTL_TRACK_SENDS;
     y += rh + 8;
-    y = section(x, y, w, "WIDTH AND COMPRESSOR");
+    section_end(&y);
+    }
+    if (section_begin(x, &y, w, "WIDTH AND COMPRESSOR")) {
     fnumber((SDL_Rect){x, y, hw, 26}, "Stereo width", &t->width, 0, 2, 0.004, "%.2f");
     if (button((SDL_Rect){x + hw + 8, y, hw, 26}, t->comp_on ? "Compressor: on" : "Compressor: off", t->comp_on)) {
         LOCK();
@@ -3582,12 +3877,16 @@ int track_page(int x, int y, int w)
     y += rh;
     text(x, y, "Width 0 is mono, 1 as it is, 2 twice as wide.", DIM);
     y += font_h + 14;
-    y = section(x, y, w, "INSTRUMENT");
+    section_end(&y);
+    }
+    if (section_begin(x, &y, w, "INSTRUMENT SOUND")) {
     y = instrument_section(x, y, w, t);
     mix_controls |= 1u << MIXCTL_TRACK_INSTRUMENT;
+    section_end(&y);
+    }
 
     MasterFx *fx = &P.fx;
-    y = section(x, y, w, "PLAY IT LIVE");
+    if (section_begin(x, &y, w, "PLAY IT LIVE")) {
     fnumber((SDL_Rect){x, y, hw, 26}, "Bend range", &fx->bend_range, 1, 24, 0.05, "%.0f st");
     SDL_Rect meter = {x + hw + 8, y + 4, hw, 18};
     fill(meter, PANEL2);
@@ -3607,26 +3906,34 @@ int track_page(int x, int y, int w)
     text(x, y + 6, buf, DIM);
     y += rh;
     text(x, y, "The pitch wheel (or a controller stick: Settings > Input)", DIM);
-    text(x, y + font_h + 2, "bends pads and the instrument live.", DIM);
+    text(x, y + font_h + 2, "bends pads and the instrument sound live.", DIM);
     y += font_h + 2;
-    text(x, y + font_h + 2, "Set the instrument's track (Pads pane) to a filter,", DIM);
+    text(x, y + font_h + 2, "Set the instrument sound's track (Pads pane) to a filter,", DIM);
     text(x, y + 2 * font_h + 4, "then push the mod wheel up to open it.", DIM);
     y += 3 * font_h + 12;
     mix_controls |= 1u << MIXCTL_TRACK_LIVE;
+    section_end(&y);
+    }
 
-    y = section(x, y, w, "OUTPUT AND SENDS");
+    if (section_begin(x, &y, w, "OUTPUT AND SENDS")) {
     y = output_section(x, y, w, t);
     mix_controls |= 1u << MIXCTL_TRACK_OUTPUT;
-    y = section(x, y, w, "EFFECT RACK");
+    section_end(&y);
+    }
+    if (section_begin(x, &y, w, "EFFECT RACK")) {
     y = wrapped(x, y, w, "Effects after the strip above, in order: add, turn off, reorder or take out. Macros can "
                          "turn their knobs.", DIM) + 4;
     y = rack_editor(x, y, w, &t->rack, pt);
     mix_controls |= 1u << MIXCTL_TRACK_RACK;
     y += 4;
-    y = section(x, y, w, "MACROS");
+    section_end(&y);
+    }
+    if (section_begin(x, &y, w, "MACROS")) {
     y = macros_section(x, y, w, t, pt);
     mix_controls |= 1u << MIXCTL_TRACK_MACROS;
     y += 8;
+    section_end(&y);
+    }
 
     if (multi) {                                /* the same changes on every selected track */
         LOCK();
@@ -3646,7 +3953,7 @@ int effects_page(int x, int y, int w)
     char buf[160];
     int hw = (w - 8) / 2, tw = (w - 16) / 3, rh = 34;
     MasterFx *fx = &P.fx;
-    y = section(x, y, w, "DELAY");
+    if (section_begin(x, &y, w, "DELAY")) {
     y = preset_row(x, y, w, PK_DELAY, NULL);
     int dw = (w - 7 * 4) / 8;
     for (int k = 0; k < DELAY_DIVS; k++)
@@ -3670,7 +3977,9 @@ int effects_page(int x, int y, int w)
     y += rh + 8;
     mix_controls |= 1u << MIXCTL_FX_DELAY;
 
-    y = section(x, y, w, "REVERB");
+    section_end(&y);
+    }
+    if (section_begin(x, &y, w, "REVERB")) {
     y = preset_row(x, y, w, PK_REVERB, NULL);
     fnumber((SDL_Rect){x, y, tw, 26}, "Size", &fx->reverb_size, 0, 1, 0.004, "%.2f");
     fnumber((SDL_Rect){x + tw + 8, y, tw, 26}, "Damping", &fx->reverb_damp, 0, 1, 0.004, "%.2f");
@@ -3678,7 +3987,9 @@ int effects_page(int x, int y, int w)
     y += rh + 8;
     mix_controls |= 1u << MIXCTL_FX_REVERB;
 
-    y = section(x, y, w, "SIDECHAIN");
+    section_end(&y);
+    }
+    if (section_begin(x, &y, w, "SIDECHAIN")) {
     {                                           /* off, or which track ducks the others */
         static char names[MAX_TRACKS + 1][48];
         static const char *ptrs[MAX_TRACKS + 1];
@@ -3702,7 +4013,9 @@ int effects_page(int x, int y, int w)
     y += font_h + 16;
     mix_controls |= 1u << MIXCTL_FX_SIDECHAIN;
 
-    y = section(x, y, w, "MASTER: LOUDNESS AND PEAKS");
+    section_end(&y);
+    }
+    if (section_begin(x, &y, w, "MASTER: LOUDNESS AND PEAKS")) {
     {                                           /* one click to a finished sound, then the details */
         static const char *const PRE[3] = {"Off", "Glue", "Loud"};
         int cur = !fx->comp_on && !fx->limit_on ? 0 : fx->comp_on && fx->comp_ratio <= 2.6f && fx->comp_thresh >= -19 ? 1
@@ -3757,6 +4070,8 @@ int effects_page(int x, int y, int w)
         y = loudness_readout(x, y, w);
         y += 8;
         mix_controls |= 1u << MIXCTL_FX_MASTER;
+    }
+    section_end(&y);
     }
     return y;
 }

@@ -848,17 +848,17 @@ int selftest(void)
         check(!mixer_open && L.tl_w > tl_with, "Ctrl+B hides the panel and the timeline takes the room");
         key(kk);
         check(mixer_open, "and brings the same panel back");
-        sim(RAIL_W / 2, L.top + 6 + RI_VISUAL * 62 + 20, 1, 0, 0, 0);
-        sim(RAIL_W / 2, L.top + 6 + RI_VISUAL * 62 + 20, 0, 1, 0, 0);
+        sim(RAIL_W / 2, L.top + 6 + RI_VISUAL * RAIL_ITEM_H + RAIL_ITEM_H / 2, 1, 0, 0, 0);
+        sim(RAIL_W / 2, L.top + 6 + RI_VISUAL * RAIL_ITEM_H + RAIL_ITEM_H / 2, 0, 1, 0, 0);
         check(vis_open && !mixer_open, "clicking a rail button opens its panel");
-        sim(RAIL_W / 2, L.top + 6 + RI_VISUAL * 62 + 20, 1, 0, 0, 0);
-        sim(RAIL_W / 2, L.top + 6 + RI_VISUAL * 62 + 20, 0, 1, 0, 0);
+        sim(RAIL_W / 2, L.top + 6 + RI_VISUAL * RAIL_ITEM_H + RAIL_ITEM_H / 2, 1, 0, 0, 0);
+        sim(RAIL_W / 2, L.top + 6 + RI_VISUAL * RAIL_ITEM_H + RAIL_ITEM_H / 2, 0, 1, 0, 0);
         check(!vis_open, "and clicking it again hides it");
 
         /* two panels side by side: Shift+click opens one beside, a click picks which one has the keys */
         open_panel(RI_MIXER);
         frame();
-        int rail_theory_y = L.top + 6 + RI_THEORY * 62 + 20;
+        int rail_theory_y = L.top + 6 + RI_THEORY * RAIL_ITEM_H + RAIL_ITEM_H / 2;
         sim(RAIL_W / 2, rail_theory_y, 1, 0, 0, KMOD_SHIFT);
         sim(RAIL_W / 2, rail_theory_y, 0, 1, 0, 0);
         frame();
@@ -906,8 +906,8 @@ int selftest(void)
         key(kk);
         frame();
         check(theory_open && pane_other == RI_MIXER, "and brings both back");
-        sim(RAIL_W / 2, L.top + 6 + RI_MIXER * 62 + 20, 1, 0, 0, 0);
-        sim(RAIL_W / 2, L.top + 6 + RI_MIXER * 62 + 20, 0, 1, 0, 0);
+        sim(RAIL_W / 2, L.top + 6 + RI_MIXER * RAIL_ITEM_H + RAIL_ITEM_H / 2, 1, 0, 0, 0);
+        sim(RAIL_W / 2, L.top + 6 + RI_MIXER * RAIL_ITEM_H + RAIL_ITEM_H / 2, 0, 1, 0, 0);
         check(theory_open && pane_other < 0, "clicking the rail button of the panel beside closes just that one");
         open_beside(RI_PADS);
         frame();
@@ -1242,13 +1242,14 @@ int selftest(void)
         }
     }
 
-    /* tuning in the top bar, beside BPM: both open for typing and both still drag */
+    /* tuning in the tempo menu: both A4 and BPM open for typing, and BPM still drags */
     {
+        met_open = 1;                            /* A4 lives with the tempo and time signature */
         frame();
         double bpm0 = P.bpm, a40 = P.a4;
-        int ax = a4_rect.x + a4_rect.w / 2, bx = bpm_rect.x + bpm_rect.w / 2;
-        sim(ax, 24, 1, 0, 0, 0);
-        sim(ax, 24, 0, 1, 0, 0);
+        int ax = a4_rect.x + a4_rect.w / 2, ay = a4_rect.y + a4_rect.h / 2, bx = bpm_rect.x + bpm_rect.w / 2;
+        sim(ax, ay, 1, 0, 0, 0);
+        sim(ax, ay, 0, 1, 0, 0);
         check(numedit.active && numedit.v == &P.a4, "clicking A4 opens the tuning for typing");
         numedit_text("432");
         SDL_Keysym ek = {0};
@@ -1256,6 +1257,8 @@ int selftest(void)
         numedit_key(ek);
         frame();
         check(P.a4 == 432 && P.bpm == bpm0, "typing 432 sets the tuning and leaves the tempo alone");
+        met_open = 0;
+        frame();
         sim(bx, 24, 1, 0, 0, 0);
         for (int i = 1; i <= 5; i++) sim(bx + i * 8, 24, 0, 0, 0, 0);
         sim(bx + 40, 24, 0, 1, 0, 0);
@@ -4958,6 +4961,8 @@ int selftest(void)
 
     /* ---- slot launch modes: loop, toggle, hold, once */
     {
+        int was_paused = !dev || SDL_GetAudioDeviceStatus(dev) == SDL_AUDIO_PAUSED;
+        if (dev) SDL_PauseAudioDevice(dev, 1);   /* the test drives the queue; no audio thread racing it */
         new_project();
         LOCK();
         P.nclips = P.nnotes = P.nautos = P.nchanges = P.ndrums = 0;
@@ -5080,6 +5085,7 @@ int selftest(void)
         make_demo();
         frame();
         history_check();
+        if (dev && !was_paused) SDL_PauseAudioDevice(dev, 0);
     }
 
     /* ---- buses and the effect rack */
@@ -5529,6 +5535,8 @@ int selftest(void)
         char *base = SDL_GetBasePath(), dir[1100];
         snprintf(dir, sizeof dir, "%sbuild", base ? base : "");
         SDL_setenv("TINYDAW_SCAN_TIMEOUT_MS", "2000", 1);
+        SDL_setenv("CLAP_PATH", dir, 1);                /* the refresh test scans the same folders again */
+        SDL_setenv("VST3_PATH", dir, 1);
         plug_scan(dir);                                 /* beside tinydaw, or in build/ under it */
         int crash = 0, hang = 0;
         for (int i = 0; i < plug_blocked_count(); i++) {
@@ -5976,9 +5984,9 @@ int selftest(void)
     /* ---- every page of the left column can live in a window of its own */
     {
         static const struct { int ri, pop; const char *name; } PAGES[] = {
-            {RI_SOUNDS, POP_SOUNDS, "Create"}, {RI_THEORY, POP_THEORY, "Theory"}, {RI_PADS, POP_PADS, "Pads"},
-            {RI_DRUMS, POP_DRUMS, "Drums"},    {RI_MIXER, POP_MIXPANE, "Mixer"},   {RI_VISUAL, POP_VISUAL, "Visual"},
-            {RI_SETTINGS, POP_SETTINGS, "Settings"},
+            {RI_SOUNDS, POP_SOUNDS, "Create"}, {RI_MIXER, POP_MIXPANE, "Mixer"},  {RI_DRUMS, POP_DRUMS, "Drums"},
+            {RI_PLUGINS, POP_PLUGINS, "Plugins"}, {RI_PADS, POP_PADS, "Pads"},     {RI_THEORY, POP_THEORY, "Theory"},
+            {RI_VISUAL, POP_VISUAL, "Visual"}, {RI_SETTINGS, POP_SETTINGS, "Settings"},
         };
         char msg[160];
         int pads_was = pads_open;
@@ -6009,8 +6017,8 @@ int selftest(void)
             snprintf(msg, sizeof msg, "the main window still frames after %s", PAGES[i].name);
             check(W == w0 && H == h0 && L.pane_w == pw, msg);
         }
-        /* a rail item double-clicked opens its window too (Pads' item: top + 6 + index * 62) */
-        int ry = L.top + 6 + RI_PADS * 62 + 28, rx = 4 + (RAIL_W - 8) / 2;
+        /* a rail item double-clicked opens its window too (Pads' item: top + 6 + index * RAIL_ITEM_H) */
+        int ry = L.top + 6 + RI_PADS * RAIL_ITEM_H + RAIL_ITEM_H / 2, rx = 4 + (RAIL_W - 8) / 2;
         ldouble = 1;
         sim(rx, ry, 1, 0, 0, 0);
         ldouble = 0;
@@ -6047,6 +6055,148 @@ int selftest(void)
         for (int i = 0; i < (int)(sizeof PAGES / sizeof PAGES[0]); i++) closed &= pops[PAGES[i].pop].win == NULL;
         check(closed, "the pane windows are all closed and the main window still frames");
         if (!pads_was && pads_open) open_panel(RI_PADS);   /* leave the panels as the block found them */
+    }
+
+    /* ---- the navigation: rail order, the Plugins page, Create's canvas, sections that fold, menus */
+    {
+        new_project();
+        for (int i = 0; i < RI_COUNT; i++) *RAIL_FLAG[i] = 0;
+        frame();
+        check(RI_MIXER < RI_PADS && RI_DRUMS < RI_THEORY && RI_PLUGINS < RI_THEORY,
+              "the rail puts Create, Mixer, Drums and Plugins above Pads, Theory and Visual");
+
+        /* the menu still reaches the actions that moved or are new in it */
+        menu_open = 1;
+        frame();
+        int has_draw = 0, has_roll = 0, has_plugins = 0, has_export = 0, has_save = 0, has_console = 0;
+        int has_settings = 0, has_midi = 0, has_slice = 0, has_follow = 0, has_show = 0;
+        for (int i = 0; i < menu_nlabels; i++) {
+            const char *l = menu_labels[i];
+            has_draw |= strstr(l, "Draw your music") != NULL;
+            has_roll |= strstr(l, "Piano roll") != NULL;
+            has_plugins |= !strcmp(l, "Plugins");
+            has_export |= strstr(l, "Export audio") != NULL;
+            has_save |= !strcmp(l, "Save");
+            has_console |= strstr(l, "Mixing console") != NULL;
+            has_settings |= !strcmp(l, "Settings");
+            has_midi |= strstr(l, "MIDI") != NULL;
+            has_slice |= strstr(l, "Slice") != NULL;
+            has_follow |= strstr(l, "Follow the playhead") != NULL;
+            has_show |= strstr(l, "Full-screen show") != NULL;
+        }
+        check(menu_open && has_draw && has_roll && has_plugins && has_export && has_save && has_console && has_settings &&
+                  has_midi && has_slice && has_follow && has_show,
+              "the menu is grouped by task, and every action that moved is still in it");
+        lpress = 0;
+        menu_open = 0;
+        frame();
+
+        /* the Plugins page lists what was found, with its format, vendor and use */
+        show_panel(RI_PLUGINS);
+        plugins_scroll = 0;
+        frame();
+        check(plugins_listed >= 3 && plugins_scan_r.w > 0, "the Plugins page lists the plugins found, with a Scan button");
+        check(strstr(plugins_row0, "CLAP") != NULL || strstr(plugins_row0, "VST3") != NULL,
+              "each one says its format (and vendor and where it is used)");
+        int found0 = plugins_listed;
+        sim(plugins_scan_r.x + plugins_scan_r.w / 2, plugins_scan_r.y + plugins_scan_r.h / 2, 1, 0, 0, 0);
+        sim(plugins_scan_r.x + plugins_scan_r.w / 2, plugins_scan_r.y + plugins_scan_r.h / 2, 0, 1, 0, 0);
+        check(plugins_listed == found0 && found0 > 0, "Scan for plugins looks again and keeps the same list");
+
+        /* Draw your music under Create (and F6 still works) */
+        show_panel(RI_SOUNDS);
+        sounds_sub = 0;
+        sounds_scroll = 0;
+        frame();
+        int was_open = pops[POP_CANVAS].win != NULL;
+        sim(create_draw_r.x + create_draw_r.w / 2, create_draw_r.y + create_draw_r.h / 2, 1, 0, 0, 0);
+        sim(create_draw_r.x + create_draw_r.w / 2, create_draw_r.y + create_draw_r.h / 2, 0, 1, 0, 0);
+        check(!was_open && pops[POP_CANVAS].win != NULL, "Draw your music is a button in Create");
+        if (pops[POP_CANVAS].win) canvas_close();
+        frame();
+        key((SDL_Keysym){.sym = SDLK_F6});
+        check(pops[POP_CANVAS].win != NULL, "and F6 still opens it");
+        if (pops[POP_CANVAS].win) canvas_close();
+        frame();
+
+        /* sections fold and stay folded while the app runs */
+        show_panel(RI_SETTINGS);
+        settings_sub = 0;
+        settings_scroll = 0;
+        frame();
+        SDL_Rect hd = section_rect("THEME");
+        check(hd.w > 0 && !section_collapsed("THEME"), "a section starts open, under a heading that can be clicked");
+        sim(hd.x + 20, hd.y + hd.h / 2, 1, 0, 0, 0);
+        sim(hd.x + 20, hd.y + hd.h / 2, 0, 1, 0, 0);
+        check(section_collapsed("THEME"), "clicking its heading folds the section away");
+        show_panel(RI_MIXER);
+        frame();
+        show_panel(RI_SETTINGS);
+        frame();
+        check(section_collapsed("THEME"), "and it stays folded while the app runs");
+        hd = section_rect("THEME");
+        sim(hd.x + 20, hd.y + hd.h / 2, 1, 0, 0, 0);
+        sim(hd.x + 20, hd.y + hd.h / 2, 0, 1, 0, 0);
+        check(!section_collapsed("THEME"), "clicking it again opens it");
+
+        /* the Drums panel's Play auditions the pattern with its drum sounds */
+        show_panel(RI_DRUMS);
+        sel_track = 0;
+        drums_scroll = 0;
+        DrumPat *d = drum_from_style(0, 0);
+        if (d) drum_cur = d->id;
+        frame();
+        check(d != NULL && dr_play_r.w > 0, "the Drums panel has a Play pattern button");
+        if (d) {
+            play_scratch(NULL, 0);
+            sim(dr_play_r.x + dr_play_r.w / 2, dr_play_r.y + dr_play_r.h / 2, 1, 0, 0, 0);
+            sim(dr_play_r.x + dr_play_r.w / 2, dr_play_r.y + dr_play_r.h / 2, 0, 1, 0, 0);
+            int heard = scratch && scratch_len > 0, silent = 1;
+            for (long i = 0; scratch && i < scratch_len * 2; i += 97) silent &= scratch[i] == 0;
+            check(drum_audition_on && heard && !silent, "Play pattern auditions it with the pattern's drum sounds");
+            sim(dr_play_r.x + dr_play_r.w / 2, dr_play_r.y + dr_play_r.h / 2, 1, 0, 0, 0);
+            sim(dr_play_r.x + dr_play_r.w / 2, dr_play_r.y + dr_play_r.h / 2, 0, 1, 0, 0);
+            check(!drum_audition_on && (!scratch || scratch_len == 0), "the same button stops it");
+            play_scratch(NULL, 0);
+            drum_audition_on = 0;
+        }
+
+        /* a list opened in a pop-out window belongs to it, and is picked there */
+        dd.open = 0;
+        dd_pop = -1;
+        show_panel(RI_DRUMS);
+        frame();
+        pane_pop_open(RI_DRUMS);
+        pane_pops_frame();
+        pane_pops_frame();
+        check(pops[POP_DRUMS].win != NULL, "the Drums page opens in a window");
+        if (pops[POP_DRUMS].win) {
+            int pw = 0, ph = 0;
+            logical_size(pops[POP_DRUMS].ren, &pw, &ph);
+            int tw = text_w("Track") + 10;
+            int dx = 14 + tw + ((pw - 28) - tw) / 2, dy = 12 + 15;
+            PopIn *in = &pops[POP_DRUMS].in;
+            sel_track = 0;
+            in->mx = dx;
+            in->my = dy;
+            in->lpress = in->ldown = 1;
+            pane_pops_frame();
+            in->lpress = in->ldown = 0;
+            check(dd.open && dd_pop == POP_DRUMS, "a list clicked in a pop-out opens in that window");
+            pane_pops_frame();                    /* lay its rows out at the window's size */
+            SDL_Rect it = dd_item(1);
+            in->mx = it.x + it.w / 2;
+            in->my = it.y + it.h / 2;
+            in->lpress = in->ldown = 1;
+            pane_pops_frame();
+            in->lpress = in->ldown = 0;
+            check(!dd.open && sel_track == 1, "picking from it changes the page in the pop-out");
+            pop_close(POP_DRUMS);
+            pane_pops_frame();
+            check(dd_pop == -1, "closing the window forgets its list");
+        }
+        new_project();
+        frame();
     }
 
     /* ---- draw your music: a stroke makes a note clip, another makes a sound */

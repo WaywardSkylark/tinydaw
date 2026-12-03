@@ -65,7 +65,7 @@ enum { D_NONE, D_LIBPEND, D_LIB, D_MOVE, D_TRIML, D_TRIMR, D_PLAYHEAD, D_LOOP, D
 typedef struct { int mx, my, ldown, lpress, lrel, rpress, wheel_x, wheel_y, ldouble; } PopIn;
 typedef struct { SDL_Window *win; SDL_Renderer *ren; Uint32 id; PopIn in; } Pop;
 enum { POP_EDITOR, POP_MIXER, POP_SOUNDS, POP_THEORY, POP_PADS, POP_DRUMS, POP_MIXPANE, POP_VISUAL, POP_SETTINGS,
-       POP_CANVAS, NPOPS };
+       POP_PLUGINS, POP_CANVAS, NPOPS };
 /* the drawing canvas: what a stroke makes */
 enum { CANVAS_ROLL, CANVAS_WAVE };
 #define ewin (pops[POP_EDITOR].win)
@@ -92,7 +92,8 @@ typedef struct { int top, left, head, ruler, arr, chd, status, lane_h, auto_h, t
                  pane2_w, sb; } T_L;
 /* Theory pane state */
 #define PANE_W 480
-enum { RI_SOUNDS, RI_THEORY, RI_PADS, RI_DRUMS, RI_MIXER, RI_VISUAL, RI_SETTINGS, RI_COUNT };
+/* the rail, most used first (Ctrl+1..Ctrl+8 in this order); Settings stays last */
+enum { RI_SOUNDS, RI_MIXER, RI_DRUMS, RI_PLUGINS, RI_PADS, RI_THEORY, RI_VISUAL, RI_SETTINGS, RI_COUNT };
 enum { COPY_NONE, COPY_SOUND, COPY_CLIPS, COPY_SLOT };
 /* ---------------------------------------------------------------- metronome */
 
@@ -260,6 +261,7 @@ typedef struct { float level, peak; Uint32 peak_at; int clipped; } Meter;
 /* A column of category buttons down the left. One panel is open beside it at a time; clicking
  * the open one again hides it and gives the timeline the room. */
 #define RAIL_W 70
+#define RAIL_ITEM_H 56                   /* a rail button, and the room it takes */
 typedef struct {
     int has, sample, from_pad;
     Pad pad;                            
@@ -345,6 +347,10 @@ extern int mx, my, ldown, lpress, lrel, rpress, wheel_x, wheel_y;
 extern SDL_Keymod mods;
 extern Pop pops[NPOPS];
 extern int drag_pop;
+/* Menus belong to the window they were opened in: pass_pop is the pop-out being drawn (-1: the
+ * main window); dd_pop/cm_pop say which window an open list or right-click menu belongs to, and
+ * only that window draws it. */
+extern int pass_pop, dd_pop, cm_pop;
 extern SDL_Rect lv_fader[MAX_TRACKS], cs_fader[MAX_TRACKS], cs_mute[MAX_TRACKS];
 extern int ed_clip, ed_handle;
 extern Clip ed_last, ed_orig;
@@ -368,10 +374,12 @@ extern int ldouble;
 extern int pads_sub, mixer_sub, vis_sub, settings_sub, sounds_sub;
 extern int pads_open;
 extern int drums_open;
+extern int plugins_open;         /* the Plugins pane: what was found, and what this song loads */
 extern int drum_cur;
 extern int drum_mode;
 extern int drums_scroll;
-extern SDL_Rect dr_cell[DRUM_ROWS][DRUM_STEPS], dr_head[DRUM_ROWS], dr_add;
+extern int drum_audition_on;     /* its Play button is sounding the pattern */
+extern SDL_Rect dr_play_r, dr_cell[DRUM_ROWS][DRUM_STEPS], dr_head[DRUM_ROWS], dr_add;
 extern int sec_renaming;
 extern int mixer_open;
 extern int vis_open;
@@ -387,6 +395,8 @@ extern Mixer *MX;
 extern int sel_track;
 extern int headless;
 extern int theory_open, theory_tab, th_root, th_scale, th_sevenths, th_scroll, th_content_h;
+extern int plugins_scroll, plugins_content_h, plugins_sub, plugins_listed, plugins_loaded;
+extern char plugins_row0[256];   /* the first found plugin's row, for the self-test */
 extern int chd_sel;
 extern int chp_open, chp_idx;
 extern float *scratch;
@@ -452,6 +462,8 @@ extern int confirm_act;
 extern int after_save_act;
 extern char act_path[1024];
 extern int menu_open, quit_now;
+extern int menu_nlabels;                 /* the menu's items, for the self-test */
+extern char menu_labels[64][64];
 extern SDL_atomic_t fd_state;
 extern int fd_saving;
 extern int fd_export;
@@ -925,7 +937,14 @@ void clip_variant_c(Clip *c, int semis, int reverse);
 int clip_semis(const Clip *c);
 int clip_rev(const Clip *c);
 int track_has_fx(const Track *t);
-int section(int x, int y, int w, const char *title);
+/* A section heading that folds its controls away (the fold is kept for the run). Use
+ *     if (section_begin(x, &y, w, "TITLE")) { ...controls...; section_end(&y); }
+ * section_collapsed, section_set and section_rect are for the self-test. */
+int section_begin(int x, int *y, int w, const char *title);
+void section_end(int *y);
+int section_collapsed(const char *title);
+void section_set(const char *title, int collapsed);
+SDL_Rect section_rect(const char *title);
 Bend *cb_edit(void);
 void cb_erase(Bend *b, double a, double z);
 void cb_put(Bend *b, double at, double semis);
@@ -1050,6 +1069,10 @@ void sv_bend_preset(int kind, int n);
 int sv_curve(int x, int y, int w);
 int singer(int x, int y, int w);
 void sounds_pane(void);
+extern SDL_Rect create_draw_r;   /* Create's Draw your music button (for the self-test) */
+void plugins_pane(void);
+int plugins_content(int x, int y, int w);
+extern SDL_Rect plugins_scan_r;
 int settings_content(int x, int y, int w);
 void settings_pane(void);
 const char *settings_file(void);
@@ -1078,6 +1101,7 @@ int note_add(int pattern, int note, long start, long len, float vel);
 int note_add_fades(int pattern, int note, long start, long len, float vel, long fade_in, long fade_out);
 void note_delete(int i);
 void roll_open(int c);
+void roll_toggle(void);          /* the top bar's Roll: open the roll, or close it */
 void roll_quiet(void);
 void roll_close(void);
 void roll_hear(int note);

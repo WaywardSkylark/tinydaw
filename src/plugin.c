@@ -154,6 +154,13 @@ static int ncfiles, ncplugs, cache_loaded, cache_dirty;
 static char blocked[64][1100];
 static int nblocked;
 
+static void block_add(const char *path)          /* a file that crashed or hung: once, however often it's seen */
+{
+    for (int i = 0; i < nblocked; i++)
+        if (!strcmp(blocked[i], path)) return;
+    if (nblocked < 64) snprintf(blocked[nblocked++], sizeof blocked[0], "%s", path);
+}
+
 void plug_set_scanner(const char *exe, const char *cache)
 {
     snprintf(scanner_exe, sizeof scanner_exe, "%s", exe ? exe : "");
@@ -362,7 +369,7 @@ static void scan_candidate(const char *path, int format)
     for (int i = 0; i < ncfiles; i++)
         if (!strcmp(cfiles[i].path, path) && cfiles[i].mtime == mtime && cfiles[i].size == size) {
             if (cfiles[i].blocked) {
-                if (nblocked < 64) snprintf(blocked[nblocked++], sizeof blocked[0], "%s", path);
+                block_add(path);
                 return;
             }
             for (int k = cfiles[i].first; k < cfiles[i].first + cfiles[i].count; k++) plug_found(&cplugs[k]);
@@ -379,7 +386,7 @@ static void scan_candidate(const char *path, int format)
     cache_dirty = 1;
     if (st != 0) {
         fprintf(stderr, "tinydaw: %s %s while being scanned: left out\n", path, st == -2 ? "hung" : "crashed");
-        if (nblocked < 64) snprintf(blocked[nblocked++], sizeof blocked[0], "%s", path);
+        block_add(path);
         return;
     }
     for (char *line = strtok(out, "\n"); line; line = strtok(NULL, "\n")) {
@@ -479,6 +486,15 @@ int plug_scan(const char *extra)
 #endif
     cache_save();
     return nfound;
+}
+
+int plug_scan_again(void)
+{
+    note_main();
+    nfound = 0;
+    scanned = 0;
+    nblocked = 0;
+    return plug_scan(NULL);
 }
 
 int plug_count(void) { return nfound; }

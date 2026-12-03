@@ -646,6 +646,7 @@ static void pane_draw(void)
     if (theory_open) theory_pane();
     else if (pads_open) pads_pane();
     else if (drums_open) drums_pane();
+    else if (plugins_open) plugins_pane();
     else if (mixer_open) mixer_pane();
     else if (vis_open) vis_pane();
     else if (settings_open) settings_pane();
@@ -653,8 +654,9 @@ static void pane_draw(void)
     if (wheel_y && drag.kind == D_NONE && L.pane_w && hit(panel_rect())) {
         /* a wheel that no box or list in the panel took scrolls the panel (the panel
          * takes it last, so number and note boxes can be stepped with the wheel) */
-        int *sc = theory_open ? &th_scroll : pads_open ? &pads_scroll : drums_open ? &drums_scroll : mixer_open ? &mixer_scroll
-                : vis_open ? &vis_scroll : settings_open ? &settings_scroll : sounds_open && sounds_sub ? &sounds_scroll : NULL;
+        int *sc = theory_open ? &th_scroll : pads_open ? &pads_scroll : drums_open ? &drums_scroll
+                : plugins_open ? &plugins_scroll : mixer_open ? &mixer_scroll : vis_open ? &vis_scroll
+                : settings_open ? &settings_scroll : sounds_open && sounds_sub ? &sounds_scroll : NULL;
         if (sc) *sc -= wheel_y * 48;           /* clamped when the pane is next drawn */
         wheel_y = 0;
     }
@@ -702,7 +704,16 @@ void frame(void)
     key_sync();
     sess_track();
     if (drag.kind == D_NONE) bends_update();   /* (a curve being drawn is heard once let go) */
-    dd_input();
+    if (dd_pop < 0) dd_input();              /* a list opened in a pop-out is that window's */
+    if ((lpress || rpress) && dd.open && dd_pop >= 0) {   /* a click in the main window puts it away */
+        dd.open = 0;
+        dd.changed_for = NULL;
+        dd_pop = -1;
+    }
+    if ((lpress || rpress) && cm.open && cm_pop >= 0) {
+        cm.open = 0;
+        cm_pop = -1;
+    }
     if (numedit.active && (lpress || rpress) && !hit(numedit.r)) numedit_end(1);
     if (tf.buf && (((lpress || rpress) && !hit(tf.r)) || !tf_drawn)) tf_end(1);   /* clicked away, or it's gone */
     tf_drawn = 0;
@@ -710,7 +721,8 @@ void frame(void)
     /* while the export dialog is open, the rest of the window gets no input */
     int smx = mx, smy = my, slp = lpress, srp = rpress, swx = wheel_x, swy = wheel_y;
     int picking = SDL_AtomicGet(&fd_state) != 0;
-    int modal = export_open || export_pending || menu_open || met_open || confirm_act || picking || cm.open || chp_open || browse_open;
+    int modal = export_open || export_pending || menu_open || met_open || confirm_act || picking ||
+                (cm.open && cm_pop < 0) || chp_open || browse_open;
     if (modal) {
         mx = my = -10000;
         lpress = rpress = wheel_x = wheel_y = 0;
@@ -766,11 +778,11 @@ void frame(void)
         export_dialog();
     }
     if (browse_open && !picking && !confirm_act) browse_draw();   /* over everything else */
-    if (cm.open && !picking) cm_draw();
+    if (cm.open && cm_pop < 0 && !picking) cm_draw();
     if (menu_open && !picking) file_menu();
     if (met_open && !picking) metronome_menu();
     if (chp_open && !picking) chord_picker();
-    dd_draw();
+    if (dd_pop < 0) dd_draw();
     if (confirm_act && !picking) confirm_dialog();
     if (picking) {
         lpress = rpress = 0;

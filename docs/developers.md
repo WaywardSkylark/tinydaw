@@ -22,8 +22,8 @@ header, `src/ui.h` (types, globals, every function's prototype), and each define
 - `src/theory_ui.c`, `src/drums_ui.c`, `src/editor.c`, `src/console.c`: the Theory pane and genre beats,
   the Drums panel, the clip editor window, and the faders, strips, mixer pages' target bar and
   mixing console
-- `src/canvas.c`: the drawing canvas (☰ > Draw your music..., F6): a freehand stroke becomes a new
-  note clip, or one cycle of a new sound
+- `src/canvas.c`: the drawing canvas (Create > Draw your music..., F6): a freehand stroke becomes a
+  new note clip, or one cycle of a new sound
 - `src/selftest.c`: the self-test (see Tests)
 
 **The engine** (no interface; it doesn't include `ui.h`):
@@ -97,6 +97,14 @@ header, `src/ui.h` (types, globals, every function's prototype), and each define
   the regrouping lost nothing. The console's own pages are `CONSOLE_*`; they are independent of the
   pane's page (seeded from it when the window first opens) and the master strip is pinned on all of
   them.
+- The rail (`panels.c`) is the app's main navigation: Create, Mixer, Drums, Plugins, Pads, Theory,
+  Visual, Settings, in Ctrl+1..Ctrl+8 order, most-used first. Panel headings are drawn with
+  `section_begin`/`section_end` (`live.c`): the heading folds its body away, and the fold is kept in
+  `secs[]` for the run. `plugins_pane`/`plugins_content` (`live.c`) lists `plug_scan`'s cache and
+  `Project.plugs`, and reuses `plug_scan_again` (the per-file cache means unchanged files aren't
+  loaded again). Menus belong to the window they were opened in: `pass_pop` is the pop-out being
+  drawn, `dd_pop`/`cm_pop` say which window owns an open drop-down or right-click menu, and only
+  that window runs its input and draw (`console.c`, `editor.c`'s `pop_pass`).
 - A note's fades are `Note.fade_in`/`fade_out`, in frames from its start and end (0 = none), saved on
   the `note` line after velocity; a file without them opens as no fades. `add_pattern` (fx.c) applies
   them beside the clip fades, `CLIP_EDGE` and `NOTE_ATTACK`. A track with an instrument plugin takes
@@ -112,7 +120,7 @@ comment saying what it covers.
 file: a few seconds for most, about 30 for `selftest.c`.
 
 ```sh
-./tinydaw --selftest                      # 649 checks, driving the real interface with simulated input
+./tinydaw --selftest                      # 671 checks, driving the real interface with simulated input
 ./tinydaw --demo --screenshot ui.bmp      # draw the window off-screen
 TINYDAW_DEBUG_INPUT=1 ./tinydaw           # print every key, controller and MIDI input
 TINYDAW_CHECK_TEXT=1 ./tinydaw            # report any text that overlaps other text or outgrows its button
@@ -125,7 +133,11 @@ TINYDAW_SHOT_MIXER=0 TINYDAW_SHOT_MIXSUB=4 TINYDAW_SHOT_RACK=1 ./tinydaw --demo 
 The self-test covers editing, undo, saving and reopening sound for sound, pads, MIDI and controller
 input, every effect measured on rendered audio, the Generator and Singer (pitch included), tempo
 changes, the clip editor window, the drawing canvas, Theory drags, the roll's ruler and fades, the
-timeline's playhead, slicing, following and scrollbar, the themes and the example songs.
+timeline's playhead, slicing, following and scrollbar, the themes and the example songs, and the
+Mixer's five pages, smart-track target and console pages. It also covers the rail order, the Plugins
+page and its Scan, Draw your music under Create (and F6), sections
+that fold, the Drums panel's pattern audition, a drop-down opened and picked in a pop-out window, and
+that the menu still reaches every action that moved.
 
 **Windows builds** are cross-compiled on Linux with llvm-mingw against MSYS2's libraries:
 `make dist-windows`, see [win/README.md](../win/README.md). The version lives in `VERSION`, and the

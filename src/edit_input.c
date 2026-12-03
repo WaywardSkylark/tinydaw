@@ -432,7 +432,7 @@ void key(SDL_Keysym k)
                 status(rev ? "Reversed %d clip%s" : "%d clip%s play forwards", sel_count(), sel_count() == 1 ? "" : "s");
             }
             return;
-        case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4: case SDLK_5: case SDLK_6: case SDLK_7:
+        case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4: case SDLK_5: case SDLK_6: case SDLK_7: case SDLK_8:
             open_panel(k.sym - SDLK_1);
             return;
         case SDLK_PAGEUP:

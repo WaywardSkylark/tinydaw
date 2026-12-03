@@ -8,6 +8,9 @@
  * a pattern over and over; editing the pattern changes every clip that plays it. */
 
 int dr_paint;                    /* what a hits drag paints: 1 on, 0 off */
+int drum_audition_on;            /* the pattern's Play button is sounding it */
+static long drum_audition_len;
+SDL_Rect dr_play_r;
 
 int drums_content_h, drum_bars = 4, drum_style;
 
@@ -133,6 +136,40 @@ void drum_audition(int smp)
     P.preview = smp;
     P.preview_pos = 0;
     UNLOCK();
+}
+
+/* Play the whole pattern once, with the drum sounds it uses now. It is a preview, like a library
+ * sound: it goes through the scratch buffer, so playback, the timeline and the song are untouched. */
+static void drum_audition_pattern(const DrumPat *d)
+{
+    if (!d || d->steps < 1 || d->nrows < 1) return;
+    long step = beat_frames(), n = (long)llround(drum_step_beat(d, d->steps - 1) * step);
+    long tail = 0;
+    for (int r = 0; r < d->nrows; r++)
+        if (d->sample[r] >= 0 && d->sample[r] < P.nsamples && P.samples[d->sample[r]].frames > tail)
+            tail = P.samples[d->sample[r]].frames;
+    n += tail + 64;
+    if (n < 1) return;
+    float *b = calloc((size_t)n * 2, sizeof(float));
+    if (!b) return;
+    for (long k = 0; k < d->steps; k++) {
+        long at = (long)llround(drum_step_beat(d, k) * step);
+        for (int r = 0; r < d->nrows; r++) {
+            int si = d->sample[r];
+            if (si < 0 || si >= P.nsamples || !d->vel[r][k] || !drum_plays(d, r, k, 0)) continue;
+            si = sample_pick(&P, si, d->vel[r][k] / 127.0f, (unsigned)(k * (d->nrows + 1) + r));
+            const Sample *s = &P.samples[si];
+            if (!s->data) continue;
+            float g = d->row_vol[r] * d->vel[r][k] / 127.0f;
+            for (long i = 0; i < s->frames && at + i < n; i++) {
+                b[2 * (at + i)] += s->data[2 * i] * g;
+                b[2 * (at + i) + 1] += s->data[2 * i + 1] * g;
+            }
+        }
+    }
+    play_scratch(b, n);
+    drum_audition_len = n;
+    drum_audition_on = 1;
 }
 
 /* A library sound dropped on the panel: onto a row's name (that row plays it), a step (a hit
@@ -395,6 +432,23 @@ int drums_content(int x, int y, int w)
             UNLOCK();
         }
 
+        /* hear it, then put it on the timeline */
+        if (drum_audition_on && (!scratch || scratch_len != drum_audition_len || scratch_pos >= scratch_len))
+            drum_audition_on = 0;
+        dr_play_r = (SDL_Rect){x, y, 132, 28};
+        if (button(dr_play_r, drum_audition_on ? "Stop" : "Play pattern", drum_audition_on)) {
+            if (drum_audition_on) {
+                play_scratch(NULL, 0);
+                drum_audition_on = 0;
+            } else {
+                drum_audition_pattern(&t);
+                status("Playing \"%s\" once with its current drum sounds", t.name);
+            }
+        }
+        tip(dr_play_r, "Hear the pattern once, with the drum sounds on its rows (Space stops the song, not this)");
+        text(x + 142, y + 7, "Hear it with its current drum sounds", DIM);
+        y += 36;
+
         /* onto the timeline */
         text(x, y + 6, "Bars", DIM);
         static const int bar_opts[4] = {1, 2, 4, 8};
@@ -448,7 +502,7 @@ int drums_content(int x, int y, int w)
     }
 
     /* sounds to drag in */
-    y = section(x, y, w, "SOUNDS: DRAG ONTO A ROW OR A STEP");
+    if (section_begin(x, &y, w, "SOUNDS: DRAG ONTO A ROW OR A STEP")) {
     int shown = 0;
     for (int i = 0; i < P.nsamples; i++) {
         const Sample *sm = &P.samples[i];
@@ -470,6 +524,8 @@ int drums_content(int x, int y, int w)
     if (!shown) {
         text(x, y + 4, "No sounds yet: make some in Sounds, or start from a style above", DIM);
         y += font_h + 10;
+    }
+    section_end(&y);
     }
     return y;
 }

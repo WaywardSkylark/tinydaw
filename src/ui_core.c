@@ -475,6 +475,13 @@ Mixer *MX;                       /* the live mixer (see audio_cb) */
 int sel_track;                   /* the track the Mixer pane shows */
 int headless;                    /* self-test or screenshot: touch no files */
 int theory_open, theory_tab = 0, th_root, th_scale, th_sevenths, th_scroll, th_content_h;
+int plugins_open;                /* the Plugins pane: every plugin found, and how the song uses it */
+int plugins_scroll, plugins_content_h, plugins_sub;
+int plugins_listed, plugins_loaded;   /* what its last draw listed (for the self-test) */
+char plugins_row0[256];
+SDL_Rect create_draw_r;          /* Create's Draw your music button (for the self-test) */
+int pass_pop = -1;               /* the pop-out window being drawn, or -1 for the main window */
+int dd_pop = -1, cm_pop = -1;    /* which window an open drop-down or right-click menu belongs to */
 int chd_sel = -1;                /* the chord on the chord track clicked last */
 int chp_open, chp_idx;           /* the chord picker, and the chord it changes */
 
@@ -1709,6 +1716,7 @@ int dropdown(SDL_Rect r, const char *prefix, const char *const *items, int n, in
             dd.open = 0;
         } else {
             dd.open = 1;
+            dd_pop = pass_pop;               /* draw it in the window the click happened in */
             dd.sel = sel;
             dd.n = n < DD_MAX ? n : DD_MAX;
             for (int i = 0; i < dd.n; i++) snprintf(dd.items[i], sizeof dd.items[i], "%s", items[i]);

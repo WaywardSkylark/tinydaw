@@ -22,6 +22,9 @@ typedef struct {
 /* Looks through the standard folders for both formats (and CLAP_PATH / VST3_PATH, and `extra` if
  * given). Loads each file to ask what's in it, so it's done once, when plugins are first wanted. */
 int plug_scan(const char *extra);
+/* Looks again at every standard folder, so a plugin installed since the last scan shows up. The
+ * per-file cache means files that haven't changed are not loaded again. */
+int plug_scan_again(void);
 /* Scanning out of process: each plugin file is looked at by `exe --scan-plugin FILE` (a crash or a hang there
  * blocklists the file instead of taking tinydaw down), and what it finds is kept in `cache` until the file
  * changes. Without this (tools), files are loaded in-process. */

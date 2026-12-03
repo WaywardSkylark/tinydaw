@@ -180,6 +180,7 @@ void cm_open_list(int kind, int idx, const char *const *labels, const int *acts,
 {
     memset(&cm, 0, sizeof cm);
     cm.open = 1;
+    cm_pop = pass_pop;
     cm.kind = kind;
     cm.idx = idx;
     int w = 0;
@@ -625,7 +626,7 @@ void pt_init(void)
     done = 1;
     static const char *const WANT[PART_KINDS][4] = {{"Pad", "Keys", "Pluck", NULL}, {"Bass", NULL}, {"Lead", "Pluck", "Keys", NULL}};
     for (int k = 0; k < PART_KINDS; k++) {
-        pt_names[k][0] = "The instrument (Pads)";
+        pt_names[k][0] = "The instrument sound (Pads)";
         pt_npre[k] = 0;
         for (int w = 0; WANT[k][w]; w++)
             for (int i = 0; i < NSYNTH_PRESETS && pt_npre[k] < 64; i++)
@@ -976,7 +977,7 @@ int parts_tab(int x, int y, int w)
     y = subtabs(x, y, w, KINDS, 4, &pt_kind);
     if (pt_kind < PART_KINDS) {
         int k = pt_kind;
-        y = section(x, y, w, "STYLE");
+        if (section_begin(x, &y, w, "STYLE")) {
         int ns = PART_NSTYLES[k], per = 3, bw = (w - (per - 1) * 4) / per;
         for (int i = 0; i < ns; i++)
             if (button((SDL_Rect){x + (i % per) * (bw + 4), y + (i / per) * 32, bw, 28}, PART_STYLES[k][i], pt_style[k] == i))
@@ -993,10 +994,12 @@ int parts_tab(int x, int y, int w)
             if (button((SDL_Rect){x + 70 + i * (ow + 4), y, ow, 26}, OCT[i], pt_octave[k] == i - 1)) pt_octave[k] = i - 1;
         y += 34;
         dropdown((SDL_Rect){x, y, w, 28}, "Sound: ", pt_names[k], 1 + pt_npre[k], &pt_sound[k], 0);
-        tip((SDL_Rect){x, y, w, 28}, "The Generator sound it plays (made into the library), or the instrument chosen in Pads");
+        tip((SDL_Rect){x, y, w, 28}, "The Generator sound it plays (made into the library), or the instrument sound chosen in Pads");
         y += 36;
+        section_end(&y);
+        }
     } else {
-        y = section(x, y, w, "STYLE");
+        if (section_begin(x, &y, w, "STYLE")) {
         int bw = (w - 4) / 2;
         for (int i = 0; i < FILL_KINDS; i++)
             if (button((SDL_Rect){x + (i % 2) * (bw + 4), y + (i / 2) * 32, bw, 28}, FILL_STYLES[i], fl_style == i)) fl_style = i;
@@ -1008,9 +1011,10 @@ int parts_tab(int x, int y, int w)
         if (fl_track < 0 || fl_track >= P.ntracks) fl_track = fl_default_track() >= 0 ? fl_default_track() : 0;
         track_dropdown((SDL_Rect){x, y, w, 28}, "Drums on ", &fl_track);
         y += 36;
+        section_end(&y);
+        }
     }
-    y = section(x, y, w, "WHERE");
-    {
+    if (section_begin(x, &y, w, "WHERE")) {
         static const char *const WP[] = {"Whole song", "The loop", "This section"};
         static const char *const WF[] = {"Before sections", "Every 4 bars", "Every 8 bars"};
         int *sel = pt_kind < PART_KINDS ? &pt_where : &fl_where;
@@ -1019,6 +1023,7 @@ int parts_tab(int x, int y, int w)
         for (int i = 0; i < 3; i++)
             if (button((SDL_Rect){x + i * (bw + 4), y, bw, 28}, names[i], *sel == i)) *sel = i;
         y += 38;
+        section_end(&y);
     }
     int bw = (w - 6) / 2;
     if (pt_kind < PART_KINDS) {

@@ -1,8 +1,9 @@
 /* tinydaw: the rail and panels, the mixer pane, automation lanes and note clips. */
 #include "ui.h"
 
-int *const RAIL_FLAG[RI_COUNT] = {&sounds_open, &theory_open, &pads_open, &drums_open, &mixer_open, &vis_open, &settings_open};
-const char *const RAIL_NAME[RI_COUNT] = {"Create", "Theory", "Pads", "Drums", "Mixer", "Visual", "Settings"};
+int *const RAIL_FLAG[RI_COUNT] = {&sounds_open, &mixer_open, &drums_open, &plugins_open, &pads_open,
+                                  &theory_open, &vis_open, &settings_open};
+const char *const RAIL_NAME[RI_COUNT] = {"Create", "Mixer", "Drums", "Plugins", "Pads", "Theory", "Visual", "Settings"};
 int last_panel = RI_SOUNDS;
 int pane_other = -1;                /* the second panel, shown beside the focused one (-1: none) */
 int pane_other_right = 1;           /* it's to the right of the focused one (0: to its left) */
@@ -14,7 +15,8 @@ int pane_swapped;
 static int pane_req = -1, pane_req_close;
 
 /* the order the panes are drawn in when more than one flag is set: the first is the focused one */
-static const int PANE_ORDER[RI_COUNT] = {RI_THEORY, RI_PADS, RI_DRUMS, RI_MIXER, RI_VISUAL, RI_SETTINGS, RI_SOUNDS};
+static const int PANE_ORDER[RI_COUNT] = {RI_SOUNDS, RI_MIXER, RI_DRUMS, RI_PLUGINS, RI_PADS, RI_THEORY, RI_VISUAL,
+                                          RI_SETTINGS};
 
 int panel_focused(void)
 {
@@ -294,6 +296,14 @@ void rail_icon(int kind, int cx, int cy, Col c)
         line(cx + 7, cy - 11, cx + 1, cy - 4, c);
         line(cx + 6, cy - 11, cx, cy - 4, c);
         break;
+    case RI_PLUGINS: {                          /* a plug and its lead */
+        fill((SDL_Rect){cx - 8, cy - 2, 16, 12}, c);
+        fill((SDL_Rect){cx - 4, cy + 8, 3, 5}, c);
+        fill((SDL_Rect){cx + 2, cy + 8, 3, 5}, c);
+        fill((SDL_Rect){cx - 5, cy - 7, 3, 6}, c);
+        fill((SDL_Rect){cx + 2, cy - 7, 3, 6}, c);
+        break;
+    }
     case RI_SETTINGS:                           /* a gear */
         for (int i = 0; i < 8; i++) {
             double a = i * VIS_PI / 4;
@@ -314,17 +324,18 @@ void rail(void)
     else fill(r, tone(PANEL, 0.8f));
     line(RAIL_W - 1, r.y, RAIL_W - 1, r.y + r.h, LINE);
     for (int i = 0; i < RI_COUNT; i++) {
-        int y = i == RI_SETTINGS ? r.y + r.h - 62 : r.y + 6 + i * 62;
-        SDL_Rect b = {4, y, RAIL_W - 8, 56};
+        int y = r.y + 6 + i * RAIL_ITEM_H;
+        SDL_Rect b = {4, y, RAIL_W - 8, RAIL_ITEM_H - 4};
         static const char *const RTIPS[RI_COUNT] = {
             ("Create (Ctrl+1): your library, and everything that makes something new: synth sounds and tones, "
-             "sung lines, drum beats, and parts written from the chord track"),
-            "Theory (Ctrl+2): the key and scales, chords and progressions, and reference",
-            "Pads (Ctrl+3): play sounds live from the keyboard, a controller or MIDI, and record",
-            "Drums (Ctrl+4): a track's step patterns: 16 or 32 steps, velocity and chance per step",
-            "Mixer (Ctrl+5): levels, effects, the master, and the mixing console",
-            "Visual (Ctrl+6): spectrum, waveform, meters and the full-screen show",
-            "Settings (Ctrl+7): look and size, audio, inputs, keys"};
+             "sung lines, drum beats, and parts written from the chord track. Draw your music is here too"),
+            "Mixer (Ctrl+2): levels, effects, the master, and the mixing console",
+            "Drums (Ctrl+3): a track's step patterns: 16 or 32 steps, velocity and chance per step",
+            "Plugins (Ctrl+4): every CLAP and VST3 plugin found, with its format and vendor, and where this song uses it",
+            "Pads (Ctrl+5): play sounds live from the keyboard, a controller or MIDI input, and record",
+            "Theory (Ctrl+6): the key and scales, chords and progressions, and reference",
+            "Visual (Ctrl+7): spectrum, waveform, meters and the full-screen show",
+            "Settings (Ctrl+8): look and size, audio, MIDI input and devices, keys"};
         tip(b, "%s. Double-click: open it in a window of its own. Shift+click or right-click: open it beside the open panel",
             RTIPS[i]);
         int on = panel_shown(i), hov = hit(b) && drag.kind == D_NONE, beside = i == pane_other;
@@ -334,10 +345,10 @@ void rail(void)
         } else if (on || hov) {
             fill(b, on ? PANEL3 : PANEL2);
         }
-        if (on && !beside && !ST.shaped) fill((SDL_Rect){0, y + 6, 3, 44}, ACCENT);   /* the one with the keys */
+        if (on && !beside && !ST.shaped) fill((SDL_Rect){0, y + 6, 3, RAIL_ITEM_H - 12}, ACCENT);   /* the one with the keys */
         Col rtext = ST.shaped ? ST.rail_text : TEXT, rdim = ST.shaped ? ST.rail_dim : DIM;
         Col c = on ? (theme_kind == THEME_BLENDER ? rgb(255, 255, 255) : ACCENT) : hov ? rtext : rdim;
-        rail_icon(i, RAIL_W / 2, y + 20, c);
+        rail_icon(i, RAIL_W / 2, y + 19, c);
         if (i == RI_SOUNDS) {
             if (on) lib_badge = 0;
             if (lib_badge > 0) {                /* "+3": sounds added elsewhere, waiting in the library */
@@ -351,7 +362,7 @@ void rail(void)
             }
         }
         Col label = on ? (ST.shaped ? (theme_kind == THEME_BLENDER ? rgb(255, 255, 255) : TEXT) : TEXT) : rdim;
-        text(RAIL_W / 2 - text_w(RAIL_NAME[i]) / 2, y + 36, RAIL_NAME[i], label);
+        text(RAIL_W / 2 - text_w(RAIL_NAME[i]) / 2, y + 34, RAIL_NAME[i], label);
         if (hov && lpress) {
             if (ldouble) {                  /* a window of its own; it stays open inline as well */
                 show_panel(i);
@@ -436,7 +447,7 @@ void sound_copy(int kind, int idx)
     sclip.from_pad = kind == CM_PAD;
     last_copy = COPY_SOUND;
     if (kind == CM_PAD) sclip.pad = P.pads[idx];
-    status("Copied \"%s\": right-click a pad, the instrument or the library and Paste", P.samples[s].name);
+    status("Copied \"%s\": right-click a pad, the instrument sound or the library and Paste", P.samples[s].name);
 }
 
 /* the sound the clipboard would put in the library: with a pad's pitch, a pitched copy */
@@ -721,6 +732,7 @@ void cm_open(int kind, int idx)
     int has = s >= 0 && s < P.nsamples;
     memset(&cm, 0, sizeof cm);
     cm.open = 1;
+    cm_pop = pass_pop;
     cm.kind = kind;
     cm.idx = idx;
     snprintf(cm.label[0], sizeof cm.label[0], "Copy");
@@ -736,7 +748,7 @@ void cm_open(int kind, int idx)
         snprintf(cm.label[2], sizeof cm.label[2], "Remove from the library");
         cm.act[2] = CMA_REMOVE;
     } else {
-        snprintf(cm.label[2], sizeof cm.label[2], kind == CM_PAD ? "Clear the pad" : "Clear the instrument");
+        snprintf(cm.label[2], sizeof cm.label[2], kind == CM_PAD ? "Clear the pad" : "Clear the instrument sound");
         cm.act[2] = CMA_CLEAR;
     }
     cm.enabled[2] = has;
@@ -769,6 +781,7 @@ void cm_open_section(int i)
 {
     memset(&cm, 0, sizeof cm);
     cm.open = 1;
+    cm_pop = pass_pop;
     cm.kind = CM_SEC;
     cm.idx = i;
     static const char *const L5[5] = {"Rename", "Loop it", "Copy it in after itself", "Remove the marker",
@@ -871,7 +884,7 @@ void cm_draw(void)
                 P.inst_sample = -1;
             }
             UNLOCK();
-            status(cm.kind == CM_PAD ? "Cleared pad %d" : "Cleared the instrument", cm.idx + 1);
+            status(cm.kind == CM_PAD ? "Cleared pad %d" : "Cleared the instrument sound", cm.idx + 1);
             break;
         }
     }
@@ -1295,7 +1308,7 @@ int gx_shape(int x, int y, int w)
             P.inst_sample = idx;
             P.inst_root = GX.note;
             UNLOCK();
-            status("\"%s\" is the instrument: double-click a track to write notes, or play a MIDI keyboard",
+            status("\"%s\" is the instrument sound: double-click a track to write notes, or play your MIDI input",
                    P.samples[idx].name);
         }
     }
@@ -1315,7 +1328,7 @@ int gx_shape(int x, int y, int w)
 
 int generator(int x, int y, int w)
 {
-    y = section(x, y, w, "1  WHAT KIND OF MUSIC?");
+    if (section_begin(x, &y, w, "1  WHAT KIND OF MUSIC?")) {
     {
         int cols = 5, gap = 4, widest = 0;          /* as many columns as the longest name allows */
         for (int i = 0; i < NSYNTH_GENRES; i++) widest = text_w(SYNTH_GENRES[i]) > widest ? text_w(SYNTH_GENRES[i]) : widest;
@@ -1329,7 +1342,9 @@ int generator(int x, int y, int w)
         }
         y += ((NSYNTH_GENRES + 1 + cols - 1) / cols) * 32 + 10;
     }
-    y = section(x, y, w, "2  WHAT IS THE SOUND FOR?");
+    section_end(&y);
+    }
+    if (section_begin(x, &y, w, "2  WHAT IS THE SOUND FOR?")) {
     {
         int cols = 5, gap = 4, widest = text_w("Anything");
         for (int i = 0; i < NSYNTH_KINDS; i++) widest = text_w(SYNTH_KINDS[i]) > widest ? text_w(SYNTH_KINDS[i]) : widest;
@@ -1345,7 +1360,9 @@ int generator(int x, int y, int w)
         text(x, y, gx_kind < 0 ? "Every kind of sound" : KIND_ABOUT[gx_kind], DIM);
         y += font_h + 14;
     }
-    y = section(x, y, w, "3  CLICK A SOUND TO HEAR IT AND SHAPE IT");
+    section_end(&y);
+    }
+    if (section_begin(x, &y, w, "3  CLICK A SOUND TO HEAR IT AND SHAPE IT")) {
     int shown = 0;
     memset(gx_row_r, 0, sizeof gx_row_r);
     if (gx_preset >= 0 && !gx_matches(gx_preset)) {   /* the one you're shaping stays at the top */
@@ -1371,7 +1388,10 @@ int generator(int x, int y, int w)
     y += 8;
     text(x, y, "Sounds you keep go in the Library, ready to drag", DIM);
     text(x, y + font_h + 2, "onto a track.", DIM);
-    return y + 2 * font_h + 10;
+    y += 2 * font_h + 10;
+    section_end(&y);
+    }
+    return y;
 }
 
 const char *const TUNE_NAMES[TUNES] = {"One note", "Up and down", "Rising", "Falling", "Bouncy",
@@ -1758,13 +1778,15 @@ int singer(int x, int y, int w)
         y += h + 14;
     }
 
-    y = section(x, y, w, "1  TYPE THE WORDS");
+    int n = 0;                                   /* how many notes the words make (used below) */
+    if (section_begin(x, &y, w, "1  TYPE THE WORDS")) {
     sv_words_r = (SDL_Rect){x, y, w, 32};
     textfield(sv_words_r, SV.words, sizeof SV.words, 1, "click here and type, like: hel-lo world");
     y += 40;
     char syl[VOCAL_NOTES][40];
     int rest[VOCAL_NOTES];
-    int n = vocal_syllables(SV.words, syl, rest, VOCAL_NOTES), k = 0;
+    n = vocal_syllables(SV.words, syl, rest, VOCAL_NOTES);
+    int k = 0;
     if (n) {                                     /* how it will be sung: one piece per note */
         k = snprintf(buf, sizeof buf, "%d note%s:  ", n, n == 1 ? "" : "s");
         for (int i = 0; i < n && k < (int)sizeof buf - 50; i++)
@@ -1776,8 +1798,9 @@ int singer(int x, int y, int w)
     text(x, y + font_h + 2, "to give each part its own: hap-py birth-day.", DIM);
     text(x, y + 2 * (font_h + 2), "Commas and full stops leave a short gap.", DIM);
     y += 3 * (font_h + 2) + 12;
-
-    y = section(x, y, w, "2  PICK A TUNE");
+    section_end(&y);
+    }
+    if (section_begin(x, &y, w, "2  PICK A TUNE")) {
     {
         int cols = 3, gap = 4, bw = (w - gap * (cols - 1)) / cols;
         for (int i = 0; i < TUNES; i++) {
@@ -1816,8 +1839,9 @@ int singer(int x, int y, int w)
         text(x, y, buf, DIM);
         y += font_h + 12;
     }
-
-    y = section(x, y, w, "3  PICK A VOICE");
+    section_end(&y);
+    }
+    if (section_begin(x, &y, w, "3  PICK A VOICE")) {
     {
         int hw = (w - 8) / 2;
         static const int ORDER[VS_STYLES] = {VS_CLEAR, VS_ROBOT, VS_TALKBOX, VS_CHOIR, VS_WHISPER};
@@ -1870,11 +1894,13 @@ int singer(int x, int y, int w)
         slider((SDL_Rect){x + hw + 12 + text_w("Vibrato") + 14, y, w - hw - 26 - text_w("Vibrato") - 14, 28}, &SV.vibrato);
         y += 40;
     }
-
-    y = section(x, y, w, "4  SHAPE THE PITCH");
+    section_end(&y);
+    }
+    if (section_begin(x, &y, w, "4  SHAPE THE PITCH")) {
     y = sv_curve(x, y, w);
-
-    y = section(x, y, w, "5  HEAR IT AND KEEP IT");
+    section_end(&y);
+    }
+    if (section_begin(x, &y, w, "5  HEAR IT AND KEEP IT")) {
     int ready = sv_espeak && n > 0 && (SV.tune != TUNE_CLIP || sv_clip() >= 0);
     int hearing = scratch && scratch == sv_heard && scratch_pos < scratch_len;
     int hw2 = (w - 8) / 2;
@@ -1909,7 +1935,10 @@ int singer(int x, int y, int w)
     if (!n) text(x, y, "Type some words above to start.", DIM);
     else if (!sv_espeak) text(x, y, "Install eSpeak NG (above) to hear it.", DIM);
     else text(x, y, "Change anything and press Sing it again to hear it.", DIM);
-    return y + font_h + 12;
+    y += font_h + 12;
+    section_end(&y);
+    }
+    return y;
 }
 
 void sounds_pane(void)
@@ -1921,6 +1950,14 @@ void sounds_pane(void)
     static const char *const SUBS[] = {"Library", "Synth", "Voice", "Beats", "Parts"};
     static int synth_last = 1;
     int top = sounds_sub == 0 ? 0 : sounds_sub == 1 || sounds_sub == 3 ? 1 : sounds_sub == 2 ? 2 : sounds_sub == 4 ? 3 : 4, was = top;
+    if (sounds_sub == 0) {                        /* Draw your music: a Create tool, on its home tab */
+        create_draw_r = (SDL_Rect){x, y, w, 30};
+        if (button(create_draw_r, "Draw your music...  (F6)", 0)) canvas_open();
+        tip(create_draw_r, "Draw a melody as notes, or one cycle of a new sound: it opens in a window of its own");
+        y += 38;
+    } else {
+        create_draw_r = (SDL_Rect){0, 0, 0, 0};
+    }
     y = subtabs(x, y, w, SUBS, 5, &top);
     if (top != was) {
         sounds_sub = top == 0 ? 0 : top == 1 ? synth_last : top == 2 ? 2 : top == 3 ? 4 : 5;
@@ -1969,7 +2006,7 @@ int settings_content(int x, int y, int w)
     int tw = (w - 8) / 3;
     switch (settings_sub) {
     case 0: {
-        y = section(x, y, w, "THEME");
+        if (section_begin(x, &y, w, "THEME")) {
         static const char *const T[THEME_COUNT] = {"Dark", "Light", "System", "Windows XP", "Frutiger Aero", "Blender"};
         for (int i = 0; i < THEME_COUNT; i++)
             if (button((SDL_Rect){x + (i % 3) * (tw + 4), y + (i / 3) * 36, tw, 30}, T[i], theme_choice == i)) {
@@ -1986,7 +2023,9 @@ int settings_content(int x, int y, int w)
             "Frutiger Aero: glossy glass, sky and aqua, bubbles.", "Blender: rounded grey widgets, blue and orange."};
         text(x, y, ABOUT[theme_choice], DIM);
         y += font_h + 16;
-        y = section(x, y, w, "PREVIEW");
+        section_end(&y);
+        }
+        if (section_begin(x, &y, w, "PREVIEW")) {
         for (int t = 0; t < 8; t++) {             /* the track colours on this background */
             SDL_Rect c = {x + t * (w / 8), y, w / 8 - 4, 34};
             fill(c, wash(TRACK_COL[t], 0.42f));
@@ -1995,14 +2034,18 @@ int settings_content(int x, int y, int w)
         y += 46;
         text(x, y, "The full-screen show is always dark.", DIM);
         y += font_h + 16;
-        y = section(x, y, w, "TOOLTIPS");
+        section_end(&y);
+        }
+        if (section_begin(x, &y, w, "TOOLTIPS")) {
         if (button((SDL_Rect){x, y, w, 28}, tips_on ? "Tooltips: on (hold the mouse still over something)" : "Tooltips: off",
                    tips_on)) {
             tips_on = !tips_on;
             settings_save();
         }
         y += 40;
-        y = section(x, y, w, "INTERFACE SIZE");
+        section_end(&y);
+        }
+        if (section_begin(x, &y, w, "INTERFACE SIZE")) {
         {                                       /* everything bigger or smaller, sharp at any size */
             static const int SIZES[6] = {0, 100, 125, 150, 175, 200};
             static const char *const NAMES[6] = {"Automatic", "100%", "125%", "150%", "175%", "200%"};
@@ -2027,10 +2070,12 @@ int settings_content(int x, int y, int w)
             }
             y += 6;
         }
+        section_end(&y);
+        }
         break;
     }
     case 1: {
-        y = section(x, y, w, "OUTPUT");
+        if (section_begin(x, &y, w, "OUTPUT")) {
         {                                       /* the system default, or a particular device */
             static char names[DD_MAX][48];
             static const char *ptrs[DD_MAX];
@@ -2056,7 +2101,9 @@ int settings_content(int x, int y, int w)
             }
             y += 42;
         }
-        y = section(x, y, w, "INPUT: THE MICROPHONE");
+        section_end(&y);
+        }
+        if (section_begin(x, &y, w, "INPUT: THE MICROPHONE")) {
         {                                       /* the system default, or a particular device */
             static char names[DD_MAX][48];
             static const char *ptrs[DD_MAX];
@@ -2142,7 +2189,9 @@ int settings_content(int x, int y, int w)
                 y += n * (font_h + 2) + 12;
             }
         }
-        y = section(x, y, w, "PROJECT");
+        section_end(&y);
+        }
+        if (section_begin(x, &y, w, "PROJECT")) {
         text(x, y + 6, "Sample rate", DIM);
         y += 28;
         static const char *const RL[6] = {"44.1k", "48k", "88.2k", "96k", "176.4k", "192k"};
@@ -2156,41 +2205,49 @@ int settings_content(int x, int y, int w)
         text(x, y, "The rate is saved with the project; higher rates keep", DIM);
         text(x, y + font_h + 2, "more detail but use more memory and processor.", DIM);
         y += 2 * font_h + 12;
+        section_end(&y);
+        }
         break;
     }
     case 2:
-        y = section(x, y, w, "DEVICES");
+        if (section_begin(x, &y, w, "DEVICES")) {
         y = devices_section(x, y, w);
         y += 10;
-        y = section(x, y, w, "MIDI");
-        if (button((SDL_Rect){x, y, w, 28}, inst_midi ? "MIDI keys play the instrument: on" : "MIDI keys play the instrument: off",
-                   inst_midi)) {
+        section_end(&y);
+        }
+        if (section_begin(x, &y, w, "MIDI INPUT")) {
+        if (button((SDL_Rect){x, y, w, 28}, inst_midi ? "MIDI input plays the instrument sound: on"
+                                                      : "MIDI input plays the instrument sound: off", inst_midi)) {
             inst_midi = !inst_midi;
             binds_changed = 1;
         }
         y += 34;
-        if (button((SDL_Rect){x, y, w, 28}, "Stop MIDI notes triggering pads", 0)) {
+        if (button((SDL_Rect){x, y, w, 28}, "Stop MIDI input triggering pads", 0)) {
             LOCK();
             for (int i = 0; i < NPADS; i++) binds[i].midi = -1;
             UNLOCK();
             binds_changed = 1;
-            status("MIDI notes no longer trigger pads: every key plays the instrument");
+            status("MIDI input no longer triggers pads: every key plays the instrument sound");
         }
         y += 38;
         text(x, y, "Pad bindings belong to your hardware, so they're kept", DIM);
         text(x, y + font_h + 2, "for every project. Change them in Pads > Learn input.", DIM);
         y += 2 * font_h + 16;
-        y = section(x, y, w, "CONTROLLER");
+        section_end(&y);
+        }
+        if (section_begin(x, &y, w, "CONTROLLER")) {
         text(x, y + 6, "Pitch bend", TEXT);
         {
             int lw = text_w("Pitch bend") + 14;
             if (dropdown((SDL_Rect){x + lw, y, w - lw, 28}, "", JB_NAMES, JB_COUNT, &joy_bend, 0)) binds_changed = 1;
         }
         y += 36;
-        text(x, y, "Push the stick to bend pads and the instrument like a", DIM);
+        text(x, y, "Push the stick to bend pads and the instrument sound like a", DIM);
         text(x, y + font_h + 2, "pitch wheel; it springs back when you let go. Set how", DIM);
         text(x, y + 2 * (font_h + 2), "far it bends with Bend range in Mixer > Track.", DIM);
         y += 3 * (font_h + 2) + 12;
+        section_end(&y);
+        }
         break;
     case 3: {
         static const char *const KEYS[][2] = {
@@ -2225,7 +2282,7 @@ int settings_content(int x, int y, int w)
         y += font_h + 4;
         text(x, y, "A small timeline sequencer.", DIM);
         y += font_h + 16;
-        y = section(x, y, w, "WHERE THINGS GO");
+        if (section_begin(x, &y, w, "WHERE THINGS GO")) {
         char dir[900];
         projects_dir(dir, sizeof dir);
         const char *rows[][2] = {{"Projects", dir}, {"Pad inputs", binds_file()}, {"Autosave", autosave_file()}};
@@ -2236,12 +2293,16 @@ int settings_content(int x, int y, int w)
             y += font_h + 8;
         }
         y += 6;
-        y = section(x, y, w, "BUILT WITH");
+        section_end(&y);
+        }
+        if (section_begin(x, &y, w, "BUILT WITH")) {
         text(x, y, "SDL2, SDL2_ttf, libsndfile, libsamplerate,", DIM);
         text(x, y + font_h + 2, "ALSA (MIDI on Linux), DejaVu fonts.", DIM);
         y += 2 * font_h + 10;
         text(x, y, "github.com/WaywardSkylark/tinydaw", TEXT);
         y += font_h + 10;
+        section_end(&y);
+        }
         break;
     }
     }
@@ -2422,7 +2483,7 @@ void top_bar(void)
     }
     int x = 10, y = 9, h = 30;
     file_btn = (SDL_Rect){x, y, 44, h};          /* the menu: files, export, settings, show */
-    tip(file_btn, "The menu: new, open, save, examples, export audio and MIDI, the mixing console, settings");
+    tip(file_btn, "The menu: project, create, export, windows and quit");
     if (button(file_btn, "", menu_open)) menu_open = !menu_open;
     for (int i = 0; i < 3; i++) fill((SDL_Rect){x + 13, y + 9 + i * 5, 18, 2}, btn_fg(menu_open));
     x += 54;
@@ -2431,14 +2492,25 @@ void top_bar(void)
     x += 58;
     if (nredo > 0) tip((SDL_Rect){x, y, 54, h}, "Redo: %s (Ctrl+Shift+Z)", redo_stack[nredo - 1].label[0] ? redo_stack[nredo - 1].label : "what was undone");
     if (button2((SDL_Rect){x, y, 54, h}, "Redo", 0, nredo > 0)) undo_redo(1);
-    x += 66;
+    x += 60;
+    line(x - 6, y + 4, x - 6, y + h - 4, sep);
+    tip((SDL_Rect){x, y, 54, h}, "Save the project (Ctrl+S)");
+    if (button((SDL_Rect){x, y, 54, h}, "Save", 0)) save_project(0);
+    x += 58;
+    tip((SDL_Rect){x, y, 66, h}, "Export audio: WAV, FLAC, MP3 and more (Ctrl+E)");
+    if (button((SDL_Rect){x, y, 66, h}, "Export", 0)) open_export();
+    x += 72;
     line(x - 6, y + 4, x - 6, y + h - 4, sep);
     tip((SDL_Rect){x, y, 72, h}, P.playing ? "Stop playing (Space)" : "Play from the playhead (Space)");
     if (button((SDL_Rect){x, y, 72, h}, P.playing ? "Stop" : "Play", P.playing)) toggle_play();
     x += 76;
     tip((SDL_Rect){x, y, 62, h}, "Loop: play the loop region over and over (L). Right-drag in the ruler to set it");
     if (button((SDL_Rect){x, y, 62, h}, "Loop", P.loop)) toggle_loop();
-    x += 72;
+    x += 68;
+    tip((SDL_Rect){x, y, 58, h}, "The piano roll: write notes for the selected note clip, or make a new one on the "
+                                 "selected track");
+    if (button((SDL_Rect){x, y, 58, h}, roll_clip >= 0 ? "Roll*" : "Roll", roll_clip >= 0)) roll_toggle();
+    x += 64;
     line(x - 6, y + 4, x - 6, y + h - 4, sep);
     bpm_rect = (SDL_Rect){x, y, 100, h};
     {                                           /* the tempo and time signature where the playhead is */
@@ -2473,9 +2545,6 @@ void top_bar(void)
         }
         x += 68;
     }
-    a4_rect = (SDL_Rect){x, y, 116, h};
-    number(a4_rect, "A4", &P.a4, 415, 466, 0.05, "%.1f Hz");   /* tuning for new sounds */
-    x += 120;
     snap_rect = (SDL_Rect){x, y, 110, h};
     tip(snap_rect, "Snap: the grid clips and notes jump to. Click for the next one, the arrow for the list; hold Shift while dragging to ignore it");
     dropdown(snap_rect, "Snap ", SNAP_NAMES, 6, &snap_i, 1);   /* click: next, arrow: list */
@@ -2814,6 +2883,7 @@ static void pop_sounds_draw(void) { pane_pop_draw(sounds_pane); }
 static void pop_theory_draw(void) { pane_pop_draw(theory_pane); }
 static void pop_pads_draw(void) { pane_pop_draw(pads_pane); }
 static void pop_drums_draw(void) { pane_pop_draw(drums_pane); }
+static void pop_plugins_draw(void) { pane_pop_draw(plugins_pane); }
 static void pop_mixer_draw(void) { pane_pop_draw(mixer_pane); }
 static void pop_visual_draw(void) { pane_pop_draw(vis_pane); }
 static void pop_settings_draw(void) { pane_pop_draw(settings_pane); }
@@ -2822,15 +2892,16 @@ static void pop_settings_draw(void) { pane_pop_draw(settings_pane); }
  * the minimums keep their contents readable) */
 static const struct { int pop; const char *title; int w, h, minw, minh; } PANE_WIN[RI_COUNT] = {
     {POP_SOUNDS, "Create - tinydaw", 520, 720, 380, 420},
-    {POP_THEORY, "Theory - tinydaw", 500, 720, 380, 420},
-    {POP_PADS, "Pads - tinydaw", 520, 700, 400, 420},
-    {POP_DRUMS, "Drums - tinydaw", 640, 720, 520, 460},
     {POP_MIXPANE, "Mixer - tinydaw", 560, 760, 420, 480},
+    {POP_DRUMS, "Drums - tinydaw", 640, 720, 520, 460},
+    {POP_PLUGINS, "Plugins - tinydaw", 660, 720, 460, 420},
+    {POP_PADS, "Pads - tinydaw", 520, 700, 400, 420},
+    {POP_THEORY, "Theory - tinydaw", 500, 720, 380, 420},
     {POP_VISUAL, "Visual - tinydaw", 500, 700, 380, 400},
     {POP_SETTINGS, "Settings - tinydaw", 500, 700, 380, 420},
 };
-static void (*const PANE_POP_DRAW[RI_COUNT])(void) = {pop_sounds_draw, pop_theory_draw, pop_pads_draw, pop_drums_draw,
-                                                      pop_mixer_draw,  pop_visual_draw, pop_settings_draw};
+static void (*const PANE_POP_DRAW[RI_COUNT])(void) = {pop_sounds_draw, pop_mixer_draw, pop_drums_draw, pop_plugins_draw,
+                                                      pop_pads_draw, pop_theory_draw, pop_visual_draw, pop_settings_draw};
 
 void pane_pop_open(int ri)        /* opens this page's window, or raises it */
 {

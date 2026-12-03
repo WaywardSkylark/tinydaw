@@ -17,6 +17,15 @@ void pop_close(int k)
         drag.kind = D_NONE;
         drag_pop = -1;
     }
+    if (dd_pop == k) {                      /* a list opened here can't outlive the window */
+        dd.open = 0;
+        dd.changed_for = NULL;
+        dd_pop = -1;
+    }
+    if (cm_pop == k) {
+        cm.open = 0;
+        cm_pop = -1;
+    }
     text_forget(pw->ren);
     SDL_DestroyRenderer(pw->ren);
     SDL_DestroyWindow(pw->win);
@@ -66,6 +75,7 @@ static const char *pop_label(int k)
     case POP_THEORY: return "Theory window";
     case POP_PADS: return "Pads window";
     case POP_DRUMS: return "Drums window";
+    case POP_PLUGINS: return "Plugins window";
     case POP_MIXPANE: return "Mixer window";
     case POP_VISUAL: return "Visual window";
     case POP_SETTINGS: return "Settings window";
@@ -100,7 +110,12 @@ void pop_pass(int k, void (*draw)(void))
     SDL_SetRenderDrawColor(ren, BG.r, BG.g, BG.b, 255);
     SDL_RenderClear(ren);
     ntlog = 0;
+    pass_pop = k;                           /* menus opened in this pass belong to this window */
+    if (dd.open && dd_pop == k) dd_input();  /* take a click on an open list before any widget */
     draw();
+    if (dd.open && dd_pop == k) dd_draw();   /* and draw it over this window's own contents */
+    if (cm.open && cm_pop == k) cm_draw();
+    pass_pop = -1;
     if (pw->win) tip_draw(k);
     tcheck_report(pop_label(k));
     if (pw->win) {
@@ -360,7 +375,7 @@ void editor_draw(void)
     static double st_b, len_b, off_ms;
     if (lib) {                                   /* which part of the sound is kept */
         static double from_ms, len_ms;
-        y = section(x, y, w, "THE PART TO KEEP");
+        if (section_begin(x, &y, w, "THE PART TO KEEP")) {
         if (!(drag.kind == D_NUM && drag.num == &from_ms) && !(numedit.active && numedit.v == &from_ms)) from_ms = c->offset * 1000.0 / SR;
         if (!(drag.kind == D_NUM && drag.num == &len_ms) && !(numedit.active && numedit.v == &len_ms)) len_ms = c->length * 1000.0 / SR;
         number((SDL_Rect){x, y, tw, 26}, "From", &from_ms, 0, s->frames * 1000.0 / SR, 2, "%.0f ms");
@@ -381,7 +396,9 @@ void editor_draw(void)
             editor_view_clip();
         }
         y += 42;
-        y = section(x, y, w, "VELOCITY LAYERS AND ROUND-ROBINS");
+        section_end(&y);
+        }
+        if (section_begin(x, &y, w, "VELOCITY LAYERS AND ROUND-ROBINS")) {
         {                                        /* on the library sound itself */
             int b = sample_base(&P, c->sample);
             Sample *bs = &P.samples[b];
@@ -438,11 +455,13 @@ void editor_draw(void)
                     status("Library is full");
             }
             y += 34;
-            text(x, y, "Drum patterns, note clips, pads and MIDI keys pick a layer by how hard each hit is.", DIM);
+            text(x, y, "Drum patterns, note clips, pads and MIDI input pick a layer by how hard each hit is.", DIM);
             y += font_h + 14;
         }
+        section_end(&y);
+        }
     } else {
-    y = section(x, y, w, "WHERE IT PLAYS");
+    if (section_begin(x, &y, w, "WHERE IT PLAYS")) {
     if (!(drag.kind == D_NUM && drag.num == &st_b) && !(numedit.active && numedit.v == &st_b)) st_b = c->start / bf + 1;
     if (!(drag.kind == D_NUM && drag.num == &len_b) && !(numedit.active && numedit.v == &len_b)) len_b = c->length / bf;
     if (!(drag.kind == D_NUM && drag.num == &off_ms) && !(numedit.active && numedit.v == &off_ms)) off_ms = c->offset * 1000.0 / SR;
@@ -469,9 +488,10 @@ void editor_draw(void)
     if (button((SDL_Rect){x + tw - 60, y, 28, 26}, "<", 0) && c->track > 0) c->track--;
     if (button((SDL_Rect){x + tw - 28, y, 28, 26}, ">", 0) && c->track < P.ntracks - 1) c->track++;
     y += 40;
+    section_end(&y);
     }
 
-    y = section(x, y, w, "HOW IT SOUNDS");
+    if (section_begin(x, &y, w, "HOW IT SOUNDS")) {
     fnumber((SDL_Rect){x, y, tw, 26}, "Gain", &c->gain_db, -36, 12, 0.05, "%+.1f dB");
     static double semis;
     if (!(drag.kind == D_NUM && drag.num == &semis) && !(numedit.active && numedit.v == &semis)) semis = clip_semis(c);
@@ -501,6 +521,9 @@ void editor_draw(void)
         }
     }
     y += 42;
+    section_end(&y);
+    }
+    }
 
     if (lib) {                                   /* a library sound's actions */
         static const char *const LACT[4] = {"Play it", "Normalize (peak -1 dB)", "Save as a new sound", "Put on the timeline"};

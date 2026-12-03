@@ -407,7 +407,8 @@ int main(int argc, char **argv)
             sscanf(getenv("TINYDAW_SHOT_PANEL"), "%d:%d", &pn, &sub);
             for (int i = 0; i < RI_COUNT; i++) *RAIL_FLAG[i] = 0;
             if (pn >= 0 && pn < RI_COUNT) open_panel(pn);
-            int *subs[RI_COUNT] = {&sounds_sub, &theory_tab, &pads_sub, &drum_mode, &mixer_sub, &vis_sub, &settings_sub};
+            int *subs[RI_COUNT] = {&sounds_sub, &mixer_sub, &drum_mode, &plugins_sub, &pads_sub, &theory_tab,
+                                   &vis_sub, &settings_sub};
             if (pn >= 0 && pn < RI_COUNT) *subs[pn] = sub;
             if (pn == RI_THEORY) {                 /* show the badge as if three sounds were added */
                 lib_badge = 3;

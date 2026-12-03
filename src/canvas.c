@@ -407,7 +407,7 @@ void canvas_draw(void)
         note_name(hi, b, sizeof b);
         ny = wrapped(16, hy, W - 32,
                      "Draw a line: left to right is time, up and down is pitch. Let go to make a note clip.", TEXT);
-        snprintf(buf, sizeof buf, "Snap: %s   Instrument: %s   Pitches: %s to %s",
+        snprintf(buf, sizeof buf, "Snap: %s   Instrument sound: %s   Pitches: %s to %s",
                  SNAP_NAMES[snap_i], P.inst_sample >= 0 && P.inst_sample < P.nsamples
                      ? P.samples[sample_base(&P, P.inst_sample)].name : "a plain saw", a, b);
         text_clip(cv_rect(16, ny + 2, W - 32, font_h + 4), 16, ny + 2, buf, DIM);

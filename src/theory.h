@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: music theory tables and helpers for the Theory pane. No UI, no audio. */
 #ifndef THEORY_H
 #define THEORY_H

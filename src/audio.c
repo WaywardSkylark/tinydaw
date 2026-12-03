@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw audio engine: sample storage, tone generation, file import, sample-rate changes,
  * mixing and export. libsndfile reads and writes files; libsamplerate converts rates. */
 #include "daw.h"

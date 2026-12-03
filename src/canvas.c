@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: the drawing canvas: a freehand stroke that becomes music. */
 #include "ui.h"
 

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: Standard MIDI Files (.mid). Reading turns each track (or, in a single-track file, each
  * channel) into a list of notes in beats; writing makes a type-1 file with a tempo track and one
  * track per list of notes. Positions are in beats (quarter notes) on both sides: the caller turns

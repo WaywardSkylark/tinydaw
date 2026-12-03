@@ -56,3 +56,7 @@ chords, drum patterns and a mix, so you can open one to see how it's made.
 
 - [The manual](docs/manual.md) covers every panel, shortcut and option.
 - [For developers](docs/developers.md) covers the code layout, the self-test and Windows builds.
+
+## License
+
+MIT — see [LICENSE](LICENSE). Third-party components and how they are linked: [THIRD_PARTY.md](THIRD_PARTY.md).

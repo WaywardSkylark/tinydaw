@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: the Generator's synth and its genre presets.
  *
  * One voice: up to seven detuned copies of a main oscillator, a second oscillator a set interval

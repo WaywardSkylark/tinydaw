@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw project files (.tdaw): a small line-based text format.
  *
  * Sounds are stored as recipes, not audio: generated tones, chords, drum loops and the waves drawn

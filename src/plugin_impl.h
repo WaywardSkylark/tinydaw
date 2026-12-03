@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: what plugin.c shares with the format hosts (plug_clap.c, plug_vst3.c). Not for the rest. */
 #ifndef PLUGIN_IMPL_H
 #define PLUGIN_IMPL_H

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: plugins, the part both formats share: finding them, the parameter cache, queued notes and
  * parameter changes, audio in pieces, timers and file descriptors, and windows. See plugin.h. */
 #include "plugin_impl.h"

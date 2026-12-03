@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: the chord track and the song's key. No UI, no audio: the timeline draws and edits
  * these, and whatever writes a part from the chords (a pad, a bassline, a melody) reads them. */
 #include "daw.h"

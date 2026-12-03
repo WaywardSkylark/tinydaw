@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: pads, live input, the library, the Generator, the Singer, tones. */
 #include "ui.h"
 #include <SDL_syswm.h>

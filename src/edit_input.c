@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: dragging and the keyboard. */
 #include "ui.h"
 

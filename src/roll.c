@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: the piano roll and the timeline. */
 #include "ui.h"
 

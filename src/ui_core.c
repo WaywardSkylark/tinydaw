@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: colours, text, input, layout, project edits, the metronome and the widgets. */
 #include "ui.h"
 

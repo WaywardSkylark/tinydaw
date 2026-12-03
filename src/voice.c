@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: the Singer. Words sung on notes.
  *
  * Each syllable is spoken by eSpeak NG, a free speech synthesizer that tinydaw runs as a separate

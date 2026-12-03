@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: the chord track, Create > Parts and the timeline. */
 #include "ui.h"
 

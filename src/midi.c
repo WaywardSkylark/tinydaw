@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw MIDI input. On Linux a thread waits on the ALSA sequencer, connects itself to every MIDI
  * output port (including ones plugged in later) and reports notes and controller presses. */
 #include "midi.h"

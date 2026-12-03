@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: audio devices, the microphone and the demo. */
 #include "ui.h"
 

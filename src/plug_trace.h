@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: checking every host<->plugin call against docs/plugin-contract.md (a debug build: make TRACE=1).
  * TR() goes before a call into a plugin, TR_IN() at the top of a call into tinydaw. Each call is logged
  * (lock-free, so the audio thread can log too) and checked: on the right thread, in the right state. */

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: what the interface modules share (types, globals, functions). Made by splitting the old
  * main.c; each module includes this and defines its own part. Not for the engine files. */
 #ifndef TINYDAW_UI_H

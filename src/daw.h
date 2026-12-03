@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: shared types for the audio engine (audio.c) and the UI (main.c). */
 #ifndef DAW_H
 #define DAW_H

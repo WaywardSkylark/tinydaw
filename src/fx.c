@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw mixer: clips and live voices, through each track's effects, into the shared delay
  * and reverb. Playback and export both run through here, so an exported file sounds exactly
  * like what you heard.

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: loudness the way streaming services measure it (ITU-R BS.1770 / EBU R128).
  *
  * The sound is K-weighted (a gentle high shelf, and a high-pass that ignores rumble), squared and

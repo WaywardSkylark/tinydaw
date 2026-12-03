@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw's show scenes: sacred geometry and shaders.
  *
  * The geometry scenes draw glowing lines by stamping soft points along them into an RGB

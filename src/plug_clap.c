@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: CLAP plugins (the headers are in third_party/clap, MIT). See plugin_impl.h for the interface. */
 #include "plugin_impl.h"
 

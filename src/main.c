@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: fonts and main(). */
 #include "ui.h"
 

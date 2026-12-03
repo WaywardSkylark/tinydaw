@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: --stress-plugins SECONDS, a developer's tool. Real plugins (found through CLAP_PATH and VST3_PATH)
  * on six tracks, playing a loop, while the interface does what a busy user would: drags their parameters
  * every frame, saves their state every second and the song every few. The audio callback's timing is

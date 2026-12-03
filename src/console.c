@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: mixing: faders, strips and the console. */
 #include "ui.h"
 

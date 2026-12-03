@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: the visualizer and the full-screen show. */
 #include "ui.h"
 

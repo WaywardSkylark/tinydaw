@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: VST3 plugins, through Steinberg's C API (third_party/vst3, BSD-style licence). See plugin_impl.h.
  * VST3 is COM-like: everything is an object with a table of functions, and the host has to provide a few of
  * its own (the host application, parameter changes, events, streams, the window frame, the run loop).

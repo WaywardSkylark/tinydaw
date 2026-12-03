@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: pitch bends drawn over clips. A clip's curve is in seconds from its origin (where its
  * sound or pattern starts on the timeline), so it stays put when the clip is moved, trimmed or split.
  *

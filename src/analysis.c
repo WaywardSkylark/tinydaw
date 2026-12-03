@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw analysis: the spectrum behind the analyzer and the visual show. */
 #include "daw.h"
 

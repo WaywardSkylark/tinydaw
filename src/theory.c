@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: music theory tables and helpers. */
 #include "theory.h"
 

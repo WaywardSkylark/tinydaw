@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: MIDI input from every connected MIDI device (ALSA sequencer). */
 #ifndef MIDI_H
 #define MIDI_H

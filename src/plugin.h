@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: hosting plugins, CLAP (plug_clap.c) and VST3 (plug_vst3.c), behind one interface (plugin.c).
  * docs/plugin-contract.md says which thread may call what. In short: the main thread opens, closes,
  * saves and shows them; whatever thread holds the audio role (plug_audio_enter) processes them; the two

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: reading and writing Standard MIDI Files. Notes are in beats (quarter notes). */
 #ifndef MIDIFILE_H
 #define MIDIFILE_H

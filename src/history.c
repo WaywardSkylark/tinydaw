@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: undo and redo. */
 #include "ui.h"
 

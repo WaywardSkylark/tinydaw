@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: project files, file dialogs, recent projects, the project browser. */
 #include "ui.h"
 

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: the rail and panels, the mixer pane, automation lanes and note clips. */
 #include "ui.h"
 

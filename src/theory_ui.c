@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: the Theory pane and the genre beats. */
 #include "ui.h"
 

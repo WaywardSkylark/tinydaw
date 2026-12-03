@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: the few things that differ between Linux and Windows. Everything else in the
  * program is plain C plus SDL, libsndfile and libsamplerate, which run on both. */
 #ifndef COMPAT_H

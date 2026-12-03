@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* tinydaw: parts written from the chord track. No UI, no audio: given the song's chords and key,
  * these write the notes of a chord part, a bassline or a melody, and turn a bar of a drum pattern
  * into a fill. The same seed always writes the same part, so "try another" is just the next seed. */

@@ -399,6 +399,71 @@ int sample_generate_notes(Project *p, const GenParams *g, const int *notes, int 
     return idx;
 }
 
+/* A cycle drawn on the canvas, played as a tone: the stroke is one period of the oscillator, read
+ * with a straight line between its points, and everything else (pitch, length, envelope, volume)
+ * comes from the Generator's own settings. The middle of the canvas is silence, so the shape's
+ * offset is taken out first: a stroke that sits high still sings rather than thumping. */
+float *render_drawn(const GenParams *g, double bpm, const float *cycle, int ncycle, long *frames)
+{
+    *frames = 0;
+    if (!cycle || ncycle < 2) return NULL;
+    long n = (long)(g->beats * 60.0 / bpm * SR);
+    if (n < 16) n = 16;
+    float *d = malloc((size_t)n * 2 * sizeof(float));
+    if (!d) return NULL;
+    float *shape = malloc((size_t)ncycle * sizeof(float));
+    if (!shape) {
+        free(d);
+        return NULL;
+    }
+    double mean = 0;
+    for (int k = 0; k < ncycle; k++) mean += cycle[k];
+    mean /= ncycle;
+    for (int k = 0; k < ncycle; k++) shape[k] = (float)(cycle[k] - mean);
+    double freq = (g->a4 > 0 ? g->a4 : 440.0) * pow(2.0, (g->note - 69) / 12.0), dt = freq / SR, phase = 0;
+    long attack = (long)(g->attack_ms * SR / 1000), release = (long)(g->release_ms * SR / 1000);
+    if (attack + release > n) {                  /* keep both ramps inside the sound */
+        double k = (double)n / (attack + release);
+        attack = (long)(attack * k);
+        release = (long)(release * k);
+    }
+    for (long i = 0; i < n; i++) {
+        double x = phase * ncycle, k0 = floor(x), f = x - k0;
+        int a = (int)k0 % ncycle, b = (a + 1) % ncycle;
+        double s = shape[a] + (shape[b] - shape[a]) * f;
+        double env = 1.0;
+        if (attack > 0 && i < attack) env = (double)i / attack;
+        if (release > 0 && i >= n - release) env = fmin(env, (double)(n - 1 - i) / release);
+        float v = (float)(s * env * g->volume);
+        d[2 * i] = v;
+        d[2 * i + 1] = v;
+        phase += dt;
+        if (phase >= 1.0) phase -= 1.0;
+    }
+    free(shape);
+    *frames = n;
+    return d;
+}
+
+int sample_generate_wave(Project *p, const GenParams *g, const float *cycle, int ncycle, const char *name)
+{
+    if (ncycle < 2) return -1;
+    if (ncycle > DRAWN_POINTS) ncycle = DRAWN_POINTS;
+    long len;
+    float *d = render_drawn(g, p->bpm, cycle, ncycle, &len);
+    if (!d) return -1;
+    int idx = sample_add(p, name, d, len);
+    if (idx >= 0) {
+        Sample *s = &p->samples[idx];
+        s->drawn = 1;
+        s->gen = *g;
+        s->gen_bpm = p->bpm;
+        s->ncycle = ncycle;
+        memcpy(s->cycle, cycle, (size_t)ncycle * sizeof(float));
+    }
+    return idx;
+}
+
 /* ---------------------------------------------------------------- drum loops */
 
 /* One drum hit (mono) for a lane, synthesized at the project rate. */
@@ -707,6 +772,10 @@ static float *variant_render(const Sample *s, int semis, int reverse, double str
         SynthSound q = s->syn;
         q.note += semis;
         d = render_synth(&q, &n);
+    } else if (s->drawn) {                       /* the drawn shape, made again at the new pitch */
+        GenParams g = s->gen;
+        g.note += semis;
+        d = render_drawn(&g, s->gen_bpm, s->cycle, s->ncycle, &n);
     } else if (s->generated && !s->is_beat && s->gen.wave < WAVE_KICK) {
         GenParams g = s->gen;
         if (s->nchord) {
@@ -790,7 +859,7 @@ int sample_variant_ex(Project *p, int src, int semis, int reverse, double stretc
 static int remake_at_bpm(Project *p, int s, double bpm)
 {
     const Sample *b = &p->samples[s];
-    int kind = b->vocal ? 3 : b->is_beat == 1 ? 1 : b->generated && !b->is_beat && b->gen.wave < WAVE_KICK ? 2 : 0;
+    int kind = b->drawn ? 4 : b->vocal ? 3 : b->is_beat == 1 ? 1 : b->generated && !b->is_beat && b->gen.wave < WAVE_KICK ? 2 : 0;
     if (!kind) return -1;
     for (int i = 0; i < p->nsamples; i++) {      /* made at this tempo already? */
         const Sample *o = &p->samples[i];
@@ -805,6 +874,9 @@ static int remake_at_bpm(Project *p, int s, double bpm)
         } else if (kind == 2 && o->generated && !o->is_beat && fabs(o->gen_bpm - bpm) < 1e-6 &&
                    !memcmp(&o->gen, &b->gen, sizeof o->gen) && o->nchord == b->nchord &&
                    !memcmp(o->chord, b->chord, sizeof o->chord)) {
+            return i;
+        } else if (kind == 4 && o->drawn && fabs(o->gen_bpm - bpm) < 1e-6 && o->ncycle == b->ncycle &&
+                   !memcmp(&o->gen, &b->gen, sizeof o->gen) && !memcmp(o->cycle, b->cycle, sizeof o->cycle)) {
             return i;
         }
     }
@@ -822,6 +894,9 @@ static int remake_at_bpm(Project *p, int s, double bpm)
         if (kind == 1) {
             BeatSpec spec = b->beat;
             idx = sample_generate_beat(p, &spec, b->beat_mask, name);
+        } else if (kind == 4) {
+            GenParams g = b->gen;
+            idx = sample_generate_wave(p, &g, b->cycle, b->ncycle, name);
         } else if (b->nchord) {
             GenParams g = b->gen;
             int chord[6];
@@ -852,7 +927,7 @@ int sample_at_tempo(Project *p, int s, double ratio)
         int nb = remake_at_bpm(p, base, b->voc.bpm / ratio);
         return nb < 0 ? -1 : sample_variant_ex(p, nb, semis, rev, st);
     }
-    if (b->is_beat == 1 || (b->generated && !b->is_beat && b->gen.wave < WAVE_KICK)) {
+    if (b->is_beat == 1 || b->drawn || (b->generated && !b->is_beat && b->gen.wave < WAVE_KICK)) {
         int nb = remake_at_bpm(p, base, b->gen_bpm / ratio);
         return nb < 0 ? -1 : sample_variant_ex(p, nb, semis, rev, st);
     }
@@ -889,6 +964,7 @@ int project_set_rate(Project *p, int rate, char *msg, size_t msglen)
         else if (s->vocal) nd = render_vocal(&s->voc, &nf, err, sizeof err);
         else if (s->is_beat == 2) nd = render_hit(&s->beat, s->beat_mask, &nf);
         else if (s->is_beat) nd = render_beat(&s->beat, s->beat_mask, s->gen_bpm, &nf);
+        else if (s->drawn) nd = render_drawn(&s->gen, s->gen_bpm, s->cycle, s->ncycle, &nf);
         else if (s->generated && s->nchord) nd = render_notes(&s->gen, s->gen_bpm, s->chord, s->nchord, &nf);
         else if (s->generated) nd = render_gen(&s->gen, s->gen_bpm, &nf);
         else if (s->path[0]) nd = load_file(s->path, &nf, err, sizeof err);

@@ -611,6 +611,7 @@ void key(SDL_Keysym k)
     case SDLK_F2: open_panel(RI_PADS); break;
     case SDLK_F3: open_panel(RI_MIXER); break;
     case SDLK_F4: open_panel(RI_VISUAL); break;
+    case SDLK_F6: canvas_open(); break;
     case SDLK_F11: show_toggle(); break;
     case SDLK_PAGEUP:
     case SDLK_PAGEDOWN: {               /* scroll the open pane, or the library */

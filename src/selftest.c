@@ -48,6 +48,32 @@ void ed_sim(int x, int y, int press, int release)
     editor_frame();
 }
 
+/* the drawing canvas's mouse, for the self-test: one canvas frame */
+static void cv_sim(int x, int y, int press, int release)
+{
+    PopIn *in = &pops[POP_CANVAS].in;
+    in->mx = x;
+    in->my = y;
+    in->lpress = press;
+    in->lrel = release;
+    if (press) in->ldown = 1;
+    if (release) in->ldown = 0;
+    canvas_frame();
+}
+
+static void cv_drag(int x0, int y0, int x1, int y1)
+{
+    cv_sim(x0, y0, 1, 0);
+    for (int i = 1; i <= 16; i++) cv_sim(x0 + (x1 - x0) * i / 16, y0 + (y1 - y0) * i / 16, 0, 0);
+    cv_sim(x1, y1, 0, 1);
+}
+
+static void cv_click(int x, int y)
+{
+    cv_sim(x, y, 1, 0);
+    cv_sim(x, y, 0, 1);
+}
+
 int failures;
 
 void check(int ok, const char *what)
@@ -5868,6 +5894,119 @@ int selftest(void)
         for (int i = 0; i < (int)(sizeof PAGES / sizeof PAGES[0]); i++) closed &= pops[PAGES[i].pop].win == NULL;
         check(closed, "the pane windows are all closed and the main window still frames");
         if (!pads_was && pads_open) open_panel(RI_PADS);   /* leave the panels as the block found them */
+    }
+
+    /* ---- draw your music: a stroke makes a note clip, another makes a sound */
+    {
+        new_project();
+        snap_i = 5;                                  /* 1/16: the canvas quantizes to Snap */
+        sel_track = 1;
+        P.playhead = 0;
+        frame();
+        canvas_open();
+        check(pops[POP_CANVAS].win != NULL, "the drawing canvas opens in a window of its own");
+        if (pops[POP_CANVAS].win) {
+            PopIn *in = &pops[POP_CANVAS].in;
+            in->mx = in->my = -100;
+            canvas_frame();
+            Uint32 corner = 0;
+            int ow = 0, oh = 0;
+            SDL_GetRendererOutputSize(pops[POP_CANVAS].ren, &ow, &oh);
+            SDL_Rect at = {ow - 2, oh - 2, 1, 1};
+            int got = SDL_RenderReadPixels(pops[POP_CANVAS].ren, &at, SDL_PIXELFORMAT_ARGB8888, &corner, 4);
+            check(got == 0 && corner == ((Uint32)PANEL.a << 24 | PANEL.r << 16 | PANEL.g << 8 | PANEL.b),
+                  "the canvas draws its own pass, filling the window");
+            check(cv_mode == CANVAS_ROLL && cv_area.w > 0 && cv_area.h > 0,
+                  "it starts in piano-roll mode with a canvas laid out");
+
+            /* a rising stroke across the left two thirds: a new clip with quantized notes */
+            int n0 = P.nclips, notes0 = P.nnotes;
+            cv_drag(cv_area.x + cv_area.w / 6, cv_area.y + cv_area.h * 3 / 4,
+                    cv_area.x + cv_area.w * 2 / 3, cv_area.y + cv_area.h / 3);
+            int c = P.nclips > n0 ? P.nclips - 1 : -1;
+            check(P.nclips == n0 + 1 && c >= 0 && P.clips[c].track == 1 && P.clips[c].start == 0 &&
+                      P.clips[c].pattern > 0,
+                  "a piano-roll stroke makes a new note clip on the selected track at the playhead");
+            int added = P.nnotes > notes0, quant = P.nnotes > notes0, inrange = P.nnotes > notes0, own = 1;
+            int lo = P.inst_root - 12, hi = P.inst_root + 23;
+            if (lo < 0) lo = 0;
+            if (hi > 127) hi = 127;
+            for (int i = notes0; i < P.nnotes; i++) {
+                const Note *nt = &P.notes[i];
+                long abs = P.clips[c].start + nt->start;
+                own &= nt->pattern == P.clips[c].pattern;
+                quant &= grid_snap(abs, quant_grid()) == abs && nt->length > 0;
+                inrange &= nt->note >= lo && nt->note <= hi;
+            }
+            check(added && own, "and it holds the stroke's notes, all of its own pattern");
+            check(quant, "the notes land on the snap grid, each with a length");
+            check(inrange, "and stay within the canvas's pitch range");
+            check(roll_clip == c, "the new clip opens in the piano roll");
+            check(P.clips[c].length >= bar_len_at(0) && P.clips[c].length <= 2 * bar_len_at(0),
+                  "the clip is one or two bars long");
+            roll_close();
+            cv_click(cv_undo_r.x + cv_undo_r.w / 2, cv_undo_r.y + cv_undo_r.h / 2);
+            check(P.nclips == n0 && P.nnotes == notes0 && roll_clip < 0,
+                  "Undo last stroke takes the drawn clip and its notes back");
+
+            /* even on the bar grid, a stroke at the far end keeps the clip at two bars */
+            snap_i = 1;
+            cv_drag(cv_area.x + cv_area.w - 20, cv_area.y + cv_area.h / 2, cv_area.x + cv_area.w - 2,
+                    cv_area.y + cv_area.h / 2);
+            int c2 = P.nclips > n0 ? P.nclips - 1 : -1;
+            check(c2 >= 0 && P.clips[c2].length <= 2 * bar_len_at(0),
+                  "a stroke at the far end still makes a clip of no more than two bars");
+            roll_close();
+            cv_click(cv_undo_r.x + cv_undo_r.w / 2, cv_undo_r.y + cv_undo_r.h / 2);
+            snap_i = 5;
+            check(P.nclips == n0, "and Undo last stroke takes that one back too");
+
+            /* waveform mode: a diagonal stroke becomes one cycle of a new sound */
+            cv_click(cv_mode_r[1].x + cv_mode_r[1].w / 2, cv_mode_r[1].y + cv_mode_r[1].h / 2);
+            check(cv_mode == CANVAS_WAVE, "the Waveform button switches the canvas to waveform mode");
+            int ns0 = P.nsamples;
+            cv_click(cv_area.x + cv_area.w / 2, cv_area.y + cv_area.h / 2);
+            cv_drag(cv_area.x + 2, cv_area.y + cv_area.h / 2, cv_area.x + cv_area.w - 3, cv_area.y + cv_area.h / 2);
+            check(P.nsamples == ns0, "a click or a flat line makes no sound: a waveform needs a height");
+            cv_drag(cv_area.x + 2, cv_area.y + cv_area.h / 4, cv_area.x + cv_area.w - 3, cv_area.y + cv_area.h * 3 / 4);
+            int s = P.nsamples > ns0 ? P.nsamples - 1 : -1;
+            float peak = 0;
+            if (s >= 0)
+                for (long i = 0; i < P.samples[s].frames; i++) peak = fmaxf(peak, fabsf(P.samples[s].data[2 * i]));
+            check(s >= 0 && P.samples[s].drawn && P.samples[s].frames > 0 && peak > 0.01f,
+                  "a waveform stroke makes a non-silent sound in the library");
+            check(s >= 0 && P.samples[s].ncycle > 1 && P.samples[s].gen.beats > 0,
+                  "and it keeps the drawn cycle and the Generator's settings as its recipe");
+
+            /* the recipe saves and opens again (the .tdaw stays its small line-based self) */
+            char tp[1100], msg2[256];
+            const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+            snprintf(tp, sizeof tp, "%s/tinydaw-canvas-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
+            int saved = project_save(&P, tp, msg2, sizeof msg2) == 0;
+            Project *q = malloc(sizeof *q);
+            saved = saved && project_load(q, tp, msg2, sizeof msg2) == 0;
+            int same = saved && s >= 0 && q->nsamples == P.nsamples && q->samples[s].drawn &&
+                       q->samples[s].frames == P.samples[s].frames &&
+                       !memcmp(q->samples[s].data, P.samples[s].data, (size_t)P.samples[s].frames * 2 * sizeof(float));
+            check(same, "the drawn sound saves and opens again, sample for sample");
+            if (saved) project_free(q);
+            free(q);
+            remove(tp);
+
+            cv_click(cv_undo_r.x + cv_undo_r.w / 2, cv_undo_r.y + cv_undo_r.h / 2);
+            check(s >= 0 && s < P.nsamples && P.samples[s].removed,
+                  "Undo last stroke takes the drawn sound out of the library");
+            cv_drag(cv_area.x + 2, cv_area.y + cv_area.h / 2, cv_area.x + cv_area.w - 3, cv_area.y + cv_area.h / 2);
+            check(cv_n > 0, "a stroke can be redrawn after an undo");
+            cv_click(cv_clear_r.x + cv_clear_r.w / 2, cv_clear_r.y + cv_clear_r.h / 2);
+            check(cv_n == 0, "Clear wipes the stroke from the canvas");
+
+            canvas_close();
+            check(pops[POP_CANVAS].win == NULL, "the canvas window closes");
+            frame();
+            check(pops[POP_CANVAS].win == NULL && W > 0 && H > 0, "and the main window still frames after it");
+        }
+        new_project();
     }
 
     printf("%d failed\n", failures);

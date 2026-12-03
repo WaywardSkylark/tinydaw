@@ -619,6 +619,50 @@ int main(int argc, char **argv)
                 return ok ? 0 : 1;
             }
         }
+        if (getenv("TINYDAW_SHOT_CANVAS")) {     /* the drawing canvas, with a stroke drawn on it */
+            const char *cvw = getenv("TINYDAW_SHOT_CANVAS");   /* "wave": waveform mode */
+            int wave = !strcmp(cvw, "wave");
+            canvas_open();
+            if (pops[POP_CANVAS].win) {
+                if (wave) cv_mode = CANVAS_WAVE;
+                canvas_frame();                  /* lay the window out once */
+                PopIn *in = &pops[POP_CANVAS].in;
+                int x0 = cv_area.x + 10, x1 = cv_area.x + cv_area.w - 10;
+                int y0 = cv_area.y + cv_area.h * 2 / 5, y1 = cv_area.y + cv_area.h * 3 / 5;
+                in->mx = x0;
+                in->my = y0;
+                in->lpress = in->ldown = 1;
+                canvas_frame();
+                for (int k = 1; k <= 24; k++) {
+                    in->mx = x0 + (x1 - x0) * k / 24;
+                    in->my = wave ? cv_area.y + cv_area.h / 2 + (int)(sinf(k * 0.6f) * cv_area.h / 3)
+                                  : y1 + (y0 - y1) * k / 24;
+                    canvas_frame();
+                }
+                in->mx = x1;
+                in->lrel = 1;
+                in->ldown = 0;
+                canvas_frame();
+                canvas_frame();
+                SDL_Renderer *m = ren;
+                int ew, eh, ow, oh, sw = W, sh = H;
+                ren = pops[POP_CANVAS].ren;
+                logical_size(ren, &ew, &eh);
+                SDL_GetRendererOutputSize(ren, &ow, &oh);
+                W = ew;
+                H = eh;
+                canvas_frame();                  /* draw it once more and keep the pixels */
+                SDL_Surface *es = SDL_CreateRGBSurfaceWithFormat(0, ow, oh, 32, SDL_PIXELFORMAT_ARGB8888);
+                SDL_RenderReadPixels(ren, NULL, SDL_PIXELFORMAT_ARGB8888, es->pixels, es->pitch);
+                int ok = SDL_SaveBMP(es, shot) == 0;
+                SDL_FreeSurface(es);
+                ren = m;
+                W = sw;
+                H = sh;
+                SDL_Quit();
+                return ok ? 0 : 1;
+            }
+        }
         for (int i = 0; i < 2; i++) frame();
         int ow, oh;
         SDL_GetRendererOutputSize(ren, &ow, &oh);
@@ -685,6 +729,11 @@ int main(int argc, char **argv)
                     } else {
                         lrel = 1;
                         ldown = 0;
+                        for (int i = 0; i < NPOPS; i++)      /* a press that started in a pop-out, let go outside it */
+                            if (pops[i].in.ldown) {
+                                pops[i].in.lrel = 1;
+                                pops[i].in.ldown = 0;
+                            }
                     }
                 }
                 break;
@@ -718,6 +767,7 @@ int main(int argc, char **argv)
                 if (pop_of(e.key.windowID) >= 0) {      /* a pop-out: Esc closes it, the rest as usual */
                     if (e.key.keysym.sym == SDLK_ESCAPE) {
                         if (pop_of(e.key.windowID) == POP_EDITOR) editor_close();
+                        else if (pop_of(e.key.windowID) == POP_CANVAS) canvas_close();
                         else pop_close(pop_of(e.key.windowID));
                         break;
                     }
@@ -741,6 +791,7 @@ int main(int argc, char **argv)
                 if (e.window.event == SDL_WINDOWEVENT_CLOSE) {   /* with two windows, there's no SDL_QUIT */
                     int k = pop_of(e.window.windowID);
                     if (k == POP_EDITOR) editor_close();
+                    else if (k == POP_CANVAS) canvas_close();
                     else if (k >= 0) pop_close(k);
                     else if (SDL_AtomicGet(&fd_state) == 0) request(ACT_QUIT, NULL);
                     break;
@@ -774,6 +825,7 @@ int main(int argc, char **argv)
         editor_frame();
         mixwin_frame();
         pane_pops_frame();
+        canvas_frame();
         if (quit_now) running = 0;
         if (!(flags & SDL_RENDERER_PRESENTVSYNC)) SDL_Delay(8);
     }

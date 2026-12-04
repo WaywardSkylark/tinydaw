@@ -69,7 +69,8 @@ run `./install-deck.sh` again.
 
 ## What you need
 
-- Python 3.8 or newer for the CLI and generator.
+- Python 3.8 or newer for the Python CLI and generator.
+- For the C generator: a C11 compiler (`cc`) and `make`; no Python or numpy.
 - `numpy`, but only to play or to use the deck. Generating songs uses the standard
   library alone.
 - For the standalone app: `uv` (the installer creates an isolated runtime) and a
@@ -84,6 +85,40 @@ run `./install-deck.sh` again.
   available the program says so and leaves the WAV where it rendered it; `--wav`
   always writes one.  The standalone app plays through QtWebEngine and does not
   need those CLI players.
+
+## The C generator (this branch)
+
+`tools/tdaw-random.c` is the generator and its command line rewritten in C11.
+`make -C tools` builds `tools/tdaw-random-c` with plain `cc`, libc and libm; it
+needs no Python and no numpy.  It writes the same `.tdaw` project format and
+takes the same options as the Python command line: `-g/--genre`, `-s/--seed`,
+`-b/--bars`, `-o/--out`, `--bpm`, `--key`, `--title`, `--play`, `--wav`, plus
+`genres` and `play FILE`.
+
+Generation is deterministic: the same seed and options always write the same
+bytes.  The C program uses its own small PRNG (PCG32), so **a seed does not give
+the song the Python version gives for that seed**; the two programs have
+different random streams.  The styles, arrangement, harmony, parts and drum
+feels are the same design, not the same random choices.
+
+Playing and exporting do not use the Python renderer or `dsp_kernel.c`.  They
+render with tinydaw's own engine, `tinydaw FILE --export OUT.wav` (from
+`$TINYDAW`, else a `tinydaw` beside the program, else `PATH`), and then play the
+WAV with the first of `paplay`, `pw-play`, `aplay`, `ffplay`, `mpv` that exists.
+If tinydaw is not found the program says so in one line and exits non-zero.
+
+The browser server (`gui`) and the PyQt deck are not part of the C build; the
+Python files and `gui/` are unchanged.
+
+Check the C version with one command:
+
+```sh
+make -C tools test
+```
+
+It builds both the normal binary and an address/undefined-behaviour sanitizer
+build, then checks every style, byte-for-byte determinism, the argument errors,
+tinydaw exports, and the structure against the Python generator.
 
 ## Make a song
 

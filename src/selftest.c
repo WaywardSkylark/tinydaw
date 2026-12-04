@@ -6970,6 +6970,95 @@ int selftest(void)
         new_project();
     }
 
+    /* the 0.11.0 review's four fixes (3 Dec) */
+    {
+        /* 1. every effect's list of choices ends in NULL: the rack counts up to it */
+        check(sizeof DELAY_NAMES / sizeof *DELAY_NAMES == DELAY_DIVS + 1 && DELAY_NAMES[DELAY_DIVS] == NULL,
+              "the delay's time names end in NULL, as a choice list must");
+        int ended = 1;
+        for (int k = 0; k < FXR_KINDS; k++)
+            for (int i = 0; i < RACK_KINDS[k].np; i++)
+                if (RACK_KINDS[k].choices[i]) {
+                    int n = 0;
+                    while (n < 64 && RACK_KINDS[k].choices[i][n]) n++;
+                    ended &= n < 64;
+                }
+        check(ended, "and so does every other effect's list of choices");
+
+        /* 2. a page refused from the top right dock doesn't take one from the lower right dock */
+        /* (read as a saved layout is, from a settings file of the test's own) */
+        const char *tdir = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        char sf[1100];
+        snprintf(sf, sizeof sf, "%s/tinydaw-ws-%u.conf", tdir, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
+        FILE *wf = fopen(sf, "w");
+        if (wf) {
+            fputs("workspace ver=1 rail=0 splitL=0.2 splitR=0.3 splitB=0.3 splitV=0.5 nrtop=2 "
+                  "active=0,5,1,2 vis=1,1,1,1\nworkspace_left 1 0:1\n"
+                  "workspace_right 4 5:0.5 5:0.5 1:0.5 2:0.5\n"   /* Theory twice on top; Mixer, Drums below */
+                  "workspace_bottom 0\n", wf);
+            fclose(wf);
+        }
+        SDL_setenv("TINYDAW_SETTINGS_FILE", sf, 1);
+        Workspace got;
+        int read = wf && ws_load(&got);
+        SDL_setenv("TINYDAW_SETTINGS_FILE", "", 1);
+        remove(sf);
+        check(read && got.nrtop == 1 && got.nright == 3 && got.right[0].pane == RI_THEORY &&
+                  got.right[1].pane == RI_MIXER && got.right[2].pane == RI_DRUMS,
+              "a duplicate page in the top right dock goes, and the lower right dock keeps both its pages");
+
+        /* 3 and 4. a drawn wave's line: worst-case values come back exactly; nan or inf is refused */
+        float cyc[DRAWN_POINTS];
+        for (int k = 0; k < DRAWN_POINTS; k++) cyc[k] = k % 2 ? -1.17549435e-38f : -9.87654276e-05f;
+        GenParams g = {WAVE_SINE, 69, 2.0, 0.5, 5, 50, 440};
+        int s = sample_generate_wave(&P, &g, cyc, DRAWN_POINTS, "worst case");
+        char tp[1100], tq[1100], msg[256];
+        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        unsigned tag = (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL);
+        snprintf(tp, sizeof tp, "%s/tinydaw-drawn-%u.tdaw", td, tag);
+        snprintf(tq, sizeof tq, "%s/tinydaw-drawn-nan-%u.tdaw", td, tag);
+        int saved = s >= 0 && project_save(&P, tp, msg, sizeof msg) == 0;
+        Project *q = malloc(sizeof *q);
+        int loaded = saved && project_load(q, tp, msg, sizeof msg) == 0;
+        int back = -1;
+        for (int i = 0; loaded && i < q->nsamples; i++)
+            if (q->samples[i].drawn) back = i;
+        check(back >= 0 && q->samples[back].ncycle == DRAWN_POINTS &&
+                  !memcmp(q->samples[back].cycle, cyc, sizeof cyc),
+              "a 128-point drawn wave of the longest values saves and opens again, value for value");
+        if (loaded) project_free(q);
+
+        /* the same file with one value made nan */
+        int made = 0;
+        FILE *in = saved ? fopen(tp, "r") : NULL, *out = in ? fopen(tq, "w") : NULL;
+        static char ln[64 + DRAWN_POINTS * 16];
+        while (out && fgets(ln, sizeof ln, in)) {
+            if (!strncmp(ln, "drawn ", 6)) {
+                char *v = strchr(ln + 6, ' ');               /* the first value, after the count */
+                char *e = v ? strchr(v + 1, ' ') : NULL;
+                if (e) {
+                    fprintf(out, "%.*s nan%s", (int)(v - ln), ln, e);
+                    made = 1;
+                    continue;
+                }
+            }
+            fputs(ln, out);
+        }
+        if (in) fclose(in);
+        if (out) fclose(out);
+        /* (a damaged line refuses the whole project, as every other line does: nothing of it is
+         * loaded, so nothing non-finite reaches a sound) */
+        msg[0] = 0;
+        loaded = made && project_load(q, tq, msg, sizeof msg) == 0;
+        check(made && !loaded && strstr(msg, "damaged") && strstr(msg, "drawn"),
+              "a drawn wave with nan in its line is refused, the damaged line named");
+        if (loaded) project_free(q);
+        free(q);
+        remove(tp);
+        remove(tq);
+        new_project();
+    }
+
     printf("%d failed\n", failures);
     return failures ? 1 : 0;
 }

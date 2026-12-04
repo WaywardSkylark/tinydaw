@@ -390,7 +390,9 @@ static void ws_validate(Workspace *w)
                 seen[p] = 1;
                 continue;
             }
-            memmove(&s[k], &s[k + 1], (size_t)(n - k - 1) * sizeof *s);
+            /* (the top right dock shares right[] with the lower one after it: its whole tail moves up) */
+            int after = d == WS_RIGHT ? ws.nright - k - 1 : n - k - 1;
+            memmove(&s[k], &s[k + 1], (size_t)after * sizeof *s);
             n--;
             if (d == WS_LEFT) ws.nleft = n;
             else if (d == WS_RIGHT) { ws.nrtop = n; ws.nright--; }

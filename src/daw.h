@@ -335,7 +335,7 @@ typedef struct {
 /* The shared effects every track can send to, plus the sidechain and live controls. */
 #define DELAY_DIVS 8
 extern const double DELAY_BEATS[DELAY_DIVS];
-extern const char *DELAY_NAMES[DELAY_DIVS];
+extern const char *DELAY_NAMES[DELAY_DIVS + 1];   /* NULL after the last: a choice list (see RackKind) */
 typedef struct {
     int delay_div;          /* index into DELAY_BEATS */
     float delay_feedback, delay_tone, delay_level;

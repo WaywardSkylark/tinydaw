@@ -13,6 +13,7 @@
 #include "compat.h"
 #include "theory.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +22,9 @@
 
 /* plugin state in the file: base64, a line at a time (the reader's lines are 2 KB) */
 static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/* the longest line a reader takes: a drawn wave's, "drawn N" and up to 16 characters a value ("%.9g":
+ * "-1.17549435e-38" and its space), with room to spare */
+#define TDAW_LINE (64 + DRAWN_POINTS * 16)
 #define B64_LINE 1500           /* characters a line: a multiple of 4, so each line decodes on its own */
 
 static void b64_write(FILE *f, int ref, const unsigned char *d, size_t n)
@@ -387,7 +391,7 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
         snprintf(msg, msglen, "can't open %s: %s", path, strerror(errno));
         return -1;
     }
-    char line[2048];
+    char line[TDAW_LINE];
     if (!fgets(line, sizeof line, f) || strncmp(line, MAGIC, strlen(MAGIC)) != 0) {
         fclose(f);
         snprintf(msg, msglen, "%s is not a tinydaw project", path);
@@ -556,8 +560,10 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
             const char *q = line + at;
             for (int k = 0; ok && k < n; k++) {
                 char *end = NULL;
-                s.cycle[k] = strtof(q, &end);
-                ok = end && end != q;
+                float v = strtof(q, &end);
+                /* (a shared file is not trusted: nan or inf would go straight into the audio) */
+                ok = end && end != q && isfinite(v);
+                s.cycle[k] = v < -1 ? -1 : v > 1 ? 1 : v;   /* the canvas draws -1..1 */
                 q = end;
             }
             s.ncycle = ok ? n : 0;
@@ -881,7 +887,7 @@ int project_peek(const char *path, ProjectInfo *o)
     o->bpm = 120;
     o->ts_num = o->ts_den = 4;
     o->rate = 48000;
-    char line[2048];
+    char line[TDAW_LINE];
     int ok = fgets(line, sizeof line, f) && !strncmp(line, MAGIC, strlen(MAGIC) - 1);
     long end = 0, bar16 = 0;
     int in_sample = 0;

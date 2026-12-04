@@ -16,7 +16,7 @@
 #include <string.h>
 
 const double DELAY_BEATS[DELAY_DIVS] = {0.25, 1.0 / 3, 0.5, 2.0 / 3, 0.75, 1, 1.5, 2};
-const char *DELAY_NAMES[DELAY_DIVS] = {"1/16", "1/8T", "1/8", "1/4T", "1/8.", "1/4", "1/4.", "1/2"};
+const char *DELAY_NAMES[DELAY_DIVS + 1] = {"1/16", "1/8T", "1/8", "1/4T", "1/8.", "1/4", "1/4.", "1/2", NULL};
 
 #define BLOCK 256
 #define CLIP_EDGE 64            /* frames of fade at clip edges, so cuts don't click */

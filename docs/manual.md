@@ -1,9 +1,10 @@
 # The tinydaw manual
 
-Everything tinydaw does, panel by panel. New here? Start with [Your first minute](../README.md#your-first-minute) in the README.
+Everything tinydaw does, panel by panel. New here? Start with [Your first minute](#your-first-minute).
 
 ## Contents
 
+- [Your first minute](#your-first-minute)
 - [Finding your way around](#finding-your-way-around)
 - [Arranging](#arranging)
 - [Chords and keys](#chords-and-keys)
@@ -18,6 +19,20 @@ Everything tinydaw does, panel by panel. New here? Start with [Your first minute
 - [Settings](#settings)
 - [Command line](#command-line)
 - [Limits](#limits)
+
+## Your first minute
+
+1. **Hear an example:** ☰ > **Open an example song**, then press **Space**. It opens as a copy,
+   so change anything.
+2. **Start your own:** ☰ > **New**. In **Create > Beats**, pick a **Style** and press
+   **Place on new row(s)**.
+3. **Add chords:** in **Theory > Keys**, press **Place** next to a progression. The chords go on
+   the CHORDS strip above the tracks.
+4. **Write parts from them:** **Create > Parts**, pick **Bass** or **Melody** and press **Make it**.
+   **Try another** writes it again differently.
+5. **Save** with Ctrl+S and **export** with Ctrl+E.
+
+Hold the mouse over anything to see what it does. Settings > **Keys** lists every shortcut.
 
 ## Finding your way around
 

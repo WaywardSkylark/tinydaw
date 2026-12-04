@@ -27,7 +27,7 @@ make && ./tinydaw
 - [Your first minute](docs/manual.md#your-first-minute): from an example song to one of your own.
 - [The manual](docs/manual.md): every panel, shortcut and option.
 - [For developers](docs/developers.md): the code layout, the self-test and Windows builds.
-- [tdaw-random](tools/README.md) is a separate random song generator, standalone `.tdaw` player and Y2K cyber deck.
+- [tdaw-random](tools/README.md) is a separate random song generator in C, with a small window of its own; tinydaw's Create > Random song uses it.
 
 ## License
 

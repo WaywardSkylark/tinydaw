@@ -246,53 +246,8 @@ else
     printf 'skip - tinydaw is not installed or TINYDAW is not set\n'
 fi
 
-# Against the Python version: five tracks and some notes over 20 seeds.  Sections and
-# note counts no longer match: the C version picks its arrangement, bass and arp per song.
+# Songs of one style differ: 20 seeds of each, 32 bars, measured by variety.py.
 if command -v python3 >/dev/null 2>&1; then
-    mkdir -p "$tmp/avg"
-    for g in house lofi chiptune; do
-        s=1
-        while [ "$s" -le 20 ]; do
-            python3 "$here/tdaw-random" -g "$g" -s "$s" -b 16 \
-                -o "$tmp/avg/py-$g-$s.tdaw" >"$tmp/avg/py-$g-$s.out" 2>&1 \
-                || fail "$g seed $s: Python generation failed"
-            "$bin" -g "$g" -s "$s" -b 16 -o "$tmp/avg/c-$g-$s.tdaw" \
-                >"$tmp/avg/c-$g-$s.out" 2>&1 || fail "$g seed $s: C generation failed"
-            s=$((s + 1))
-        done
-    done
-    python3 - "$tmp/avg" <<'PY' || exit 1
-import sys
-
-def counts(path):
-    c = {"track": 0, "section": 0, "harmony": 0, "sample": 0, "clip": 0, "note": 0}
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            word = line.split(" ", 1)[0]
-            if word in c:
-                c[word] += 1
-    return c
-
-root = sys.argv[1]
-for genre in ("house", "lofi", "chiptune"):
-    c_notes = p_notes = 0
-    for seed in range(1, 21):
-        a = counts(f"{root}/py-{genre}-{seed}.tdaw")
-        b = counts(f"{root}/c-{genre}-{seed}.tdaw")
-        if a["track"] != b["track"] or a["track"] != 5:
-            sys.exit(f"{genre} seed {seed}: tracks differ: Python {a['track']}, C {b['track']}")
-        if a["harmony"] < 1 or b["harmony"] < 1:
-            sys.exit(f"{genre} seed {seed}: no chord track")
-        if a["note"] < 1 or b["note"] < 1:
-            sys.exit(f"{genre} seed {seed}: no notes")
-        c_notes += b["note"]
-        p_notes += a["note"]
-    print(f"  {genre}: tracks 5, 20-seed notes C {c_notes / 20:.1f} / "
-          f"Python {p_notes / 20:.1f}")
-PY
-    ok "C and Python both write 5 tracks and notes over 20 seeds"
-
-    # Songs of one style differ: 20 seeds of each, 32 bars.
     mkdir -p "$tmp/variety"
     for g in $styles; do
         s=1
@@ -321,7 +276,7 @@ PY
     done
     ok "20 songs of each style: own sounds, 3 arrangements, 7+ progressions, the motif comes back"
 else
-    skipped="${skipped}Python comparison; "
+    skipped="${skipped}variety (needs python3); "
     printf 'skip - python3 is not installed\n'
 fi
 

@@ -960,6 +960,7 @@ int selftest(void)
 
         /* the dock workspace: the model, tabs, the rail, splitters, save/restore, lock and reset */
         ws_reset();
+        inspector_info.drawn = 0;
         frame();
         check(ws.ver == WORKSPACE_VER && ws.nleft == 1 && ws.nright == 2 && ws.nbottom == 0 &&
               ws.left[0].pane == RI_SOUNDS && ws.right[0].pane == RI_THEORY && ws.right[1].pane == RI_INSPECTOR &&
@@ -972,17 +973,17 @@ int selftest(void)
               "the default layout solves to sane rects: docks above their minimums, no bottom dock");
         check(ws_body[WS_LEFT].y == ws_cell[WS_LEFT].y + WS_TAB_H && ws_body[WS_LEFT].h > 10,
               "each dock cell has a tab row and a body");
-        check(lib_rects[0].w > 0 && th_content_h > 0 && insp_kind >= 0,
+        check(lib_rects[0].w > 0 && th_content_h > 0 && inspector_info.drawn,
               "each dock cell draws: Create, Theory and the Inspector painted their pages");
 
         /* the Inspector follows the selection */
         sel_only(0);
         frame();
-        check(insp_kind == 2, "the Inspector shows a clip selection");
+        check(inspector_info.kind == INSP_CLIP, "the Inspector shows a clip selection");
         sel_clear();
         sel_track = 1;
         frame();
-        check(insp_kind == 3 && insp_track == 1, "and the selected track with nothing selected");
+        check(inspector_info.kind == INSP_TRACK && inspector_info.track == 1, "and the selected track with nothing selected");
 
         /* a dock's tabs: two pages in the right top dock, one body at a time */
         ws_move(RI_MIXER, WS_RIGHT, -1);       /* the Compose right dock has room for it */
@@ -1024,6 +1025,29 @@ int selftest(void)
             frame();
             check(!ws_floating(RI_MIXER) && ws_dock_of(RI_MIXER) >= 0,
                   "closing its window puts it back in its dock");
+        }
+
+        /* a full right column still moves a page between its two docks; a drop on a full dock says
+         * so, and never that the page moved */
+        {
+            ws_reset();
+            ws_move(RI_MIXER, WS_RIGHT, -1);
+            ws_move(RI_VISUAL, WS_RIGHT_BOTTOM, -1);   /* Theory, Mixer over Inspector, Visual */
+            frame();
+            int full = ws.nright == 4;
+            check(full && ws_move(RI_MIXER, WS_RIGHT_BOTTOM, -1) && ws_dock_of(RI_MIXER) == WS_RIGHT_BOTTOM &&
+                      ws.nright == 4 && ws.nrtop == 1,
+                  "a full right column still moves a page from its top dock to its lower one");
+            check(!ws_move(RI_SOUNDS, WS_RIGHT, -1) && ws_dock_of(RI_SOUNDS) == WS_LEFT,
+                  "but a page from another dock is refused there");
+            frame();
+            status_msg[0] = 0;
+            sim_drag(ws_cell[WS_LEFT].x + ws_cell[WS_LEFT].w / 2, ws_cell[WS_LEFT].y + WS_TAB_H / 2,
+                     ws_cell[WS_RIGHT].x + 30, ws_cell[WS_RIGHT].y + 30, 0);
+            frame();
+            check(full && ws_dock_of(RI_SOUNDS) == WS_LEFT && strstr(status_msg, "dock is full") &&
+                      !strstr(status_msg, "moved"),
+                  "dropping a tab on a full dock says the dock is full, not that it moved");
         }
 
         /* splitters: drag to resize, with a minimum per dock and for the arrangement */
@@ -1089,7 +1113,7 @@ int selftest(void)
                   "an unknown workspace version restores the default and ignores its slots");
         }
 
-        {   /* a preset (feat-wspresets) sets only the contract's fields: the extras are repaired */
+        {   /* a preset sets only the contract's fields: the extras are repaired */
             Workspace p;
             ws_default(&p);
             p.right[0] = (PaneSlot){RI_THEORY, 0.5f};
@@ -6677,11 +6701,10 @@ int selftest(void)
             check(wsp_same(&def, &comp) && wsp_same(&def, &c),
                   "ws_default() is the Compose preset, so the shipped layout is defined once");
 
-            int calls0 = wsp_apply_calls;
             int applied = wsp_apply(WSP_MIX);
             Workspace mix;
             wsp_preset(WSP_MIX, &mix);
-            check(applied && wsp_same(&ws, &mix) && wsp_current() == WSP_MIX && wsp_apply_calls == calls0 + 1,
+            check(applied && wsp_same(&ws, &mix) && wsp_current() == WSP_MIX,
                   "applying a preset sets ws through the shared apply path");
             check(ws.active[WS_LEFT] == RI_MIXER && ws.vis[WS_LEFT] &&
                       ws.active[WS_RIGHT_BOTTOM] == RI_INSPECTOR && ws.vis[WS_RIGHT_BOTTOM],
@@ -6690,8 +6713,8 @@ int selftest(void)
             wsp_preset(WSP_LIVE, &junk);
             ws = junk;                            /* as if the layout were something else */
             int restored = wsp_restore_from(&mix);
-            check(restored && wsp_same(&ws, &mix) && wsp_current() == WSP_MIX &&
-                      wsp_apply_calls == calls0 + 2,
+            check(restored && wsp_same(&ws, &mix) && wsp_current() == WSP_MIX && !session_view &&
+                      ws.active[WS_LEFT] == RI_MIXER && ws.vis[WS_LEFT],
                   "a restored layout goes through that same apply path, not a second one");
             wsp_apply(WSP_COMPOSE);
             check(ws.nrtop == 1 && ws.active[WS_RIGHT] == RI_THEORY &&

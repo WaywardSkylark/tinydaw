@@ -12,16 +12,10 @@
 Workspace ws;
 SDL_Rect ws_cell[WS_DOCKS], ws_body[WS_DOCKS], ws_center;
 SDL_Rect ws_split[WS_SP_COUNT];
-int insp_kind, insp_track;
-
-int pane_extra[RI_COUNT];             /* no longer part of the layout: kept for old callers */
 static int locked;
 static int floating[RI_COUNT];        /* pages in a window of their own */
 static int hidden_vis[WS_DOCKS];      /* what Ctrl+B put away */
-/* weak so feat-inspector's src/inspector.c (which defines them strongly) replaces them at merge */
-__attribute__((weak)) int inspector_scroll, inspector_content_h;
 static int parse_ok;                  /* the workspace block's header has vouched for its lines */
-static void ws_add_home(int pane);
 
 /* ---------------------------------------------------------------- the model */
 
@@ -31,7 +25,7 @@ void ws_default(Workspace *w)
 {
     memset(w, 0, sizeof *w);
     w->ver = WORKSPACE_VER;
-    /* The Compose preset (src/workspace_presets.c, feat-wspresets), field for field: Create on
+    /* The Compose preset (src/workspace_presets.c), field for field: Create on
      * the left, Theory over the Inspector on the right, the arrangement in the middle. The other
      * pages are one rail click away and go into the dock they belong to. */
     w->left[0] = (PaneSlot){RI_SOUNDS, 1.0f};
@@ -155,7 +149,8 @@ int ws_move(int pane, int dock, int index)
         return 1;
     }
     if (dock == WS_RIGHT || dock == WS_RIGHT_BOTTOM) {
-        if (ws.nright >= 4) return 0;
+        int mine = from == WS_RIGHT || from == WS_RIGHT_BOTTOM;   /* a move inside the column frees its own slot */
+        if (ws.nright - mine >= 4) return 0;
     } else if (dock == WS_LEFT) {
         if (ws.nleft >= 4) return 0;
     } else if (ws.nbottom >= 2) return 0;
@@ -204,16 +199,11 @@ static void ws_place(int pane)
 {
     if (ws_dock_of(pane) >= 0) return;
     int home = ws_home(pane);
-    int order[5] = {home, WS_LEFT, WS_RIGHT, WS_BOTTOM, WS_RIGHT_BOTTOM};
-    for (int k = 0; k < WS_DOCKS; k++) {
-        int d = order[k], room;
-        if (d == WS_LEFT) room = ws.nleft < 4;
-        else if (d == WS_BOTTOM) room = ws.nbottom < 2;
-        else room = ws.nright < 4;
-        if (room && ws_move(pane, d, -1)) return;
-    }
+    /* (the two right docks share one column, so trying WS_RIGHT covers the lower one too) */
+    int order[4] = {home, WS_LEFT, WS_RIGHT, WS_BOTTOM};
+    for (int k = 0; k < 4; k++)
+        if (ws_move(pane, order[k], -1)) return;   /* ws_move refuses a full dock */
 }
-static void ws_add_home(int pane) { ws_place(pane); }
 
 void ws_show(int pane)
 {
@@ -264,19 +254,6 @@ void ws_toggle(int pane)
     ws_sync();
 }
 
-void ws_toggle_dock(int dock)
-{
-    if (dock < 0 || dock >= WS_DOCKS) return;
-    if (dock == WS_RIGHT && ws.vis[WS_RIGHT] && !ws.vis[WS_RIGHT_BOTTOM]) { /* a closed column opens */
-        ws.vis[WS_RIGHT] = 1;
-    } else if (dock == WS_RIGHT_BOTTOM && ws.vis[WS_RIGHT_BOTTOM] && !ws.vis[WS_RIGHT]) {
-        ws.vis[WS_RIGHT_BOTTOM] = 1;
-    } else {
-        ws.vis[dock] = !ws.vis[dock];
-    }
-    ws_sync();
-}
-
 void ws_hide_dock(int dock)
 {
     if (dock >= 0 && dock < WS_DOCKS) {
@@ -298,7 +275,7 @@ void ws_float_ended(int pane)
 {
     if (pane < 0 || pane >= RI_COUNT) return;
     floating[pane] = 0;
-    ws_add_home(pane);
+    ws_place(pane);
     ws_sync();
 }
 
@@ -313,7 +290,7 @@ void ws_reset(void)
     ws_sync();
 }
 
-/* A preset (feat-wspresets) assigns a contract-only Workspace: no nrtop, active or vis, so the
+/* A preset assigns a contract-only Workspace: no nrtop, active or vis, so the
  * right column looks like one dock and every dock says "Create". Repair that here, where both the
  * preset path and a hand-assigned model pass: infer the right split when there is none, give each
  * dock a page it actually holds, and show the docks the preset filled. A Ctrl+B'd layout (all vis
@@ -612,7 +589,7 @@ void panes_hide_toggle(void)
 void ws_solve(void)
 {
     ws_repair();
-    int top = UI_TOP, status = 26;
+    int top = UI_TOP, status = L.status;
     int rail = ws.railw <= 0 ? 0 : clampi(ws.railw, WS_RAIL_MIN, WS_RAIL_MAX);
     int colh = H - top - status;
     if (colh < 1) colh = 1;
@@ -924,12 +901,13 @@ static void tab_drag_end(void)
     int d = dock_under(mx, my);
     SDL_Rect rail = {0, UI_TOP, ws.railw <= 0 ? 0 : clampi(ws.railw, WS_RAIL_MIN, WS_RAIL_MAX), H - UI_TOP - L.status};
     if (d >= 0) {
-        int target = d;
-        if (d == WS_RIGHT) target = WS_RIGHT;                 /* append at the top dock's end */
-        ws_move(pane, target, -1);
-        status("%s moved to the %s dock", ws_pane_name(pane),
-               d == WS_LEFT ? "left" : d == WS_RIGHT ? "top right" : d == WS_RIGHT_BOTTOM ? "bottom right" : "bottom");
-        settings_save();
+        const char *where = d == WS_LEFT ? "left" : d == WS_RIGHT ? "top right" : d == WS_RIGHT_BOTTOM ? "bottom right" : "bottom";
+        if (ws_move(pane, d, -1)) {
+            status("%s moved to the %s dock", ws_pane_name(pane), where);
+            settings_save();
+        } else {
+            status("The %s dock is full: move a page out of it first", where);
+        }
     } else if (hit(rail)) {
         ws_move(pane, ws_home(pane), -1);
         status("%s is back in its dock", ws_pane_name(pane));
@@ -986,7 +964,7 @@ void ws_center_tabs(void)
 {
     if (ws_center.w <= 0) return;
     static const char *const NAMES[3] = {"Arrangement", "Piano roll", "Session"};
-    SDL_Rect bar = {ws_center.x, 48, ws_center.w, WS_TAB_H};
+    SDL_Rect bar = {ws_center.x, UI_TOP, ws_center.w, WS_TAB_H};
     fill(bar, PANEL2);
     line(bar.x, bar.y + bar.h - 1, bar.x + bar.w, bar.y + bar.h - 1, LINE);
     int cur = center_page(), tw = bar.w / 3;
@@ -1020,70 +998,4 @@ void ws_center_tabs(void)
             }
         }
     }
-}
-
-/* ---------------------------------------------------------------- the Inspector (fallback)
- *
- * feat-inspector owns src/inspector.c and its strong inspector_pane(): this weak one keeps the
- * branch building and the dock working until that file is linked, and is dropped then. */
-
-static int insp_row(int x, int y, int w, const char *label, const char *value, Col c)
-{
-    text(x, y + 4, label, DIM);
-    text_clip((SDL_Rect){x, y + 4 + font_h + 2, w, font_h + 4}, x, y + 4 + font_h + 2, value, c);
-    line(x, y + 2 * font_h + 10, x + w, y + 2 * font_h + 10, LINE);
-    return y + 2 * font_h + 18;
-}
-
-static int inspector_content(int x, int y, int w)
-{
-    MixTarget t;
-    char val[200];
-    mix_target(&t);
-    int notes = roll_clip >= 0 ? nsel_count() : 0;
-    int clips = sel_count();
-    insp_kind = 0;
-    insp_track = t.track;
-    if (notes > 0) insp_kind = 1;
-    else if (clips > 0) insp_kind = 2;
-    else if (sel_bus >= 0 && sel_bus < P.nbuses && panel_shown(RI_MIXER) && mixer_sub == MIXPAGE_BUSES) insp_kind = 4;
-    else if (t.track >= 0) insp_kind = 3;
-
-    if (section_begin(x, &y, w, "INSPECTOR")) {
-        if (insp_kind == 1) snprintf(val, sizeof val, "%d note%s", notes, notes == 1 ? "" : "s");
-        else if (insp_kind == 2) snprintf(val, sizeof val, "%d clip%s", clips, clips == 1 ? "" : "s");
-        else if (insp_kind == 3) snprintf(val, sizeof val, "track %d", t.track + 1);
-        else if (insp_kind == 4)
-            snprintf(val, sizeof val, "bus %s", sel_bus == BUS_DELAY ? "Delay" : sel_bus == BUS_REVERB ? "Reverb"
-                     : P.buses[sel_bus].name);
-        else snprintf(val, sizeof val, "nothing selected");
-        y = insp_row(x, y, w, "Selection", val, insp_kind ? TEXT : DIM);
-
-        snprintf(val, sizeof val, "%s", t.track >= 0 && t.track < P.ntracks ? P.tracks[t.track].name : "no track");
-        y = insp_row(x, y, w, "Track", val, t.track >= 0 ? HEAD : DIM);
-
-        snprintf(val, sizeof val, "%s", P.inst_sample >= 0 && P.inst_sample < P.nsamples && !P.samples[P.inst_sample].removed
-                 ? P.samples[P.inst_sample].name : "none");
-        y = insp_row(x, y, w, "Instrument sound", val, P.inst_sample >= 0 ? TEXT : DIM);
-
-        snprintf(val, sizeof val, "%s", inst_midi ? "plays the instrument sound" : "plays the pads");
-        y = insp_row(x, y, w, "MIDI input", val, TEXT);
-        section_end(&y);
-    }
-    if (insp_kind == 0) {
-        text(x, y, "Select notes, clips or a track", DIM);
-        y += font_h + 4;
-        text(x, y, "and this page follows them.", DIM);
-        y += font_h + 10;
-    }
-    return y;
-}
-
-__attribute__((weak)) void inspector_pane(void)
-{
-    SDL_Rect pane = panel_rect();
-    int saved, inside = panel_begin(pane, &inspector_scroll, inspector_content_h, &saved);
-    int y0 = pane.y + 10 - inspector_scroll, y = inspector_content(pane.x + 14, y0, pane.w - 28);
-    inspector_content_h = y - y0 + 12;
-    panel_end(pane, &inspector_scroll, inspector_content_h, inside, saved);
 }

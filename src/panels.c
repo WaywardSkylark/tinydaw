@@ -2158,7 +2158,7 @@ void settings_load(void)
         else if (sscanf(line_, "panel %d", &v) == 1 && v >= 0 && v < RI_COUNT) last_panel = v;
         else if (sscanf(line_, "workspace_lock %d", &v) == 1) ws_locked(v != 0);
         else if (!strncmp(line_, "workspace_preset ", 17)) wsp_settings_read(line_);
-        else if (!strncmp(line_, "workspace", 9)) { }   /* the block is read by ws_load below */
+        else if (!strncmp(line_, "workspace", 9)) { }   /* the block is read once, by wsp_start's ws_load */
         else if (!strncmp(line_, "show ", 5)) {
             int sc, cy;
             double each;
@@ -2176,8 +2176,6 @@ void settings_load(void)
         }
     }
     fclose(f);
-    ws_load(&ws);                                  /* bad/old ver: the default, as ws_load says */
-    ws_sync();
 }
 
 /* ---- following the desktop's dark/light preference (asked on a thread: it runs a program) */

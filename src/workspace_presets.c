@@ -2,45 +2,14 @@
 /* tinydaw: named workspace presets (Compose, Mix, Sound design, Live), the chooser shown when
  * there is no saved layout yet, and the preset name kept beside the layout in settings.conf.
  *
- * The dock model (`Workspace`, PaneSlot, ws_default/ws_save/ws_load, layout()) belongs to
- * feat-docks (docs/dock-contract.md). This file only fills the contract's arrays and calls the
- * contract's apply path; it does not add fields or panes. Until src/workspace.h lands, the
- * header carries the contract's struct and a small in-memory stand-in for save/load so this
- * branch builds and tests on its own. `src/workspace_presets.h` switches to the real header
- * automatically (__has_include), and the fallback then compiles away.
- *
- * MERGE HOOKS for feat-docks (do not fork these definitions):
- *  - ws_default() must be `wsp_default(w)`: Compose is the shipped layout, defined here once.
- *  - ws_load()/ws_save() keep the contract's signature; this file calls them only under the
- *    contract model. feat-docks' current branch instead splits in pixels and keeps `active[]`/
- *    `vis[]` in ui.h, so its load/apply path should call wsp_apply_state() (or ws_sync() after
- *    translating the shares) rather than growing a second apply path.
- *  - The centre is not in Workspace; Compose/Mix ask for the arrangement, Sound design asks
- *    for the piano roll (a pop-out, not a pane), Live sets the session view beside the layout.
+ * The dock model is src/workspace.h's (docs/dock-contract.md): a preset fills only the contract's
+ * fields, and ws_sync() repairs the rest. The centre is not in Workspace: Compose and Mix ask for
+ * the arrangement, Sound design for the piano roll, Live for the session view, applied beside it.
  */
 #include "workspace_presets.h"
 
-/* The contract has no numeric minima: feat-docks' solver uses these at a 1280x720 window.
- * A preset is accepted only when its shares leave that much room. The solver may still clamp
- * on a smaller screen; the shares below are chosen to clear them at the reference size. */
-#ifndef WS_LEFT_MIN
-#define WS_LEFT_MIN 280
-#endif
-#ifndef WS_RIGHT_MIN
-#define WS_RIGHT_MIN 300
-#endif
-#ifndef WS_BOTTOM_MIN
-#define WS_BOTTOM_MIN 120
-#endif
-#ifndef WS_CENTER_MIN
-#define WS_CENTER_MIN 360
-#endif
-#ifndef WS_RAIL_MIN
-#define WS_RAIL_MIN 38
-#endif
-#ifndef WS_RAIL_MAX
-#define WS_RAIL_MAX 88
-#endif
+/* A preset is accepted only when its shares leave the solver's minimums room at a 1280x720
+ * window. The solver may still clamp on a smaller screen. */
 #define WSP_REF_W 1280.0f
 #define WSP_REF_H 720.0f
 #define WSP_MIN_LEFT   ((float)WS_LEFT_MIN / WSP_REF_W)
@@ -86,7 +55,7 @@ static const WspPreset PRESETS[WSP_COUNT] = {
     },
     /* Sound design: Create (its Synth/Voice tabs live inside that one pane), Plugins over
      * Inspector, Pads along the bottom. The piano roll is a pop-out window, not a dock pane,
-     * so the centre stays the arrangement; see the report/merge notes. */
+     * so the centre stays the arrangement. */
     [WSP_SOUND] = {
         .name = "Sound design", .key = "sound-design", .center = WSP_CENTER_ROLL,
         .w = {
@@ -113,7 +82,6 @@ static const WspPreset PRESETS[WSP_COUNT] = {
     },
 };
 
-int wsp_apply_calls;                 /* both a preset and a restore go through wsp_apply_state */
 static int wsp_current_ix = -1;      /* the preset the live layout still equals */
 static char wsp_key_saved[24];       /* the name persisted next to the layout, "" if none */
 static int wsp_choose_open;
@@ -137,8 +105,8 @@ void wsp_preset(int i, Workspace *w)
     *w = PRESETS[i].w;
 }
 
-/* The shipped default is the Compose preset: ws_default() is a one-line call to this (see the
- * fallback below, and feat-docks' workspace.c after the merge). No layout is written twice. */
+/* The shipped default is the Compose preset (ws_default() fills the same fields; the self-test
+ * holds the two equal). */
 void wsp_default(Workspace *w) { wsp_preset(WSP_COMPOSE, w); }
 
 static int wsp_pane_ok(int pane) { return pane >= 0 && pane < WSP_PANE_COUNT; }
@@ -209,17 +177,11 @@ static int wsp_match(const Workspace *w)
 void wsp_apply_state(const Workspace *w, int center)
 {
     ws = *w;
-#ifdef WSP_HAVE_WORKSPACE
     /* A contract-only preset leaves the header's additions zeroed. ws_sync() repairs them:
      * each non-empty dock opens, its first page becomes the active tab and the right column's
      * top dock is chosen, so the apply is visible in the model and what gets saved is valid. */
     ws_sync();
-#endif
     session_view = center == WSP_CENTER_SESSION;
-    wsp_apply_calls++;
-    /* Merge note for feat-docks: its branch's model is a superset (WS_VER, active[], vis[],
-     * split* in pixels). Hook the model's sync there: call ws_sync() and translate splitL/R/B
-     * from shares to pixels after this assignment. The preset table stays the single source. */
 }
 
 int wsp_apply(int i)
@@ -228,17 +190,13 @@ int wsp_apply(int i)
     wsp_apply_state(&PRESETS[i].w, PRESETS[i].center);
     wsp_current_ix = i;
     snprintf(wsp_key_saved, sizeof wsp_key_saved, "%s", PRESETS[i].key);
-#ifndef WSP_DOCKS_MODEL
-    ws_save(&ws);                    /* the layout, beside the name below */
-#endif
-    settings_save();                 /* persists the name through wsp_settings_line() */
+    settings_save();                 /* the layout, and the name beside it (wsp_settings_line) */
     status("Workspace: %s (menu, or Ctrl+Alt+%d)", PRESETS[i].name, i + 1);
     return 1;
 }
 
-/* The apply half of a restore: a Workspace that came from ws_load() goes through the same
- * wsp_apply_state() a preset does. The self-test uses it directly, since headless settings are
- * not written; wsp_restore() below is load + this, with nothing in between. */
+/* A restore: a Workspace that came from ws_load() goes through the same wsp_apply_state() a
+ * preset does, and takes the preset's centre and name when it still equals one. */
 int wsp_restore_from(const Workspace *w)
 {
     if (!w) return 0;
@@ -248,17 +206,6 @@ int wsp_restore_from(const Workspace *w)
     if (m >= 0) snprintf(wsp_key_saved, sizeof wsp_key_saved, "%s", PRESETS[m].key);
     else wsp_key_saved[0] = 0;
     return 1;
-}
-
-int wsp_restore(void)
-{
-#ifdef WSP_DOCKS_MODEL
-    return 0;                        /* feat-docks' settings_load already installed the model */
-#else
-    Workspace w;
-    if (!ws_load(&w)) return 0;
-    return wsp_restore_from(&w);
-#endif
 }
 
 int wsp_current(void) { return wsp_current_ix; }
@@ -318,14 +265,13 @@ void wsp_start(void)
         status("Workspace: %s. Switch it in the menu or with Ctrl+Alt+1..4.", PRESETS[k].name);
         return;
     }
-#ifndef WSP_DOCKS_MODEL
-    if (wsp_restore()) {
+    if (ws_load(&w)) {               /* the one read of the settings' workspace block */
+        wsp_restore_from(&w);
         int m = wsp_current_ix;
         if (m >= 0) status("Workspace: %s", PRESETS[m].name);
         else status("Workspace: a saved layout");
         return;
     }
-#endif
     wsp_default(&w);                 /* nothing saved: the Compose default, and ask */
     wsp_apply_state(&w, PRESETS[WSP_COMPOSE].center);
     wsp_current_ix = WSP_COMPOSE;
@@ -364,29 +310,3 @@ void wsp_chooser_draw(void)
     if (lpress || rpress || wheel_x || wheel_y)  /* a modal: no click reaches the window behind */
         lpress = rpress = wheel_x = wheel_y = 0;
 }
-
-/* ---- until feat-docks' src/workspace.c lands: the contract's default and a stand-in store.
- * This is not a second persistence format; it only keeps the branch buildable and lets the
- * self-test drive the shared restore path. It disappears the moment workspace.h is present. */
-#ifndef WSP_HAVE_WORKSPACE
-Workspace ws;
-void ws_default(Workspace *w) { wsp_default(w); }
-static int ws_stand_in_saved;
-static Workspace ws_stand_in;
-int ws_save(const Workspace *w)
-{
-    if (!w) return 0;
-    ws_stand_in = *w;
-    ws_stand_in_saved = 1;
-    return 1;
-}
-int ws_load(Workspace *w)
-{
-    if (!ws_stand_in_saved) {
-        if (w) wsp_default(w);
-        return 0;
-    }
-    if (w) *w = ws_stand_in;
-    return 1;
-}
-#endif

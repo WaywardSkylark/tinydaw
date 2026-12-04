@@ -1,11 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /* tinydaw: the dock workspace's data model and its API.
  *
- * The interface a dock is drawn in is fixed by docs/dock-contract.md, so the branches that add
- * the Inspector and the workspace presets code against this header alone. The fields above the
- * "extensions" line are the contract's, in its order; the few below carry what a tabbed workspace
- * needs (which tab a dock shows, whether it is open, and the right column's second dock) and are
- * additions to the contract, not changes to it. */
+ * The fields above the "extensions" line are docs/dock-contract.md's, in its order; the few below
+ * carry what a tabbed workspace needs (which tab a dock shows, whether it is open, and the right
+ * column's second dock). The presets (src/workspace_presets.c) fill only the contract's fields. */
 #ifndef TINYDAW_WORKSPACE_H
 #define TINYDAW_WORKSPACE_H
 
@@ -33,10 +31,8 @@ typedef struct {
 extern Workspace ws;
 
 void ws_default(Workspace *w);              /* the shipped layout (also the Compose preset) */
-int  ws_save(const Workspace *w);           /* into settings; 0 on failure */
 int  ws_load(Workspace *w);                 /* bad/old ver -> default, returns 0 */
 int  ws_move(int pane, int dock, int index);/* dock: WS_LEFT/WS_RIGHT/WS_BOTTOM; -1: a new tab at the end */
-void ws_toggle_dock(int dock);              /* rail behaviour; keeps contents */
 void ws_hide_dock(int dock);                /* fold one dock away, keeping its pages */
 void ws_remove(int pane);                   /* take a page out of the model */
 void ws_locked(int on); int ws_is_locked(void);

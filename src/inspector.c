@@ -243,11 +243,6 @@ static int insp_content(int x, int y, int w)
     int kind = insp_selection_kind(&t);
     int y0 = y;
 
-    /* feat-docks' fallback self-test still reads these two, with its own numbering (0 nothing,
-     * 1 notes, 2 clips, 3 track). Keep it fed while inspector_info carries the finer kinds. */
-    insp_kind = kind == INSP_NOTES ? 1 : (kind == INSP_CLIP || kind == INSP_CLIPS) ? 2 : kind == INSP_TRACK ? 3 : 0;
-    insp_track = t.track;
-
     memset(&inspector_info, 0, sizeof inspector_info);
     inspector_info.kind = kind;
     inspector_info.track = t.track;

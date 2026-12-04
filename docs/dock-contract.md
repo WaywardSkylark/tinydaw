@@ -23,10 +23,8 @@ typedef struct {
 extern Workspace ws;
 
 void ws_default(Workspace *w);              /* the shipped layout */
-int  ws_save(const Workspace *w);           /* into settings; 0 on failure */
 int  ws_load(Workspace *w);                 /* bad/old ver -> default, returns 0 */
 int  ws_move(int pane, int dock, int index);/* dock: WS_LEFT/WS_RIGHT/WS_BOTTOM */
-void ws_toggle_dock(int dock);              /* rail behaviour; keeps contents */
 void ws_locked(int on); int ws_is_locked(void);
 ```
 

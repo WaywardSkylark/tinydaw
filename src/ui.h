@@ -277,8 +277,6 @@ enum { WS_SP_RAIL, WS_SP_LEFT, WS_SP_RIGHT, WS_SP_BOTTOM, WS_SP_V, WS_SP_COUNT }
 extern SDL_Rect ws_split[WS_SP_COUNT];                             /* the draggable splitters */
 void ws_docks(void);                 /* splitters, tab rows, bodies, tab drags */
 void ws_center_tabs(void);           /* the centre's Arrangement / Piano roll / Session */
-void inspector_pane(void);           /* weak fallback until src/inspector.c is linked */
-extern int insp_kind, insp_track;    /* the fallback Inspector's state, for the self-test */
 typedef struct {
     int has, sample, from_pad;
     Pad pad;                            
@@ -1045,8 +1043,6 @@ void open_beside(int which);         /* kept for the old callers: the same as sh
 int panel_focused(void);             /* the first shown page, for the old callers */
 int panel_shown(int which);          /* this page is the visible tab of its dock */
 void panes_hide_toggle(void);        /* Ctrl+B: hide every dock, or bring them back */
-extern int pane_extra[RI_COUNT];     /* no longer used: kept out of the layout model */
-#define PANE_EXTRA_MAX 320
 void rail_icon(int kind, int cx, int cy, Col c);
 void rail(void);
 SDL_Rect panel_rect(void);

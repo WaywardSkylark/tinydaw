@@ -292,7 +292,7 @@ int main(int argc, char **argv)
 
     open_audio();
     if (!status_msg[0]) status("Generate a sound or drop audio files on the window, then drag them onto a track.");
-    ws_setup();                              /* the shipped layout unless settings_load restored one */
+    ws_setup();                              /* the shipped layout until wsp_start restores the saved one */
     if (headless) {
         binds_default();
     } else {

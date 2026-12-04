@@ -3,16 +3,18 @@ CC ?= cc
 CFLAGS ?= -O2
 WARN = -std=c11 -Wall -Wextra -Werror
 LDLIBS = -lm
+SRC = tdaw-random.c tdaw-project.c tdaw-compose.c
+HDR = tdaw-random.h
 PROG = tdaw-random-c
 SAN = tdaw-random-c-san
 
 all: $(PROG)
 
-$(PROG): tdaw-random.c
-	$(CC) $(CFLAGS) $(WARN) -o $@ $< $(LDLIBS)
+$(PROG): $(SRC) $(HDR)
+	$(CC) $(CFLAGS) $(WARN) -o $@ $(SRC) $(LDLIBS)
 
-$(SAN): tdaw-random.c
-	$(CC) $(CFLAGS) $(WARN) -g -fsanitize=address,undefined -fno-omit-frame-pointer -o $@ $< $(LDLIBS)
+$(SAN): $(SRC) $(HDR)
+	$(CC) $(CFLAGS) $(WARN) -g -fsanitize=address,undefined -fno-omit-frame-pointer -o $@ $(SRC) $(LDLIBS)
 
 test: $(PROG) $(SAN)
 	./test-tdaw-random-c.sh

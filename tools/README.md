@@ -88,12 +88,14 @@ run `./install-deck.sh` again.
 
 ## The C generator (this branch)
 
-`tools/tdaw-random.c` is the generator and its command line rewritten in C11.
-`make -C tools` builds `tools/tdaw-random-c` with plain `cc`, libc and libm; it
-needs no Python and no numpy.  It writes the same `.tdaw` project format and
-takes the same options as the Python command line: `-g/--genre`, `-s/--seed`,
-`-b/--bars`, `-o/--out`, `--bpm`, `--key`, `--title`, `--play`, `--wav`, plus
-`genres` and `play FILE`.
+The generator and its command line are in C11: `tools/tdaw-random.c` (command
+line and playback), `tools/tdaw-project.c` (songs and the `.tdaw` writer) and
+`tools/tdaw-compose.c` (styles, drum feels and composer), with
+`tools/tdaw-random.h` between them.  `make -C tools` builds
+`tools/tdaw-random-c` with plain `cc`, libc and libm; it needs no Python and no
+numpy.  It writes the same `.tdaw` project format and takes the same options as
+the Python command line: `-g/--genre`, `-s/--seed`, `-b/--bars`, `-o/--out`,
+`--bpm`, `--key`, `--title`, `--play`, `--wav`, plus `genres` and `play FILE`.
 
 Generation is deterministic: the same seed and options always write the same
 bytes.  The C program uses its own small PRNG (PCG32), so **a seed does not give

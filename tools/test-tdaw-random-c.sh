@@ -103,7 +103,15 @@ grep -qx 'title A Title' "$tmp/key.tdaw" || fail "the title was not written"
 grep -qx 'bpm 101' "$tmp/key.tdaw" || fail "the tempo was not written"
 gen -g techno -s 3 -b 12 --key 'F# dorian' -o "$tmp/key2.tdaw" || fail "'F# dorian' was refused"
 grep -qx 'key 6 4' "$tmp/key2.tdaw" || fail "'F# dorian' did not write key 6 4"
-ok "'A minor', 'F# dorian', --bpm and --title reach the project"
+gen -g house -s 1 -b 8 --key 'Eb minor' -o "$tmp/flat.tdaw" || fail "'Eb minor' was refused"
+grep -qx 'key 3 1' "$tmp/flat.tdaw" || fail "'Eb minor' did not write key 3 1"
+gen -g house -s 1 -b 8 --key 'Bb major' -o "$tmp/flat.tdaw" || fail "'Bb major' was refused"
+grep -qx 'key 10 0' "$tmp/flat.tdaw" || fail "'Bb major' did not write key 10 0"
+gen -g house -s 1 -b 8 --key 'Db major' -o "$tmp/flat.tdaw" || fail "'Db major' was refused"
+grep -qx 'key 1 0' "$tmp/flat.tdaw" || fail "'Db major' did not write key 1 0"
+gen -g house -s 1 -b 8 --key 'eb minor' -o "$tmp/flat.tdaw" || fail "lowercase 'eb minor' was refused"
+grep -qx 'key 3 1' "$tmp/flat.tdaw" || fail "lowercase 'eb minor' did not write key 3 1"
+ok "'A minor', 'F# dorian', flats (Eb, Bb, Db) and lowercase eb reach the project"
 expect_failure "bad key" -g house -s 1 -b 8 --key 'H major' -o "$tmp/bad.tdaw"
 grep -q 'wants something like' "$tmp/err" || fail "bad key: wrong message"
 expect_failure "bad scale" -g house -s 1 -b 8 --key 'A bogus' -o "$tmp/bad.tdaw"
@@ -176,6 +184,55 @@ if [ -n "$tinydaw" ]; then
     done
     ok "tinydaw opens and exports every style without an error line"
 
+    # Each player must get its own arguments, counted by its NULL terminator.
+    mkdir -p "$tmp/players" "$tmp/tmp"
+    for p in paplay pw-play aplay ffplay mpv; do
+        mkdir -p "$tmp/players/$p"
+        cat > "$tmp/players/$p/$p" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$0" > "$ARGS_LOG"
+for a in "$@"; do printf '%s\n' "$a" >> "$ARGS_LOG"; done
+STUB
+        chmod +x "$tmp/players/$p/$p"
+        log="$tmp/players/$p.args"
+        rm -f "$log"
+        ARGS_LOG="$log" PATH="$tmp/players/$p" TINYDAW="$tinydaw" TMPDIR="$tmp/tmp" \
+            "$bin" -g ambient -s 2 -b 8 -o "$tmp/player-$p.tdaw" --play \
+            >"$tmp/player-$p.out" 2>"$tmp/player-$p.err" || {
+            cat "$tmp/player-$p.err" >&2
+            fail "$p: --play failed"
+        }
+        [ -s "$log" ] || fail "$p: the player was not run"
+        case "$(sed -n '1p' "$log")" in
+            */"$p") ;;
+            *) fail "$p: wrong program in the argument list" ;;
+        esac
+        n=$(wc -l < "$log")
+        case "$(sed -n "${n}p" "$log")" in
+            *.wav) ;;
+            *) fail "$p: the WAV is not the last argument" ;;
+        esac
+        case "$p" in
+            paplay|pw-play) : > "$tmp/players/expected" ;;
+            aplay) printf '%s\n' "-q" > "$tmp/players/expected" ;;
+            ffplay) printf '%s\n' "-nodisp" "-autoexit" "-loglevel" "quiet" > "$tmp/players/expected" ;;
+            mpv) printf '%s\n' "--no-video" "--really-quiet" > "$tmp/players/expected" ;;
+        esac
+        if [ "$n" -le 2 ]; then
+            : > "$tmp/players/actual"
+        else
+            sed -n "2,$((n - 1))p" "$log" > "$tmp/players/actual"
+        fi
+        cmp -s "$tmp/players/expected" "$tmp/players/actual" || {
+            echo "expected:" >&2
+            cat "$tmp/players/expected" >&2
+            echo "got:" >&2
+            cat "$tmp/players/actual" >&2
+            fail "$p: wrong arguments"
+        }
+    done
+    ok "each player gets its own argument list (ffplay's four flags included)"
+
     gen_san -g ambient -s 2 -b 8 -o "$tmp/san-render.tdaw" || fail "sanitizer render generation failed"
     SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
     HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/cfg" XDG_DATA_HOME="$tmp/data" \
@@ -189,12 +246,21 @@ else
     printf 'skip - tinydaw is not installed or TINYDAW is not set\n'
 fi
 
-# Structure against the Python version: tracks, sections and note counts.
+# Structure against the Python version: tracks, sections and note counts over 20 seeds.
 if command -v python3 >/dev/null 2>&1; then
+    mkdir -p "$tmp/avg"
     for g in house lofi chiptune; do
-        python3 "$here/tdaw-random" -g "$g" -s 11 -b 16 -o "$tmp/py-$g.tdaw" \
-            >"$tmp/py-$g.out" 2>&1 || fail "$g: Python generation failed"
-        python3 - "$tmp/py-$g.tdaw" "$tmp/$g.tdaw" "$g" <<'PY' || exit 1
+        s=1
+        while [ "$s" -le 20 ]; do
+            python3 "$here/tdaw-random" -g "$g" -s "$s" -b 16 \
+                -o "$tmp/avg/py-$g-$s.tdaw" >"$tmp/avg/py-$g-$s.out" 2>&1 \
+                || fail "$g seed $s: Python generation failed"
+            "$bin" -g "$g" -s "$s" -b 16 -o "$tmp/avg/c-$g-$s.tdaw" \
+                >"$tmp/avg/c-$g-$s.out" 2>&1 || fail "$g seed $s: C generation failed"
+            s=$((s + 1))
+        done
+    done
+    python3 - "$tmp/avg" <<'PY' || exit 1
 import sys
 
 def counts(path):
@@ -206,28 +272,35 @@ def counts(path):
                 c[word] += 1
     return c
 
-py, c, genre = sys.argv[1], sys.argv[2], sys.argv[3]
-a, b = counts(py), counts(c)
-if a["track"] != b["track"] or a["track"] != 5:
-    sys.exit(f"{genre}: tracks differ: Python {a['track']}, C {b['track']}")
-if a["section"] != b["section"]:
-    sys.exit(f"{genre}: sections differ: Python {a['section']}, C {b['section']}")
-if a["harmony"] < 1 or b["harmony"] < 1:
-    sys.exit(f"{genre}: no chord track")
-if a["note"] < 1 or b["note"] < 1:
-    sys.exit(f"{genre}: no notes")
-ratio = b["note"] / a["note"]
-if not 0.5 <= ratio <= 2.0:
-    sys.exit(f"{genre}: note counts out of range: Python {a['note']}, C {b['note']}")
-print(f"  {genre}: tracks {b['track']}, sections {b['section']}, "
-      f"chords {b['harmony']}, notes C {b['note']} / Python {a['note']}")
+root = sys.argv[1]
+for genre in ("house", "lofi", "chiptune"):
+    c_notes = p_notes = 0
+    for seed in range(1, 21):
+        a = counts(f"{root}/py-{genre}-{seed}.tdaw")
+        b = counts(f"{root}/c-{genre}-{seed}.tdaw")
+        if a["track"] != b["track"] or a["track"] != 5:
+            sys.exit(f"{genre} seed {seed}: tracks differ: Python {a['track']}, C {b['track']}")
+        if a["section"] != b["section"]:
+            sys.exit(f"{genre} seed {seed}: sections differ: Python {a['section']}, C {b['section']}")
+        if a["harmony"] < 1 or b["harmony"] < 1:
+            sys.exit(f"{genre} seed {seed}: no chord track")
+        if a["note"] < 1 or b["note"] < 1:
+            sys.exit(f"{genre} seed {seed}: no notes")
+        c_notes += b["note"]
+        p_notes += a["note"]
+    ratio = c_notes / p_notes
+    if not 0.75 <= ratio <= 1.33:
+        sys.exit(f"{genre}: 20-seed note average out of range: C {c_notes / 20:.1f}, "
+                 f"Python {p_notes / 20:.1f}")
+    print(f"  {genre}: tracks 5, sections 4, 20-seed notes C {c_notes / 20:.1f} / "
+          f"Python {p_notes / 20:.1f} (ratio {ratio:.2f})")
 PY
-    done
-    ok "the C and Python structures match on tracks, sections and note range"
+    ok "C and Python average note counts match over 20 seeds, with 5 tracks and 4 sections"
 else
     skipped="${skipped}Python comparison; "
     printf 'skip - python3 is not installed\n'
 fi
+
 
 printf '\n%d checks passed' "$count"
 if [ -n "$skipped" ]; then

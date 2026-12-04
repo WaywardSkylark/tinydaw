@@ -5280,6 +5280,12 @@ int selftest(void)
         LOCK();
         P.playhead = 2 * bar;
         UNLOCK();
+        /* Ctrl+V goes to what the pointer is over: a slot (in the session view), a library sound (while a
+         * sound is copied), else the timeline. Put the pointer in the arrangement's middle, the session
+         * view off: where an earlier check left it can be over the library at any window size. */
+        session_view = 0;
+        mx = ws_center.x + ws_center.w / 2;
+        my = ws_center.y + ws_center.h / 2;
         key((SDL_Keysym){.sym = SDLK_v, .mod = KMOD_CTRL});   /* (the pointer's on the timeline: the copy goes there) */
         int on_tl = P.nclips == nb + 1 && P.clips[nb].sample == hi && P.clips[nb].start == 2 * bar && P.clips[nb].track == 0;
         check(same && on_tl, "a copied slot pastes into another slot, and onto the timeline with Ctrl+V");

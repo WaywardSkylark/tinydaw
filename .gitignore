@@ -13,3 +13,5 @@ __pycache__/
 /tools/tdaw-random-c
 /tools/tdaw-random-c-san
 /tools/.test-tmp.*
+/tools/dsp_kernel.so
+/tools/__pycache__/

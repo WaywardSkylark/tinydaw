@@ -346,6 +346,14 @@ and jazz swing. Each has its own tempo, swing, key and drum kit, and a step grid
 **Play** previews it, **+ Library** adds it as a loop, **Place** puts it in the song, or drag the
 orange bar onto any track.
 
+### A random song
+
+The ☰ menu's Create group > **Random song...** asks `tdaw-random-c`, the generator in `tools/`, for a new
+song and opens it as the project (when the current one has unsaved changes, it asks first, as Open does).
+Each song is saved in `~/Music/tdaw-random/` under the time it was made. The generator is found through
+`TDAW_RANDOM` when that is set, else as `tools/tdaw-random-c` beside the tinydaw program, else on the PATH;
+if it isn't there, the status line says so: build it with `make -C tools`. Not on Windows yet.
+
 ### Parts written from the chords
 
 **Create > Parts** writes a part from the chord track, in the key wherever it is. Pick the part,

@@ -1504,7 +1504,7 @@ char menu_labels[64][64];
 enum { FM_PROJECT, FM_CREATE, FM_SONG, FM_WINDOWS };
 enum {
     M_NEW, M_BROWSE, M_RECENT, M_OPENFILE, M_SAVE, M_SAVEAS, M_RECOVER, M_EXAMPLES,
-    M_DRAW, M_ROLL,
+    M_DRAW, M_ROLL, M_RANDOM,
     M_SLICE, M_FOLLOW, M_MIDIIN, M_MIDIOUT, M_EXPORT,
     M_CONSOLE, M_PLUGINS, M_SHOW, M_SETTINGS, M_WS_COMPOSE, M_WS_MIX, M_WS_SOUND, M_WS_LIVE, M_QUIT,
     M_LOCK, M_RESET
@@ -1525,6 +1525,7 @@ void file_menu(void)
         {"CREATE", NULL, -1, 1},
         {"Draw your music...", "F6", M_DRAW, 0},
         {"Piano roll (selected clip or a new one)", NULL, M_ROLL, 0},
+        {"Random song...", NULL, M_RANDOM, 0},
         {"SONG", NULL, -1, 1},
         {"Slice clips at the playhead", "S", M_SLICE, 0},
         {"Follow the playhead", "Shift+F", M_FOLLOW, 0},
@@ -1597,6 +1598,7 @@ void file_menu(void)
     case M_RECOVER: request(ACT_RECOVER, NULL); break;
     case M_DRAW: canvas_open(); break;
     case M_ROLL: roll_toggle(); break;
+    case M_RANDOM: random_song(); break;
     case M_SLICE: slice_at_playhead(); break;
     case M_FOLLOW:
         follow_playhead = !follow_playhead;

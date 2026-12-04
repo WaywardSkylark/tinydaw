@@ -97,6 +97,13 @@ numpy.  It writes the same `.tdaw` project format and takes the same options as
 the Python command line: `-g/--genre`, `-s/--seed`, `-b/--bars`, `-o/--out`,
 `--bpm`, `--key`, `--title`, `--play`, `--wav`, plus `genres` and `play FILE`.
 
+It has a small window of its own, `tools/tdaw-random-gui` (`make -C tools gui`;
+needs SDL2 and SDL2_ttf, no Python): pick a style and a length, press Generate,
+then Play, Stop or Open in tinydaw on a song in the list.  Songs go to
+`~/Music/tdaw-random`, or the folder given as its argument.  The window runs
+`tdaw-random-c` beside it for the work.  `make -C tools test-gui` checks it
+without a screen.
+
 Generation is deterministic: the same seed and options always write the same
 bytes.  The C program uses its own small PRNG (PCG32), so **a seed does not give
 the song the Python version gives for that seed**; the two programs have

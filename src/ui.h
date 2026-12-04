@@ -859,6 +859,8 @@ void update_title(void);
 int save_to(const char *path);
 void replace_project(Project *np);
 int open_project(const char *path, int as_recovery);
+int random_generator(char *out, size_t n);   /* tdaw-random-c: $TDAW_RANDOM, beside the binary, PATH */
+void random_song(void);                       /* Create > Random song... */
 void new_project(void);
 void autosave_tick(void);
 #if defined(_WIN32)

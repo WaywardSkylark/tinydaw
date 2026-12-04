@@ -1,6 +1,12 @@
 /* SPDX-License-Identifier: MIT */
 /* tinydaw: project files, file dialogs, recent projects, the project browser. */
 #include "ui.h"
+#ifndef _WIN32
+#include <fcntl.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#endif
 
 /* ---------------------------------------------------------------- project files */
 
@@ -559,4 +565,81 @@ void run_action(int act)
         break;
     case ACT_QUIT: quit_now = 1; break;
     }
+}
+
+/* ---- Create > Random song...: a new song from tdaw-random-c (tools/), opened as the project ---- */
+
+/* The generator: $TDAW_RANDOM when set (and nothing else then), else tools/tdaw-random-c beside the
+ * tinydaw binary, else tdaw-random-c on PATH. 1 when one is there to run. */
+int random_generator(char *out, size_t n)
+{
+    const char *env = getenv("TDAW_RANDOM");
+    if (env && *env) {
+        snprintf(out, n, "%s", env);
+        return access(out, X_OK) == 0;
+    }
+    char *base = SDL_GetBasePath();
+    if (base) {
+        snprintf(out, n, "%stools/tdaw-random-c", base);
+        SDL_free(base);
+        if (access(out, X_OK) == 0) return 1;
+    }
+    const char *path = getenv("PATH");
+    while (path && *path) {
+        size_t len = strcspn(path, ":");
+        snprintf(out, n, "%.*s/tdaw-random-c", (int)len, path);
+        if (len && access(out, X_OK) == 0) return 1;
+        path += len + (path[len] == ':');
+    }
+    return 0;
+}
+
+void random_song(void)
+{
+#ifdef _WIN32
+    status("Random song isn't available on Windows yet (tdaw-random-c is built on Linux: make -C tools)");
+#else
+    char gen[1100], dir[1000], out[1100];
+    if (!random_generator(gen, sizeof gen)) {
+        const char *env = getenv("TDAW_RANDOM");
+        if (env && *env) status("Random song: TDAW_RANDOM is %s, which isn't a program that runs", env);
+        else status("Random song needs tdaw-random-c: build it with make -C tools (or set TDAW_RANDOM to it)");
+        return;
+    }
+    snprintf(dir, sizeof dir, "%s/Music/tdaw-random", home_dir());
+    make_dirs(dir);
+    time_t now = time(NULL);
+    char stamp[32];
+    strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", localtime(&now));
+    snprintf(out, sizeof out, "%s/random-%s.tdaw", dir, stamp);
+    /* (no shell: the program and its words as they are; what it prints isn't wanted) */
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
+    char *argv[] = {gen, "-o", out, NULL};
+    extern char **environ;
+    pid_t pid;
+    int rc = posix_spawn(&pid, gen, &fa, NULL, argv, environ);
+    posix_spawn_file_actions_destroy(&fa);
+    if (rc != 0) {
+        status("Random song: %s couldn't be started (%s)", gen, strerror(rc));
+        return;
+    }
+    int ws = 0, waited = 0;
+    while (waitpid(pid, &ws, WNOHANG) == 0) {        /* a song takes well under a second; 20 s at most */
+        if (++waited > 2000) {
+            kill(pid, SIGKILL);
+            waitpid(pid, &ws, 0);
+            status("Random song: %s took too long and was stopped", gen);
+            return;
+        }
+        SDL_Delay(10);
+    }
+    if (!WIFEXITED(ws) || WEXITSTATUS(ws) != 0 || !file_exists(out)) {
+        status("Random song: %s failed (exit %d), nothing was made", gen, WIFEXITED(ws) ? WEXITSTATUS(ws) : -1);
+        return;
+    }
+    request(ACT_OPEN_PATH, out);         /* (asks first when there are unsaved changes, as Open does) */
+#endif
 }

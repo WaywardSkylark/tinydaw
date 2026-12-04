@@ -7088,6 +7088,67 @@ int selftest(void)
         new_project();
     }
 
+#ifndef _WIN32
+    {   /* Create > Random song...: the generator (a stub, named by TDAW_RANDOM) is run with -o into
+         * ~/Music/tdaw-random/, without a shell, and what it wrote opens as the project; with unsaved
+         * changes it asks first, as Open does; a TDAW_RANDOM that isn't there is said */
+        extern int confirm_act;
+        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp";
+        char dir[600], src[700], stub[700], args[700], home[1024], made[1100];
+        snprintf(dir, sizeof dir, "%s/tinydaw-random-%d", td, (int)getpid());
+        make_dirs(dir);
+        snprintf(src, sizeof src, "%s/song.tdaw", dir);
+        snprintf(stub, sizeof stub, "%s/stub-random", dir);
+        snprintf(args, sizeof args, "%s/args", dir);
+        snprintf(home, sizeof home, "%s", getenv("HOME") ? getenv("HOME") : "");
+        new_project();
+        P.bpm = 97;
+        int saved = save_to(src) == 0;
+        FILE *f = fopen(stub, "w");
+        if (f) {
+            fprintf(f, "#!/bin/sh\nprintf '%%s|' \"$@\" >'%s'\n[ \"$1\" = -o ] && cp '%s' \"$2\"\n", args, src);
+            fclose(f);
+            chmod(stub, 0755);
+        }
+        SDL_setenv("HOME", dir, 1);
+        SDL_setenv("TDAW_RANDOM", stub, 1);
+        new_project();
+        P.bpm = 140;
+        mark_saved();
+        char gen[1100];
+        int found = random_generator(gen, sizeof gen) && !strcmp(gen, stub);
+        random_song();
+        char want[800];
+        snprintf(want, sizeof want, "%s/Music/tdaw-random/random-", dir);
+        char got[200] = "";
+        FILE *a = fopen(args, "r");
+        if (a) {
+            if (!fgets(got, sizeof got, a)) got[0] = 0;
+            fclose(a);
+        }
+        snprintf(made, sizeof made, "%s", proj_path);
+        check(saved && found && !strncmp(got, "-o|", 3) && !strncmp(proj_path, want, strlen(want)) &&
+                  strstr(proj_path, ".tdaw") && fabs(P.bpm - 97) < 1e-9 && !is_dirty(),
+              "Random song runs the generator with -o into ~/Music/tdaw-random and opens what it wrote");
+        P.bpm = 120;                         /* unsaved changes: it asks before opening the next one */
+        random_song();
+        check(confirm_act == ACT_OPEN_PATH && !strcmp(proj_path, made) && fabs(P.bpm - 120) < 1e-9,
+              "with unsaved changes, Random song asks first, as Open does");
+        confirm_act = ACT_NONE;
+        SDL_setenv("TDAW_RANDOM", "/nonexistent/tdaw-random-c", 1);
+        status_msg[0] = 0;
+        random_song();
+        check(strstr(status_msg, "TDAW_RANDOM") && strstr(status_msg, "isn't a program"),
+              "a TDAW_RANDOM that isn't there is said in the status line");
+        SDL_setenv("TDAW_RANDOM", "", 1);
+        SDL_setenv("HOME", home, 1);
+        char rm[800];
+        snprintf(rm, sizeof rm, "rm -rf '%s'", dir);   /* (the test's own folder, under TMPDIR) */
+        if (system(rm) != 0) fprintf(stderr, "couldn't remove %s\n", dir);
+        new_project();
+    }
+#endif
+
     printf("%d failed\n", failures);
     return failures ? 1 : 0;
 }

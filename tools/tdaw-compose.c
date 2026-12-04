@@ -60,68 +60,107 @@ static const ChordShape CHORD_INDEX[] = {
     {4, {4, 7, 11, 14}, 17}, {4, {3, 7, 10, 14}, 18},
 };
 
+#define MAX_PROGS 8
+
 typedef struct {
     const char *name;
     int bpm_lo, bpm_hi;
     const char *scales[4];
     int nscales;
-    const char *drums, *bass, *chords;
+    const char *drums, *basses[3], *chords;
     double arp, lead, pad, seventh;
     double swing_lo, swing_hi;
     int swing8;
     int nprogs;
-    int progs[4][4];
-    int prog_len[4];
-    int bass_wave, lead_wave, arp_wave, pad_wave;
+    int progs[MAX_PROGS][4];
+    int prog_len[MAX_PROGS];
+    /* each song picks its bass, lead, arp and pad wave from these (-1 ends a list) */
+    int waves[4][3];
+    int arp_rates[2];
     double stab_gain, reverb, delay, drive, filter_cut;
 } Genre;
 
-/* The eleven styles, alphabetical so "random style" and "genres" agree. */
+enum { R_BASS, R_LEAD, R_ARP, R_PAD };
+
+/* The eleven styles, alphabetical so "random style" and "genres" agree.
+ * Progressions are scale degrees from 0; a song takes one, and a Break another. */
 static const Genre GENRES[] = {
-    {"ambient", 60, 76, {"major", "dorian", "lydian", "minor"}, 4, "ambient", "long", "sustain",
-     0.4, 0.18, 0.95, 0.7, 0.0, 0.0, 0, 4,
-     {{0, 3}, {0, 5}, {0, 4, 5, 3}, {0, 3, 5}}, {2, 2, 4, 3},
-     W_SINE, W_SINE, W_TRI, W_SAW, -6.0, 0.70, 0.12, 0.00, 2200},
-    {"chiptune", 140, 168, {"major", "minor"}, 2, "chiptune", "octave", "stabs",
-     0.9, 0.65, 0.3, 0.15, 0.0, 0.02, 0, 4,
-     {{0, 4, 5, 3}, {0, 5, 2, 6}, {0, 3, 4, 4}, {0, 4, 5, 5}}, {4, 4, 4, 4},
-     W_SQUARE, W_SQUARE, W_SQUARE, W_TRI, -5.0, 0.18, 0.18, 0.00, 9000},
-    {"disco", 112, 124, {"major", "minor", "dorian"}, 3, "disco", "octave", "stabs",
-     0.8, 0.4, 0.45, 0.6, 0.0, 0.04, 0, 3,
-     {{0, 4, 5, 3}, {0, 5, 3, 4}, {0, 4, 1, 5}}, {4, 4, 4, 4},
-     W_SAW, W_SAW, W_SAW, W_SAW, -3.0, 0.28, 0.15, 0.05, 5200},
-    {"dnb", 170, 176, {"minor", "dorian"}, 2, "dnb", "sub", "pad",
-     0.5, 0.4, 0.65, 0.5, 0.0, 0.03, 0, 3,
-     {{0, 5, 2, 6}, {0, 3, 5, 2}, {0, 5, 3, 6}}, {4, 4, 4, 4},
-     W_SINE, W_SQUARE, W_SAW, W_SAW, -4.0, 0.40, 0.20, 0.10, 3600},
-    {"hiphop", 84, 98, {"minor", "dorian"}, 2, "hiphop", "funk", "pad",
-     0.25, 0.35, 0.7, 0.7, 0.08, 0.16, 1, 4,
-     {{0, 5, 2, 6}, {0, 3, 5, 4}, {1, 4, 0, 5}, {0, 5, 3, 2}}, {4, 4, 4, 4},
-     W_SINE, W_TRI, W_SINE, W_TRI, -4.0, 0.30, 0.08, 0.05, 3000},
-    {"house", 118, 127, {"minor", "dorian"}, 2, "house", "pulse", "stabs",
-     0.85, 0.45, 0.4, 0.45, 0.0, 0.05, 0, 4,
-     {{0, 5, 2, 6}, {0, 3, 5, 2}, {0, 5, 3, 4}, {0, 5, 2, 4}}, {4, 4, 4, 4},
-     W_SAW, W_SQUARE, W_SQUARE, W_SAW, -3.0, 0.30, 0.16, 0.00, 5200},
-    {"lofi", 70, 86, {"major", "minor", "dorian"}, 3, "lofi", "long", "pad",
-     0.3, 0.35, 0.8, 0.8, 0.10, 0.18, 1, 4,
-     {{0, 5, 3, 4}, {0, 3, 5, 4}, {1, 4, 0, 5}, {0, 4, 5, 3}}, {4, 4, 4, 4},
-     W_TRI, W_TRI, W_SINE, W_TRI, -4.0, 0.42, 0.10, 0.04, 2600},
-    {"rock", 100, 132, {"major", "minor", "mixolydian"}, 3, "rock", "pulse", "pad",
-     0.2, 0.6, 0.55, 0.2, 0.0, 0.02, 0, 3,
-     {{0, 4, 5, 3}, {0, 3, 4, 4}, {0, 5, 3, 4}}, {4, 4, 4, 4},
-     W_SAW, W_SAW, W_SQUARE, W_SAW, -3.0, 0.25, 0.10, 0.15, 6000},
-    {"synthwave", 96, 114, {"minor", "major", "dorian"}, 3, "synthwave", "octave", "pad",
-     0.85, 0.55, 0.75, 0.45, 0.0, 0.03, 0, 4,
-     {{0, 5, 2, 6}, {0, 4, 5, 3}, {0, 5, 3, 4}, {0, 3, 5, 4}}, {4, 4, 4, 4},
-     W_SAW, W_SAW, W_SQUARE, W_SAW, -3.0, 0.50, 0.20, 0.06, 4800},
-    {"techno", 126, 140, {"minor", "phrygian", "dorian"}, 3, "techno", "pulse", "stabs",
-     0.9, 0.22, 0.55, 0.25, 0.0, 0.03, 0, 4,
-     {{0, 5, 2, 6}, {0, 5, 0, 6}, {0, 3, 0, 5}, {0, 5, 6, 4}}, {4, 4, 4, 4},
-     W_SAW, W_SQUARE, W_SAW, W_SAW, -4.0, 0.35, 0.22, 0.08, 4200},
-    {"trap", 132, 148, {"minor", "harmonic minor"}, 2, "trap", "sub", "pad",
-     0.35, 0.5, 0.7, 0.7, 0.0, 0.04, 0, 4,
-     {{0, 5, 2, 6}, {0, 3, 5, 4}, {0, 5, 3, 4}, {0, 5, 2, 3}}, {4, 4, 4, 4},
-     W_SINE, W_SQUARE, W_TRI, W_SAW, -3.0, 0.28, 0.14, 0.05, 3800},
+    {"ambient", 60, 76, {"major", "dorian", "lydian", "minor"}, 4, "ambient", {"long", "drone", "walk"}, "sustain",
+     0.4, 0.18, 0.95, 0.7, 0.0, 0.0, 0, 8,
+     {{0, 3}, {0, 5}, {0, 4, 5, 3}, {0, 3, 5}, {0, 1}, {3, 0}, {0, 2, 3}, {5, 3, 0}},
+     {2, 2, 4, 3, 2, 2, 3, 3},
+     {{W_SINE, W_TRI, -1}, {W_SINE, W_TRI, -1}, {W_TRI, W_SINE, -1}, {W_SAW, W_TRI, W_SINE}},
+     {4, 8}, -6.0, 0.70, 0.12, 0.00, 2200},
+    {"chiptune", 140, 168, {"major", "minor"}, 2, "chiptune", {"octave", "gallop", "pulse"}, "stabs",
+     0.9, 0.65, 0.3, 0.15, 0.0, 0.02, 0, 8,
+     {{0, 4, 5, 3}, {0, 3, 4, 4}, {0, 4, 5, 5}, {0, 3, 0, 4}, {5, 3, 0, 4}, {0, 2, 3, 4},
+      {0, 0, 3, 4}, {0, 5, 1, 4}},
+     {4, 4, 4, 4, 4, 4, 4, 4},
+     {{W_SQUARE, W_TRI, -1}, {W_SQUARE, W_TRI, -1}, {W_SQUARE, W_TRI, -1}, {W_TRI, W_SQUARE, -1}},
+     {16, 8}, -5.0, 0.18, 0.18, 0.00, 9000},
+    {"disco", 112, 124, {"major", "minor", "dorian"}, 3, "disco", {"octave", "walk", "offbeat"}, "stabs",
+     0.8, 0.4, 0.45, 0.6, 0.0, 0.04, 0, 7,
+     {{0, 4, 5, 3}, {0, 5, 3, 4}, {0, 4, 1, 5}, {1, 4, 0, 0}, {0, 3, 1, 4}, {5, 1, 4, 0},
+      {0, 6, 3, 0}},
+     {4, 4, 4, 4, 4, 4, 4},
+     {{W_SAW, W_SQUARE, -1}, {W_SAW, W_SQUARE, -1}, {W_SAW, W_SQUARE, -1}, {W_SAW, W_SQUARE, -1}},
+     {8, 16}, -3.0, 0.28, 0.15, 0.05, 5200},
+    {"dnb", 170, 176, {"minor", "dorian"}, 2, "dnb", {"sub", "syncop", "rolling"}, "pad",
+     0.5, 0.4, 0.65, 0.5, 0.0, 0.03, 0, 7,
+     {{0, 5, 2, 6}, {0, 3, 5, 2}, {0, 5, 3, 6}, {0, 6, 5, 6}, {0, 2, 5, 4}, {5, 6, 0, 0},
+      {0, 3, 6, 2}},
+     {4, 4, 4, 4, 4, 4, 4},
+     {{W_SINE, W_TRI, W_SAW}, {W_SQUARE, W_SAW, -1}, {W_SAW, W_TRI, -1}, {W_SAW, W_TRI, -1}},
+     {8, 16}, -4.0, 0.40, 0.20, 0.10, 3600},
+    {"hiphop", 84, 98, {"minor", "dorian"}, 2, "hiphop", {"funk", "sub", "walk"}, "pad",
+     0.25, 0.35, 0.7, 0.7, 0.08, 0.16, 1, 8,
+     {{0, 3, 5, 4}, {1, 4, 0, 5}, {0, 5, 3, 2}, {0, 6, 5, 4}, {3, 4, 0, 0}, {0, 2, 3, 1},
+      {5, 4, 3, 4}, {0, 0, 5, 6}},
+     {4, 4, 4, 4, 4, 4, 4, 4},
+     {{W_SINE, W_TRI, -1}, {W_TRI, W_SINE, W_SQUARE}, {W_SINE, W_TRI, -1}, {W_TRI, W_SAW, -1}},
+     {8, 4}, -4.0, 0.30, 0.08, 0.05, 3000},
+    {"house", 118, 127, {"minor", "dorian"}, 2, "house", {"pulse", "offbeat", "octave"}, "stabs",
+     0.85, 0.45, 0.4, 0.45, 0.0, 0.05, 0, 8,
+     {{0, 5, 2, 6}, {0, 3, 5, 2}, {0, 5, 2, 4}, {0, 6, 5, 6}, {0, 3, 0, 3}, {1, 4, 0, 0},
+      {0, 2, 5, 3}, {3, 4, 2, 5}},
+     {4, 4, 4, 4, 4, 4, 4, 4},
+     {{W_SAW, W_SQUARE, W_SINE}, {W_SQUARE, W_SAW, -1}, {W_SQUARE, W_SAW, -1}, {W_SAW, W_SQUARE, -1}},
+     {8, 16}, -3.0, 0.30, 0.16, 0.00, 5200},
+    {"lofi", 70, 86, {"major", "minor", "dorian"}, 3, "lofi", {"long", "walk", "funk"}, "pad",
+     0.3, 0.35, 0.8, 0.8, 0.10, 0.18, 1, 8,
+     {{0, 5, 3, 4}, {1, 4, 0, 5}, {3, 2, 1, 0}, {1, 4, 2, 5}, {0, 2, 3, 4}, {5, 1, 4, 0},
+      {3, 4, 0, 5}, {0, 3, 2, 5}},
+     {4, 4, 4, 4, 4, 4, 4, 4},
+     {{W_TRI, W_SINE, -1}, {W_TRI, W_SINE, -1}, {W_SINE, W_TRI, -1}, {W_TRI, W_SAW, -1}},
+     {8, 4}, -4.0, 0.42, 0.10, 0.04, 2600},
+    {"rock", 100, 132, {"major", "minor", "mixolydian"}, 3, "rock", {"pulse", "gallop", "octave"}, "pad",
+     0.2, 0.6, 0.55, 0.2, 0.0, 0.02, 0, 7,
+     {{0, 4, 5, 3}, {0, 3, 4, 4}, {0, 6, 3, 0}, {0, 3, 0, 4}, {5, 3, 0, 4}, {0, 2, 3, 3},
+      {0, 6, 5, 4}},
+     {4, 4, 4, 4, 4, 4, 4},
+     {{W_SAW, W_SQUARE, -1}, {W_SAW, W_SQUARE, -1}, {W_SQUARE, W_SAW, -1}, {W_SAW, W_SQUARE, -1}},
+     {8, 4}, -3.0, 0.25, 0.10, 0.15, 6000},
+    {"synthwave", 96, 114, {"minor", "major", "dorian"}, 3, "synthwave", {"octave", "gallop", "pulse"}, "pad",
+     0.85, 0.55, 0.75, 0.45, 0.0, 0.03, 0, 8,
+     {{0, 5, 2, 6}, {0, 3, 5, 4}, {5, 3, 0, 4}, {0, 6, 5, 6}, {3, 4, 5, 5}, {0, 2, 5, 6},
+      {5, 4, 3, 4}, {0, 4, 3, 6}},
+     {4, 4, 4, 4, 4, 4, 4, 4},
+     {{W_SAW, W_SQUARE, -1}, {W_SAW, W_SQUARE, -1}, {W_SQUARE, W_SAW, -1}, {W_SAW, W_TRI, -1}},
+     {16, 8}, -3.0, 0.50, 0.20, 0.06, 4800},
+    {"techno", 126, 140, {"minor", "phrygian", "dorian"}, 3, "techno", {"pulse", "offbeat", "rolling"}, "stabs",
+     0.9, 0.22, 0.55, 0.25, 0.0, 0.03, 0, 8,
+     {{0, 5, 0, 6}, {0, 3, 0, 5}, {0, 5, 6, 4}, {0, 0, 6, 6}, {0, 1, 0, 6}, {0, 3, 6, 0},
+      {0, 2, 0, 5}, {0, 0, 3, 3}},
+     {4, 4, 4, 4, 4, 4, 4, 4},
+     {{W_SAW, W_SQUARE, W_SINE}, {W_SQUARE, W_SAW, -1}, {W_SAW, W_SQUARE, -1}, {W_SAW, W_SQUARE, -1}},
+     {16, 8}, -4.0, 0.35, 0.22, 0.08, 4200},
+    {"trap", 132, 148, {"minor", "harmonic minor"}, 2, "trap", {"sub", "syncop", "long"}, "pad",
+     0.35, 0.5, 0.7, 0.7, 0.0, 0.04, 0, 8,
+     {{0, 5, 2, 3}, {0, 1, 0, 5}, {0, 3, 4, 5}, {5, 6, 0, 0}, {0, 6, 0, 4}, {0, 6, 3, 4},
+      {0, 0, 5, 4}, {3, 2, 0, 4}},
+     {4, 4, 4, 4, 4, 4, 4, 4},
+     {{W_SINE, W_TRI, -1}, {W_SQUARE, W_TRI, W_SAW}, {W_TRI, W_SINE, -1}, {W_SAW, W_TRI, -1}},
+     {8, 16}, -3.0, 0.28, 0.14, 0.05, 3800},
 };
 #define NGENRES ((int)(sizeof GENRES / sizeof GENRES[0]))
 
@@ -629,6 +668,18 @@ typedef struct {
     int notes[6], nnotes;
 } BarChord;
 
+typedef struct {
+    int wave;
+    double attack, release;
+} Tone;
+
+/* A note of the lead's motif: where it falls from the motif's start, and how
+ * many scale steps above or below the chord's root it sits. */
+typedef struct {
+    double beat, len;
+    int step;
+} MotifNote;
+
 typedef struct Composer {
     Rng rng, title_rng;
     long long seed;
@@ -641,6 +692,17 @@ typedef struct Composer {
     Song *song;
     PlanSection plan[MAX_PLAN];
     int nplan;
+    /* what this song picked from its style (choose_song) */
+    int shape;
+    int prog[4], proglen, brk[4], brklen;
+    Tone tone[4];
+    double cut_mul, rev_mul, del_mul, drive_mul, lead_pan, arp_pan, chord_pan;
+    const char *bass_pat;
+    int arp_rate, arp_dir, has_lead;
+    int ghost_kick;
+    double kick_mul, snare_mul, hat_mul;
+    MotifNote motif[16], tail[8];
+    int nmotif, ntail, motif_bars;
 } Composer;
 
 static const char *KEY_NAMES[] = {
@@ -764,31 +826,54 @@ static void plan_add(Composer *c, const char *name, int bars, int energy)
     c->nplan++;
 }
 
+/* Three arrangements for each length; c->shape picks one. */
 static void make_plan(Composer *c)
 {
-    int bars = c->bars;
+    int bars = c->bars, shape = c->shape;
     c->nplan = 0;
-    if (bars == 8) {
-        plan_add(c, "Intro", 2, 0);
-        plan_add(c, "Drop", 4, 3);
-        plan_add(c, "Outro", 2, 0);
-    } else if (bars < 16) {
-        plan_add(c, "Intro", 4, 0);
-        plan_add(c, "Drop", bars - 8, 3);
-        plan_add(c, "Outro", 4, 0);
+    if (bars < 16) {
+        int edge = bars == 8 ? 2 : 4;
+        if (shape == 0) {
+            plan_add(c, "Intro", edge, 0);
+            plan_add(c, "Drop", bars - 2 * edge, 3);
+            plan_add(c, "Outro", edge, 0);
+        } else if (shape == 1) {
+            plan_add(c, "Intro", 4, 0);
+            plan_add(c, "Drop", bars - 4, 3);
+        } else {
+            plan_add(c, "Drop", bars - 4, 3);
+            plan_add(c, "Outro", 4, 0);
+        }
     } else if (bars < 32) {
-        int rest = bars - 8, groove = rest / 2;
-        if (groove < 4) groove = 4;
+        int rest = bars - 8, half = rest / 2;
+        if (half < 4) half = 4;
         plan_add(c, "Intro", 4, 0);
-        plan_add(c, "Groove", groove, 1);
-        plan_add(c, "Drop", rest - groove, 3);
+        if (shape == 0) {
+            plan_add(c, "Groove", half, 1);
+            plan_add(c, "Drop", rest - half, 3);
+        } else if (shape == 1) {
+            plan_add(c, "Drop", half, 3);
+            plan_add(c, "Final", rest - half, 3);
+        } else {
+            plan_add(c, "Drop", rest, 3);
+        }
         plan_add(c, "Outro", 4, 0);
     } else {
         int extra = bars - 32, k = 2;
         plan_add(c, "Intro", 4, 0);
-        plan_add(c, "Groove", 8, 1);
-        plan_add(c, "Drop", 8, 3);
-        plan_add(c, "Break", 4, 0);
+        if (shape == 0) {
+            plan_add(c, "Groove", 8, 1);
+            plan_add(c, "Drop", 8, 3);
+            plan_add(c, "Break", 4, 0);
+        } else if (shape == 1) {
+            plan_add(c, "Drop", 8, 3);
+            plan_add(c, "Break", 4, 0);
+            plan_add(c, "Groove", 8, 1);
+        } else {
+            plan_add(c, "Groove", 4, 1);
+            plan_add(c, "Drop", 8, 3);
+            plan_add(c, "Break", 8, 0);
+        }
         plan_add(c, "Final", 8, 3);
         while (extra >= 16) {
             char name[16];
@@ -883,22 +968,14 @@ int comp_bars(const Composer *c) { return c->bars; }
 static void make_chords(Composer *c, BarChord *bar_chord)
 {
     const Genre *p = c->genre;
-    int prog[4], proglen, i, s, k;
+    int i, s, k;
     int bar0 = 0;
     int prev[4], nprev = 0;
-    {
-        int which = (int)rng_below(&c->rng, (uint32_t)p->nprogs);
-        proglen = p->prog_len[which];
-        for (i = 0; i < proglen; i++) prog[i] = p->progs[which][i];
-    }
-    if (proglen > 1 && rng_double(&c->rng) < 0.25) {
-        int cut = (int)rng_below(&c->rng, (uint32_t)(proglen - 1)) + 1;
-        int tmp[4];
-        for (i = 0; i < proglen; i++) tmp[i] = prog[(cut + i) % proglen];
-        for (i = 0; i < proglen; i++) prog[i] = tmp[i];
-    }
     for (i = 0; i < c->nplan; i++) {
         const PlanSection *sec = &c->plan[i];
+        int is_break = strncmp(sec->name, "Break", 5) == 0;
+        const int *prog = is_break ? c->brk : c->prog;
+        int proglen = is_break ? c->brklen : c->proglen;
         int chord_bars = (strncmp(sec->name, "Break", 5) == 0 ||
                           strncmp(sec->name, "Outro", 5) == 0 ||
                           !strcmp(p->chords, "sustain")) ? 2 : 1;
@@ -947,18 +1024,128 @@ static void note_add(NoteIn **notes, int *n, int *cap, int note, double start,
     (*n)++;
 }
 
+static const char *wave_name(int wave)
+{
+    switch (wave) {
+    case W_SINE: return "sine";
+    case W_SQUARE: return "square";
+    case W_SAW: return "saw";
+    case W_TRI: return "tri";
+    default: return "noise";
+    }
+}
+
+static int pick_wave(Rng *rng, const int *waves)
+{
+    int n = 0;
+    while (n < 3 && waves[n] >= 0) n++;
+    return waves[rng_below(rng, (uint32_t)n)];
+}
+
+/* One bar of the lead's motif from AT, a walk in scale steps from FROM; with
+ * HOME its last note goes back to the chord's root. */
+static int motif_bar(Rng *rng, MotifNote *out, double at, int from, int home)
+{
+    static const double durs[] = {0.5, 0.5, 1.0, 1.0, 1.5};
+    static const int move[] = {-2, -1, -1, 0, 0, 1, 1, 2};
+    double beat = 0.0;
+    int n = 0, step = from;
+    while (beat < 4.0) {
+        int strong = fabs(fmod(beat, 2.0)) < 1e-9;
+        int first = at == 0.0 && beat == 0.0;
+        double dur;
+        if (!first && rng_double(rng) > (strong ? 0.60 : 0.34)) {
+            beat += 0.5;
+            continue;
+        }
+        dur = rng_pick_double(rng, durs, 5);
+        if (dur > 4.0 - beat) dur = 4.0 - beat;
+        if (!first) step += rng_pick_int(rng, move, 8);
+        if (step < -4) step = -4;
+        if (step > 5) step = 5;
+        out[n].beat = at + beat;
+        out[n].len = dur;
+        out[n].step = step;
+        n++;
+        beat += dur;
+    }
+    if (home && n) out[n - 1].step = 0;
+    return n;
+}
+
+/* Everything a song takes from its style's palette, drawn once so the same
+ * seed still writes the same bytes. */
+static void choose_song(Composer *c)
+{
+    static const double env[4][3][2] = {
+        {{3.0, 40.0}, {1.0, 25.0}, {8.0, 90.0}},     /* bass */
+        {{4.0, 90.0}, {2.0, 45.0}, {15.0, 220.0}},   /* lead */
+        {{3.0, 50.0}, {1.0, 30.0}, {5.0, 110.0}},    /* arp */
+        {{3.0, 60.0}, {1.0, 35.0}, {6.0, 120.0}},    /* chord stabs; pads scale by it */
+    };
+    static const double mul[] = {0.7, 1.0, 1.4};
+    static const double pans[] = {0.16, -0.16, 0.3};
+    static const int ghosts[] = {-1, 7, 10, 14};
+    static const double kicks[] = {0.85, 1.0, 1.2}, snares[] = {0.92, 1.0, 1.08},
+                        hats[] = {0.8, 1.0, 1.25};
+    const Genre *p = c->genre;
+    Rng *rng = &c->rng;
+    int i, which, nb = 0;
+    double limit = p->lead + 0.25;
+    c->shape = (int)rng_below(rng, 3);
+    which = (int)rng_below(rng, (uint32_t)p->nprogs);
+    c->proglen = p->prog_len[which];
+    for (i = 0; i < c->proglen; i++) c->prog[i] = p->progs[which][i];
+    if (c->proglen > 1 && rng_double(rng) < 0.25) {
+        int cut = (int)rng_below(rng, (uint32_t)(c->proglen - 1)) + 1;
+        int tmp[4];
+        for (i = 0; i < c->proglen; i++) tmp[i] = c->prog[(cut + i) % c->proglen];
+        memcpy(c->prog, tmp, sizeof tmp);
+    }
+    if (p->nprogs > 1) which = (which + 1 + (int)rng_below(rng, (uint32_t)(p->nprogs - 1))) % p->nprogs;
+    c->brklen = p->prog_len[which];
+    for (i = 0; i < c->brklen; i++) c->brk[i] = p->progs[which][i];
+    for (i = 0; i < 4; i++) {
+        int e = (int)rng_below(rng, 3);
+        c->tone[i].wave = pick_wave(rng, p->waves[i]);
+        c->tone[i].attack = env[i][e][0];
+        c->tone[i].release = env[i][e][1];
+    }
+    c->cut_mul = rng_pick_double(rng, mul, 3);
+    c->rev_mul = rng_pick_double(rng, mul, 3);
+    c->del_mul = rng_pick_double(rng, mul, 3);
+    c->drive_mul = rng_pick_double(rng, mul, 3);
+    c->lead_pan = rng_pick_double(rng, pans, 3);
+    c->arp_pan = -0.28 * (c->lead_pan < 0 ? -1.0 : 1.0) * (rng_double(rng) < 0.5 ? 1.0 : -1.0);
+    c->chord_pan = c->lead_pan > 0 ? -0.12 : 0.12;
+    while (nb < 3 && p->basses[nb]) nb++;
+    c->bass_pat = p->basses[rng_below(rng, (uint32_t)nb)];
+    c->arp_rate = p->arp_rates[rng_below(rng, 2)];
+    c->arp_dir = (int)rng_below(rng, 3);
+    c->has_lead = rng_double(rng) < (limit > 1.0 ? 1.0 : limit);
+    c->ghost_kick = rng_pick_int(rng, ghosts, 4);
+    c->kick_mul = rng_pick_double(rng, kicks, 3);
+    c->snare_mul = rng_pick_double(rng, snares, 3);
+    c->hat_mul = rng_pick_double(rng, hats, 3);
+    c->motif_bars = rng_double(rng) < 0.5 ? 1 : 2;
+    c->nmotif = motif_bar(rng, c->motif, 0.0, 0, 0);
+    if (c->motif_bars == 2)
+        c->nmotif += motif_bar(rng, c->motif + c->nmotif, 4.0, c->motif[c->nmotif - 1].step, 0);
+    c->ntail = motif_bar(rng, c->tail, 0.0, 0, 1);
+}
+
 static void make_bass(Composer *c, const BarChord *bar_chord, int track)
 {
-    const Genre *p = c->genre;
+    const Tone *t = &c->tone[R_BASS];
+    const char *pat = c->bass_pat;
     Rng *rng = &c->rng;
     NoteIn *notes = NULL;
     int nnotes = 0, cap = 0, i;
     char name[64];
     int base, root_note;
-    snprintf(name, sizeof name, "Bass %s", p->bass_wave == W_SINE ? "sine" :
-             p->bass_wave == W_SQUARE ? "square" : p->bass_wave == W_SAW ? "saw" :
-             p->bass_wave == W_TRI ? "tri" : "noise");
-    base = add_gen(c->song, name, p->bass_wave, fold_pc(c->key_root, 33, 45), 4.0, 0.5, 3.0, 40.0);
+    snprintf(name, sizeof name, "Bass %s", wave_name(t->wave));
+    base = add_gen(c->song, name, t->wave, fold_pc(c->key_root, 33, 45), 4.0, 0.5,
+                   t->attack, t->release);
     root_note = c->song->samples[base].note;
     for (i = 0; i < c->nplan; i++) {
         const PlanSection *sec = &c->plan[i];
@@ -975,7 +1162,7 @@ static void make_bass(Composer *c, const BarChord *bar_chord, int track)
             fifth = fold_pc(mod12(root_pc + 7), 33, 45);
             octv = fold_pc(root_pc, 45, 57);
             at = b * 4.0;
-            if (!strcmp(p->bass, "pulse")) {
+            if (!strcmp(pat, "pulse")) {
                 for (st = 0; st < 16; st += 2) {
                     int n;
                     if (rng_double(rng) < (sec->energy < 3 ? 0.10 : 0.04)) continue;
@@ -984,12 +1171,35 @@ static void make_bass(Composer *c, const BarChord *bar_chord, int track)
                     else n = root;
                     note_add(&notes, &nnotes, &cap, n, at + st * 0.25, 0.2, st % 4 == 0 ? 0.78 : 0.62);
                 }
-            } else if (!strcmp(p->bass, "octave")) {
+            } else if (!strcmp(pat, "octave")) {
                 for (st = 0; st < 16; st += 2) {
                     int n = (st == 0 || st == 4 || st == 8 || st == 12) ? octv : root;
                     note_add(&notes, &nnotes, &cap, n, at + st * 0.25, 0.2, st % 4 == 0 ? 0.8 : 0.62);
                 }
-            } else if (!strcmp(p->bass, "funk")) {
+            } else if (!strcmp(pat, "offbeat")) {
+                for (st = 2; st < 16; st += 4)
+                    note_add(&notes, &nnotes, &cap, st == 14 && rng_double(rng) < 0.3 ? octv : root,
+                             at + st * 0.25, 0.22, 0.76);
+            } else if (!strcmp(pat, "gallop")) {
+                for (st = 0; st < 16; st++) {
+                    if (st % 4 == 1) continue;
+                    note_add(&notes, &nnotes, &cap, st == 14 && rng_double(rng) < 0.4 ? octv : root,
+                             at + st * 0.25, 0.15, st % 4 == 0 ? 0.8 : 0.6);
+                }
+            } else if (!strcmp(pat, "rolling")) {
+                for (st = 0; st < 16; st++) {
+                    if (st % 4 == 0) continue;
+                    note_add(&notes, &nnotes, &cap, root, at + st * 0.25, 0.12, st % 2 ? 0.58 : 0.7);
+                }
+            } else if (!strcmp(pat, "walk")) {
+                /* root, fifth, octave, then a half step under the next bar's root */
+                const BarChord *next = b + 1 < sec->bars ? ch + 1 : NULL;
+                int lead_in = next && next->valid ? fold_pc(next->root, 34, 46) - 1 : fifth;
+                note_add(&notes, &nnotes, &cap, root, at, 0.9, 0.8);
+                note_add(&notes, &nnotes, &cap, fifth, at + 1.0, 0.9, 0.62);
+                note_add(&notes, &nnotes, &cap, octv, at + 2.0, 0.9, 0.66);
+                note_add(&notes, &nnotes, &cap, lead_in, at + 3.0, 0.9, 0.6);
+            } else if (!strcmp(pat, "funk")) {
                 static const int step[6] = {0, 3, 6, 10, 11, 14};
                 static const double len[6] = {0.4, 0.2, 0.3, 0.45, 0.2, 0.2};
                 static const int idx[6] = {0, 0, 1, 2, 0, 0};
@@ -1000,18 +1210,26 @@ static void make_bass(Composer *c, const BarChord *bar_chord, int track)
                     n = idx[q] == 0 ? root : idx[q] == 1 ? fifth : octv;
                     note_add(&notes, &nnotes, &cap, n, at + step[q] * 0.25, len[q], idx[q] == 0 ? 0.8 : 0.62);
                 }
-            } else if (!strcmp(p->bass, "sub")) {
+            } else if (!strcmp(pat, "sub")) {
                 note_add(&notes, &nnotes, &cap, root, at, sec->energy < 3 ? 2.2 : 1.4, 0.9);
                 if (rng_double(rng) < 0.75) {
                     note_add(&notes, &nnotes, &cap, root, at + 2.5, 1.3, 0.7);
                 }
-            } else if (!strcmp(p->bass, "long")) {
+            } else if (!strcmp(pat, "syncop")) {
+                note_add(&notes, &nnotes, &cap, root, at, 1.0, 0.9);
+                note_add(&notes, &nnotes, &cap, root, at + 1.5, 0.5, 0.7);
+                note_add(&notes, &nnotes, &cap, rng_double(rng) < 0.5 ? fifth : octv, at + 2.75, 0.6, 0.72);
+                note_add(&notes, &nnotes, &cap, root, at + 3.5, 0.4, 0.62);
+            } else if (!strcmp(pat, "drone")) {
+                note_add(&notes, &nnotes, &cap, root, at, 3.9, 0.7);
+                note_add(&notes, &nnotes, &cap, octv, at, 3.9, 0.35);
+            } else if (!strcmp(pat, "long")) {
                 note_add(&notes, &nnotes, &cap, root, at, 3.4, 0.8);
                 if (rng_double(rng) < 0.45) {
                     note_add(&notes, &nnotes, &cap, fifth, at + 2.75, 1.0, 0.55);
                 }
             } else {
-                note_add(&notes, &nnotes, &cap, root, at, 1.5, 0.8);
+                internal_error("unknown bass pattern");
             }
         }
         if (nnotes)
@@ -1021,67 +1239,74 @@ static void make_bass(Composer *c, const BarChord *bar_chord, int track)
     free(notes);
 }
 
-static const char *wave_name(int wave)
+/* The note STEPS scale steps above (or below) FROM. */
+static int scale_step(const Composer *c, int from, int steps)
 {
-    switch (wave) {
-    case W_SINE: return "sine";
-    case W_SQUARE: return "square";
-    case W_SAW: return "saw";
-    case W_TRI: return "tri";
-    default: return "noise";
+    int mask = 0, s, n = from;
+    for (s = 0; s < c->scale->nsteps; s++) mask |= 1 << mod12(c->key_root + c->scale->steps[s]);
+    while (steps > 0) {
+        n++;
+        if (mask & (1 << mod12(n))) steps--;
     }
+    while (steps < 0) {
+        n--;
+        if (mask & (1 << mod12(n))) steps++;
+    }
+    return n;
 }
 
+/* The lead: the song's motif, played from each chord's root in phrases of four
+ * turns: the motif, its answer (upside down), the motif, and the motif with its
+ * last bar changed.  Every Drop and Final plays it, so they share a tune. */
 static void make_lead(Composer *c, const BarChord *bar_chord, int track)
 {
-    const Genre *p = c->genre;
-    Rng *rng = &c->rng;
+    const Tone *t = &c->tone[R_LEAD];
     NoteIn *notes = NULL;
-    int nnotes = 0, cap = 0, i;
-    static const int starts[] = {69, 72, 74, 76};
-    static const double durs[] = {0.5, 0.5, 1.0, 1.0, 1.5};
-    static const int move[] = {-2, -1, -1, 0, 0, 1, 1, 2};
+    int nnotes = 0, cap = 0, i, s, spcs = 0;
+    int mb = c->motif_bars;
     char name[64];
-    int base, cur;
-    snprintf(name, sizeof name, "Lead %s", wave_name(p->lead_wave));
-    base = add_gen(c->song, name, p->lead_wave, 72, 2.0, 0.28, 4.0, 90.0);
-    for (i = 0; i < c->nplan; i++) {
+    int base;
+    snprintf(name, sizeof name, "Lead %s", wave_name(t->wave));
+    base = add_gen(c->song, name, t->wave, 72, 2.0, 0.28, t->attack, t->release);
+    for (s = 0; s < c->scale->nsteps; s++) spcs |= 1 << mod12(c->key_root + c->scale->steps[s]);
+    for (i = 0; i < c->nplan && c->has_lead; i++) {
         const PlanSection *sec = &c->plan[i];
-        int b;
-        double limit = p->lead + 0.25;
-        if (limit > 1.0) limit = 1.0;
+        int u;
         if (sec->energy < 2 || (strncmp(sec->name, "Drop", 4) != 0 &&
                                 strncmp(sec->name, "Final", 5) != 0))
             continue;
-        if (rng_double(rng) > limit) continue;
         nnotes = 0;
-        cur = rng_pick_int(rng, starts, 4);
-        for (b = 0; b < sec->bars; b++) {
-            const BarChord *ch = &bar_chord[sec->start + b];
-            int cps, spcs, s;
-            double beat = 0.0;
-            if (!ch->valid) continue;
-            cps = pc_mask(ch->root, ch->iv, ch->niv);
-            spcs = 0;
-            for (s = 0; s < c->scale->nsteps; s++)
-                spcs |= 1 << mod12(c->key_root + c->scale->steps[s]);
-            while (beat < 4.0) {
-                int strong = fabs(fmod(beat, 2.0)) < 1e-9;
-                double dur;
-                int pcs, target, n;
-                if (rng_double(rng) > (strong ? 0.60 : 0.34)) {
-                    beat += 0.5;
-                    continue;
+        for (u = 0; u * mb < sec->bars; u++) {
+            const BarChord *first = &bar_chord[sec->start + u * mb];
+            int turn = u % 4, anchor, k, n;
+            MotifNote play[24];
+            if (!first->valid) continue;
+            anchor = fold_pc(first->root, 67, 78);
+            n = 0;
+            for (k = 0; k < c->nmotif; k++) {
+                if (turn == 3 && c->motif[k].beat >= (mb - 1) * 4.0) break;
+                play[n] = c->motif[k];
+                if (turn == 1) play[n].step = -play[n].step;
+                n++;
+            }
+            if (turn == 3)
+                for (k = 0; k < c->ntail; k++) {
+                    play[n] = c->tail[k];
+                    play[n].beat += (mb - 1) * 4.0;
+                    n++;
                 }
-                dur = rng_pick_double(rng, durs, 5);
-                if (dur > 4.0 - beat) dur = 4.0 - beat;
-                pcs = (strong || rng_double(rng) < 0.35) ? cps : spcs;
-                target = cur + rng_pick_int(rng, move, 8);
-                n = nearest_in(pcs, target, 64, 86);
-                if (rng_double(rng) < 0.07) n = (int)clampd(n + 12, 64, 88);
-                note_add(&notes, &nnotes, &cap, n, b * 4.0 + beat, dur, strong ? 0.9 : 0.7);
-                cur = n;
-                beat += dur;
+            for (k = 0; k < n; k++) {
+                int bar = u * mb + (int)(play[k].beat / 4.0);
+                double beat = fmod(play[k].beat, 4.0);
+                int strong = fabs(fmod(beat, 2.0)) < 1e-9;
+                const BarChord *ch = &bar_chord[sec->start + bar];
+                int pitch;
+                if (bar >= sec->bars || !ch->valid) continue;
+                pitch = scale_step(c, anchor, play[k].step);
+                /* strong beats land on the triad, without the seventh some bars add */
+                pitch = nearest_in(strong ? pc_mask(ch->root, ch->iv, 2) : spcs, pitch, 64, 86);
+                note_add(&notes, &nnotes, &cap, pitch, bar * 4.0 + beat, play[k].len,
+                         strong ? 0.9 : 0.7);
             }
         }
         if (nnotes)
@@ -1094,13 +1319,15 @@ static void make_lead(Composer *c, const BarChord *bar_chord, int track)
 static void make_arp(Composer *c, const BarChord *bar_chord, int track)
 {
     const Genre *p = c->genre;
+    const Tone *t = &c->tone[R_ARP];
     Rng *rng = &c->rng;
     NoteIn *notes = NULL;
     int nnotes = 0, cap = 0, i;
+    double step = 4.0 / c->arp_rate;
     char name[64];
     int base;
-    snprintf(name, sizeof name, "Arp %s", wave_name(p->arp_wave));
-    base = add_gen(c->song, name, p->arp_wave, 72, 0.5, 0.2, 3.0, 50.0);
+    snprintf(name, sizeof name, "Arp %s", wave_name(t->wave));
+    base = add_gen(c->song, name, t->wave, 72, 0.5, 0.2, t->attack, t->release);
     for (i = 0; i < c->nplan; i++) {
         const PlanSection *sec = &c->plan[i];
         int b;
@@ -1109,7 +1336,6 @@ static void make_arp(Composer *c, const BarChord *bar_chord, int track)
         for (b = 0; b < sec->bars; b++) {
             const BarChord *ch = &bar_chord[sec->start + b];
             int pool[32], npool = 0, n, idx;
-            int dir;
             if (!ch->valid) continue;
             {
                 int mask = pc_mask(ch->root, ch->iv, ch->niv);
@@ -1117,18 +1343,18 @@ static void make_arp(Composer *c, const BarChord *bar_chord, int track)
                     if (mask & (1 << (n % 12))) pool[npool++] = n;
             }
             if (npool == 0) continue;
-            dir = (int)rng_below(rng, 3);
-            for (idx = 0; idx < 8; idx++) {
+            for (idx = 0; idx < c->arp_rate; idx++) {
                 int at;
-                if (dir == 0) at = idx % npool;
-                else if (dir == 1) at = npool - 1 - (idx % npool);
+                if (c->arp_dir == 0) at = idx % npool;
+                else if (c->arp_dir == 1) at = npool - 1 - (idx % npool);
                 else {
                     int seqlen = npool + (npool - 2 > 0 ? npool - 2 : 0);
                     int q = idx % seqlen;
                     at = q < npool ? q : npool - 1 - (q - npool + 1);
                 }
                 if (rng_double(rng) < 0.08) continue;
-                note_add(&notes, &nnotes, &cap, pool[at], b * 4.0 + idx * 0.5, 0.4, 0.55 + 0.12 * (idx % 2 == 0));
+                note_add(&notes, &nnotes, &cap, pool[at], b * 4.0 + idx * step, step * 0.8,
+                         0.55 + 0.12 * (idx % 2 == 0));
             }
         }
         if (nnotes)
@@ -1158,6 +1384,8 @@ static int chord_cache_find(const ChordCache *cache, int n, const int *notes, in
 static void add_chords(Composer *c, const BarChord *bar_chord, int track)
 {
     const Genre *p = c->genre;
+    const Tone *pad = &c->tone[R_PAD];
+    double scale = pad->release / 60.0;
     Rng *rng = &c->rng;
     ChordCache *cache = NULL;
     int ncache = 0, cache_cap = 0;
@@ -1184,8 +1412,8 @@ static void add_chords(Composer *c, const BarChord *bar_chord, int track)
                 if (sample < 0) {
                     snprintf(label, sizeof label, "Stab %s%s", KEY_NAMES[ch->root % 12],
                              CHORD_NAMES[ch->type]);
-                    sample = add_chord(c->song, label, ch->notes, ch->nnotes, p->pad_wave,
-                                       0.5, 0.30, 3.0, 60.0);
+                    sample = add_chord(c->song, label, ch->notes, ch->nnotes, pad->wave,
+                                       0.5, 0.30, pad->attack, pad->release);
                     cache = grow(cache, &cache_cap, ncache + 1, sizeof *cache);
                     memcpy(cache[ncache].notes, ch->notes, (size_t)ch->nnotes * sizeof(int));
                     cache[ncache].nnotes = ch->nnotes;
@@ -1206,9 +1434,9 @@ static void add_chords(Composer *c, const BarChord *bar_chord, int track)
                     const char *prefix = beats >= 8.0 ? "Pad " : "Chords ";
                     snprintf(label, sizeof label, "%s%s%s", prefix, KEY_NAMES[ch->root % 12],
                              CHORD_NAMES[ch->type]);
-                    sample = add_chord(c->song, label, ch->notes, ch->nnotes, p->pad_wave,
-                                       beats, 0.30, beats >= 8.0 ? 200.0 : 70.0,
-                                       beats >= 8.0 ? 400.0 : 220.0);
+                    sample = add_chord(c->song, label, ch->notes, ch->nnotes, pad->wave,
+                                       beats, 0.30, (beats >= 8.0 ? 200.0 : 70.0) * scale,
+                                       (beats >= 8.0 ? 400.0 : 220.0) * scale);
                     cache = grow(cache, &cache_cap, ncache + 1, sizeof *cache);
                     memcpy(cache[ncache].notes, ch->notes, (size_t)ch->nnotes * sizeof(int));
                     cache[ncache].nnotes = ch->nnotes;
@@ -1240,6 +1468,7 @@ void compose(Composer *c, Song *song)
     int ncache = 0, cache_cap = 0;
     int i, t_drums, t_bass, t_chords, t_lead, t_arp;
     c->song = song;
+    choose_song(c);
     make_plan(c);
     song_init(song, c->title, c->bpm, p->name, c->key_root, c->scale->index);
     bar_chord = xmalloc((size_t)c->bars * sizeof *bar_chord);
@@ -1255,21 +1484,23 @@ void compose(Composer *c, Song *song)
     }
     {
         double eq[3] = {0.0, 0.0, 0.0};
+        double cut = p->filter_cut * c->cut_mul, drive = p->drive * c->drive_mul;
+        double reverb = p->reverb * c->rev_mul, delay = p->delay * c->del_mul;
         t_drums = add_track(song, "Drums", 0.72, 0.0, 0, 1200.0, 0.2,
-                            clampd(p->drive * 0.4, 0.0, 0.2), 0.0, 0.02, eq, 1.0);
+                            clampd(drive * 0.4, 0.0, 0.2), 0.0, 0.02, eq, 1.0);
         t_bass = add_track(song, "Bass", 0.5, 0.0, 1,
-                           clampd(p->filter_cut * 0.55, 400.0, 6000.0), 0.12,
-                           clampd(p->drive, 0.0, 0.3), 0.0, 0.0, eq, 1.0);
-        t_chords = add_track(song, "Chords", 0.34, -0.12, 1,
-                             clampd(p->filter_cut, 1200.0, 9000.0), 0.16, 0.0, 0.06,
-                             clampd(p->reverb * 0.8, 0.0, 0.8), eq, 1.0);
-        t_lead = add_track(song, "Lead", 0.27, 0.16, 0, 1200.0, 0.2, 0.0,
-                           clampd(p->delay, 0.0, 0.6), clampd(p->reverb * 0.5, 0.0, 0.5),
+                           clampd(cut * 0.55, 400.0, 6000.0), 0.12,
+                           clampd(drive, 0.0, 0.3), 0.0, 0.0, eq, 1.0);
+        t_chords = add_track(song, "Chords", 0.34, c->chord_pan, 1,
+                             clampd(cut, 1200.0, 9000.0), 0.16, 0.0, 0.06,
+                             clampd(reverb * 0.8, 0.0, 0.8), eq, 1.0);
+        t_lead = add_track(song, "Lead", 0.27, c->lead_pan, 0, 1200.0, 0.2, 0.0,
+                           clampd(delay, 0.0, 0.6), clampd(reverb * 0.5, 0.0, 0.5),
                            eq, 1.0);
-        t_arp = add_track(song, "Arp", 0.20, 0.28, 1,
-                          clampd(p->filter_cut * 0.8, 1000.0, 9000.0), 0.1, 0.0,
-                          clampd(p->delay * 1.2, 0.0, 0.7),
-                          clampd(p->reverb * 0.5, 0.0, 0.5), eq, 1.0);
+        t_arp = add_track(song, "Arp", 0.20, c->arp_pan, 1,
+                          clampd(cut * 0.8, 1000.0, 9000.0), 0.1, 0.0,
+                          clampd(delay * 1.2, 0.0, 0.7),
+                          clampd(reverb * 0.5, 0.0, 0.5), eq, 1.0);
     }
     add_chords(c, bar_chord, t_chords);
     make_bass(c, bar_chord, t_bass);
@@ -1284,6 +1515,13 @@ void compose(Composer *c, Song *song)
         int all_dots = 1;
         if (sec->energy < 1) continue;
         drum_rows(p->drums, sec->energy, &c->rng, rows, &swing, &swing8, &feel);
+        /* this song's kit and its ghost kick */
+        feel.kick_decay *= c->kick_mul;
+        feel.snare_hz *= c->snare_mul;
+        feel.hat_decay *= c->hat_mul;
+        if (c->ghost_kick >= 0 && sec->energy >= 2 && memchr(rows[0], 'x', 16) &&
+            rows[0][c->ghost_kick] == '.')
+            rows[0][c->ghost_kick] = 'o';
         for (b = 0; b < 6; b++) {
             int st;
             for (st = 0; st < 16; st++)

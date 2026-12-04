@@ -246,7 +246,8 @@ else
     printf 'skip - tinydaw is not installed or TINYDAW is not set\n'
 fi
 
-# Structure against the Python version: tracks, sections and note counts over 20 seeds.
+# Against the Python version: five tracks and some notes over 20 seeds.  Sections and
+# note counts no longer match: the C version picks its arrangement, bass and arp per song.
 if command -v python3 >/dev/null 2>&1; then
     mkdir -p "$tmp/avg"
     for g in house lofi chiptune; do
@@ -280,22 +281,45 @@ for genre in ("house", "lofi", "chiptune"):
         b = counts(f"{root}/c-{genre}-{seed}.tdaw")
         if a["track"] != b["track"] or a["track"] != 5:
             sys.exit(f"{genre} seed {seed}: tracks differ: Python {a['track']}, C {b['track']}")
-        if a["section"] != b["section"]:
-            sys.exit(f"{genre} seed {seed}: sections differ: Python {a['section']}, C {b['section']}")
         if a["harmony"] < 1 or b["harmony"] < 1:
             sys.exit(f"{genre} seed {seed}: no chord track")
         if a["note"] < 1 or b["note"] < 1:
             sys.exit(f"{genre} seed {seed}: no notes")
         c_notes += b["note"]
         p_notes += a["note"]
-    ratio = c_notes / p_notes
-    if not 0.75 <= ratio <= 1.33:
-        sys.exit(f"{genre}: 20-seed note average out of range: C {c_notes / 20:.1f}, "
-                 f"Python {p_notes / 20:.1f}")
-    print(f"  {genre}: tracks 5, sections 4, 20-seed notes C {c_notes / 20:.1f} / "
-          f"Python {p_notes / 20:.1f} (ratio {ratio:.2f})")
+    print(f"  {genre}: tracks 5, 20-seed notes C {c_notes / 20:.1f} / "
+          f"Python {p_notes / 20:.1f}")
 PY
-    ok "C and Python average note counts match over 20 seeds, with 5 tracks and 4 sections"
+    ok "C and Python both write 5 tracks and notes over 20 seeds"
+
+    # Songs of one style differ: 20 seeds of each, 32 bars.
+    mkdir -p "$tmp/variety"
+    for g in $styles; do
+        s=1
+        while [ "$s" -le 20 ]; do
+            "$bin" -g "$g" -s "$s" -b 32 -o "$tmp/variety/$g-$s.tdaw" >/dev/null 2>&1 \
+                || fail "$g seed $s: generation failed"
+            s=$((s + 1))
+        done
+    done
+    python3 "$here/variety.py" "$tmp/variety" $styles > "$tmp/variety.out" \
+        || fail "variety: the measure failed"
+    sed '$d' "$tmp/variety.out"
+    for f in $(tail -n 1 "$tmp/variety.out"); do
+        # style:sounds:arrangements:progressions:bass:arp:drums:motif-back:leads
+        set -- $(printf '%s\n' "$f" | tr ':' ' ')
+        g=$1
+        # every song has its own sounds; all three arrangements turn up; a style has
+        # 7-8 progressions; bass rhythms are a floor (pulse and octave share steps)
+        [ "$2" -ge 15 ] || fail "$g: only $2 sound sets in 20 songs"
+        [ "$3" -ge 3 ] || fail "$g: only $3 arrangements in 20 songs"
+        [ "$4" -ge 7 ] || fail "$g: only $4 progressions in 20 songs"
+        [ "$5" -ge 2 ] || fail "$g: only $5 bass rhythms in 20 songs"
+        [ "$7" -ge 10 ] || fail "$g: only $7 drum sets in 20 songs"
+        [ "$9" -ge 5 ] || fail "$g: a lead in two sections in only $9 songs"
+        [ "$8" -eq "$9" ] || fail "$g: the motif comes back in $8 of $9 songs"
+    done
+    ok "20 songs of each style: own sounds, 3 arrangements, 7+ progressions, the motif comes back"
 else
     skipped="${skipped}Python comparison; "
     printf 'skip - python3 is not installed\n'

@@ -36,7 +36,7 @@ int theme_light;
  * with gradients, gloss and rounded corners, in the spirit of their namesakes. */
 T_ST ST;
 
-int theme_kind;                  /* the look in use: THEME_DARK .. THEME_BLENDER (never SYSTEM) */
+int theme_kind;                  /* the look in use: THEME_DARK .. THEME_Y2K (never SYSTEM) */
 
 Col rgb(int r, int g, int b) { return (Col){(Uint8)r, (Uint8)g, (Uint8)b, 255}; }
 
@@ -99,6 +99,21 @@ void theme_apply(int kind)       /* THEME_DARK, THEME_LIGHT (1 also means light)
         ST.bar_text = rgb(230, 230, 230), ST.bar_dim = rgb(160, 160, 160);
         ST.rail_top = rgb(40, 40, 40), ST.rail_bot = rgb(40, 40, 40);
         ST.rail_text = rgb(230, 230, 230), ST.rail_dim = rgb(160, 160, 160), ST.rail_on = rgb(71, 114, 179);
+        break;
+    case THEME_Y2K:                     /* Y2K cyber: near-black blue, cyan glass, a magenta playhead, chrome */
+        BG = rgb(3, 5, 13); PANEL = rgb(6, 16, 30); PANEL2 = rgb(10, 27, 46); PANEL3 = rgb(16, 40, 64);
+        LINE = rgb(29, 63, 80); TEXT = rgb(223, 251, 255); DIM = rgb(125, 159, 176);
+        ACCENT = rgb(110, 247, 255); HEAD = rgb(255, 69, 216);
+        ST.shaped = 1, ST.radius = 6, ST.gloss = 2, ST.bar_gloss = 1;
+        ST.btn_top = rgb(16, 40, 64), ST.btn_bot = rgb(6, 16, 30), ST.btn_border = rgb(32, 120, 150);
+        ST.hover_top = rgb(20, 56, 84), ST.hover_bot = rgb(8, 24, 42), ST.hover_border = rgb(110, 247, 255);
+        ST.on_top = rgb(220, 251, 255), ST.on_bot = rgb(61, 138, 168), ST.on_border = rgb(110, 247, 255);   /* chrome */
+        ST.on_text = rgb(3, 5, 13), ST.btn_text = rgb(223, 251, 255);
+        ST.field_bg = rgb(2, 8, 18), ST.field_border = rgb(32, 120, 150), ST.field_radius = 4;
+        ST.bar_top = rgb(220, 251, 255), ST.bar_bot = rgb(61, 138, 168), ST.bar_hi = rgb(255, 255, 255);   /* chrome */
+        ST.bar_text = rgb(3, 5, 13), ST.bar_dim = rgb(16, 40, 64);
+        ST.rail_top = rgb(10, 27, 46), ST.rail_bot = rgb(6, 16, 30);
+        ST.rail_text = rgb(223, 251, 255), ST.rail_dim = rgb(125, 159, 176), ST.rail_on = rgb(16, 52, 74);
         break;
     default:
         BG = rgb(22, 23, 27); PANEL = rgb(31, 33, 39); PANEL2 = rgb(41, 44, 52); PANEL3 = rgb(54, 58, 68);

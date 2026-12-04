@@ -1766,7 +1766,7 @@ int settings_content(int x, int y, int w)
     switch (settings_sub) {
     case 0: {
         if (section_begin(x, &y, w, "THEME")) {
-        static const char *const T[THEME_COUNT] = {"Dark", "Light", "System", "Windows XP", "Frutiger Aero", "Blender"};
+        static const char *const T[THEME_COUNT] = {"Dark", "Light", "System", "Windows XP", "Frutiger Aero", "Blender", "Y2K Cyber"};
         for (int i = 0; i < THEME_COUNT; i++)
             if (button((SDL_Rect){x + (i % 3) * (tw + 4), y + (i / 3) * 36, tw, 30}, T[i], theme_choice == i)) {
                 theme_choice = i;
@@ -1774,12 +1774,13 @@ int settings_content(int x, int y, int w)
                 else theme_apply(i);
                 settings_save();
             }
-        y += 76;
+        y += (THEME_COUNT + 2) / 3 * 36 + 4;      /* the rows of buttons, three to a row */
         const char *const ABOUT[THEME_COUNT] = {
             "Dark: the original look.", "Light: the same layout on white.",
             theme_light ? "Following your desktop: light right now." : "Following your desktop: dark right now.",
             "Windows XP: blue title bar, beige windows, green for on.",
-            "Frutiger Aero: glossy glass, sky and aqua, bubbles.", "Blender: rounded grey widgets, blue and orange."};
+            "Frutiger Aero: glossy glass, sky and aqua, bubbles.", "Blender: rounded grey widgets, blue and orange.",
+            "Y2K Cyber: near-black blue, cyan glass, chrome, a magenta playhead."};
         text(x, y, ABOUT[theme_choice], DIM);
         y += font_h + 16;
         section_end(&y);

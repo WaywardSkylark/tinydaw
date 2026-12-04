@@ -42,7 +42,7 @@ typedef struct {
 /* ---------------------------------------------------------------- colours */
 
 typedef struct { Uint8 r, g, b, a; } Col;
-enum { THEME_DARK, THEME_LIGHT, THEME_SYSTEM, THEME_XP, THEME_AERO, THEME_BLENDER, THEME_COUNT };
+enum { THEME_DARK, THEME_LIGHT, THEME_SYSTEM, THEME_XP, THEME_AERO, THEME_BLENDER, THEME_Y2K, THEME_COUNT };
 typedef struct {
     int radius, gloss;                  
     Col btn_top, btn_bot, btn_border, hover_top, hover_bot, hover_border;

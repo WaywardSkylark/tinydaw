@@ -623,7 +623,7 @@ fills written by Create > Parts, from the command line (`--part`, `--fills`). Ea
 ## Settings
 
 - **Look:** Dark, Light, System (follows your desktop's dark/light setting), Windows XP, Frutiger
-  Aero or Blender; tooltips on or off; and the interface size (Automatic, or 100% to 200%, as far as
+  Aero, Blender or Y2K Cyber (near-black blue, cyan glass, chrome buttons, a magenta playhead); tooltips on or off; and the interface size (Automatic, or 100% to 200%, as far as
   the screen has room for).
 - **Audio:** output device; the microphone input, its gain, hearing yourself and the recording
   offset; the project's sample rate (44.1 to 192 kHz) and master volume.

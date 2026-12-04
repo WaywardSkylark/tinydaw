@@ -10,3 +10,6 @@ __pycache__/
 /tinydaw-thread
 /build-*/
 /win/selftest-windows.log
+/tools/tdaw-random-c
+/tools/tdaw-random-c-san
+/tools/.test-tmp.*

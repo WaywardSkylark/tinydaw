@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="72%">
+      <stop offset="0" stop-color="#0b2d44"/><stop offset="0.62" stop-color="#050f1e"/><stop offset="1" stop-color="#01040a"/>
+    </radialGradient>
+    <linearGradient id="chrome" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="0.16" stop-color="#9ff6ff"/>
+      <stop offset="0.34" stop-color="#2b7ea1"/><stop offset="0.5" stop-color="#071a2a"/>
+      <stop offset="0.66" stop-color="#9aebff"/><stop offset="0.82" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#3a6b86"/>
+    </linearGradient>
+    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#6ef7ff"/><stop offset="0.55" stop-color="#dffcff"/><stop offset="1" stop-color="#ff45d8"/>
+    </linearGradient>
+    <linearGradient id="magnet" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff45d8" stop-opacity="0"/><stop offset="0.45" stop-color="#ff45d8" stop-opacity="0.95"/><stop offset="1" stop-color="#ff45d8" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="glow"><feGaussianBlur stdDeviation="7" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <rect width="256" height="256" rx="54" fill="url(#bg)"/>
+  <rect x="7" y="7" width="242" height="242" rx="48" fill="none" stroke="#6ef7ff" stroke-opacity="0.22"/>
+  <circle cx="128" cy="128" r="93" fill="#020a12" stroke="url(#chrome)" stroke-width="6" filter="url(#glow)"/>
+  <circle cx="128" cy="128" r="79" fill="none" stroke="#6ef7ff" stroke-opacity="0.65" stroke-width="2"/>
+  <circle cx="128" cy="128" r="73" fill="none" stroke="url(#magnet)" stroke-width="7" stroke-dasharray="86 372" transform="rotate(-38 128 128)"/>
+  <circle cx="128" cy="128" r="57" fill="#06131f" stroke="#0d3c55" stroke-width="2"/>
+  <circle cx="128" cy="128" r="46" fill="none" stroke="#6ef7ff" stroke-opacity="0.4" stroke-width="1.5" stroke-dasharray="3 7"/>
+  <circle cx="128" cy="128" r="17" fill="#01060c" stroke="#dffcff" stroke-width="3"/>
+  <circle cx="128" cy="128" r="5" fill="#6ef7ff"/>
+  <path d="M 52 184 L 204 72" stroke="url(#neon)" stroke-opacity="0.4" stroke-width="2"/>
+  <path d="M 62 196 L 214 84" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1"/>
+  <g fill="#6ef7ff" font-family="monospace" font-weight="bold" font-size="13" letter-spacing="3">
+    <text x="16" y="30" fill-opacity="0.75">TDAW</text>
+    <text x="196" y="238" fill-opacity="0.55">2K</text>
+  </g>
+  <rect x="28" y="214" width="200" height="1.5" fill="#6ef7ff" fill-opacity="0.25"/>
+</svg>

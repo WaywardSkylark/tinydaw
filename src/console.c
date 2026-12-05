@@ -791,8 +791,10 @@ void frame(void)
             snprintf(beat_label, sizeof beat_label, "%s (%s)", PART_LABEL[drag.sample], PART_STYLES[drag.sample][pt_style[drag.sample]]);
         else if (drag.kind == D_PART)
             snprintf(beat_label, sizeof beat_label, "%s", PART_LABEL[3]);
-        else
+        else if (drag.kind == D_BEAT && drag.sample >= 0 && drag.sample < NGENRES)
             snprintf(beat_label, sizeof beat_label, "%s beat", GENRES[drag.sample].name);
+        else
+            beat_label[0] = 0;   /* a library sample: its index is not a genre (38 of 30 read past GENRES and crashed) */
         const char *name = drag.kind == D_LIB ? P.samples[drag.sample].name : beat_label;
         SDL_Rect r = {mx + 14, my + 10, text_w(name) + 12, font_h + 6};
         fill(r, alpha(PANEL3, 230));

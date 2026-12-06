@@ -71,6 +71,11 @@ $(TEST_VST3): tests/test-vst3.c | build
 	mkdir -p $(dir $@)
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Ithird_party/vst3 -shared -fPIC -fvisibility=hidden -o $@ $< -lm
 
+# the live Synth's CPU cost: 16 voices of every preset (a developer's measure; see tests/bench-synth.c)
+bench-synth: tests/bench-synth.c src/synth.c src/daw.h | build
+	$(CC) -O2 -std=gnu11 -I src -o build/bench-synth tests/bench-synth.c src/synth.c -lm
+	./build/bench-synth
+
 # each file compiled on its own: make -j builds them side by side, and an edit rebuilds only its file
 $(OBJDIR)/%.o: src/%.c $(HDR) src/plug_trace.h src/compat.h VERSION | $(OBJDIR)
 	$(CC) $(CFLAGS) -c -o $@ $<

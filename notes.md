@@ -5,6 +5,45 @@ what was decided along the way. Newest first. It's here to give context to whoev
 next. The manual (`docs/manual.md`) says how things work for users; this says why they're built the
 way they are.
 
+## 0.12.0 (unreleased)
+
+### 2026-12-06: The Generator's synth becomes a live instrument
+
+Asked for: a proper traditional synthesizer panel whose knobs change the sound while notes play, so the
+Generator's offline synth first had to become a voice a track can play live.
+
+- **One voice, two uses.** `SynthVoice` (`src/daw.h`) holds every bit of a note's state; `synth_voice_init`,
+  `synth_voice_update`, `synth_voice_note_off` and `synth_voice_render` (`src/synth.c`) do the work.
+  `render_synth()` now makes one voice in mode 0 (a whole sound: its envelope ends at `total`) and the mixer
+  makes real-time ones in mode 1 (an ADSR released by note-off). The per-sample code is one function, not two.
+- **Bit for bit.** Hashes of `render_synth()` for all 62 presets were taken from the 0.11 source before the
+  move; `src/selftest.c` renders every preset and compares hashes and frame counts. The one trap found: 0.11
+  measured `peak` from the **double** samples before the float store, not from the stored floats; measuring
+  the floats first moved every hash. `SynthVoice.peak` keeps the old point.
+- **A track's Synth.** `Track.synth` and `Track.synth_sound` (`SynthSound`: patch + the five macros + note,
+  seconds, volume, a4). Written after the `track` line as `tracksynth ...` + `trackpatch ...` (the same split
+  the library's `synth` sample uses). 0.11's loader has no `else` for an unknown word: `ok` stays 1 and the
+  line is skipped, so old builds open a new song and new builds open an old one (checked with the lines
+  stripped). Undo/redo need nothing: `State` already copies whole `Track`s.
+- **Playing clips.** The mixer keeps a preallocated `SynthTrack` (16 voices, `SYNTH_EV` note events) per track;
+  `add_clip` sends a note clip's notes to `synth_clip_events` and `synth_bank_block` starts/stops them at their
+  frame in the block. The voices render into `m->trk[t]` before `process_track`, so the strip, rack, sends,
+  bus, sidechain and stems/export are the plugin instrument's path, unchanged. All 16 busy: the oldest voice
+  fades over 64 frames into a spare `tail` voice while the new note starts, so stealing is silent.
+- **Live notes.** `synth_live_note` (call it under the audio lock, like `voice_start`) is the UI/MIDI entry.
+  `live.c` routes MIDI and the new qwerty keys through it, and `roll.c` hears a clip's notes on its track's
+  Synth. The qwerty layout is the tracker one (Z row + Q row, 24 notes) but needs **Settings > Input > Synth
+  keys** on, because those letters are also commands; the choice is saved in `pads.conf`.
+- **Knobs on a sounding note.** Cutoff, resonance, the sub/noise/second-oscillator levels, detune/semi2,
+  pulse width, FM, LFO, pitch drop/sweep, pitch wheel and OUT volume follow within a block (cutoff and the
+  levels glide, the volume ramps over the block). Wave, wave2, unison count, `noosc`, filter type, ADSR,
+  drive, crush, vowel/formant settings and noise bursts wait for the next note: they change the shape, so
+  there is no click-free way to swap them under a held note.
+- **Cost.** `make bench-synth` (`tests/bench-synth.c`) renders 16 voices of every preset at 48 kHz for four
+  seconds with the live update path and divides processor time by audio time. On `hp` (Linux, the build
+  machine) the heaviest is **Shimmer pad**, 46.2-56.1% of one core over runs (about 50%); the callback
+  allocates, locks, logs and reads no files. The figure is the voices alone, without track effects or master.
+
 ## 0.11.0 (released 2026-12-03)
 
 ### 2026-12-02: A data model behind the layout, and docks that share one draw path

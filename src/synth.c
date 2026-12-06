@@ -674,9 +674,13 @@ void synth_voice_render(SynthVoice *v, float *out, int n, int add)
             R *= k;
             v->declick--;
         }
+        double g = (v->gain0 + (v->gain1 - v->gain0) * ((double)(i + 1) / n)) * v->vel;
+        if (v->fade_out > 0) {                   /* the old voice of a steal fades over 64 frames */
+            g *= (double)v->fade_out / 64;
+            if (--v->fade_out == 0) v->active = 0;
+        }
         if (fabs(L) > v->peak) v->peak = fabs(L);
         if (fabs(R) > v->peak) v->peak = fabs(R);
-        double g = (v->gain0 + (v->gain1 - v->gain0) * ((double)(i + 1) / n)) * v->vel;
         if (add) {
             out[2 * i] += (float)(L * g);
             out[2 * i + 1] += (float)(R * g);

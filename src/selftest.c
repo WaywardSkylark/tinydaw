@@ -2395,6 +2395,26 @@ int selftest(void)
               "turning the cutoff up while a note sounds is heard within the block, with no click");
         free(bb);
 
+        /* and the OUT level: it ramps over a block instead of stepping */
+        T->tracks[0].synth_sound = y;
+        T->tracks[0].synth_sound.patch.wave = SW_SINE;
+        T->tracks[0].synth_sound.patch.filter = SF_NONE;
+        T->tracks[0].synth_sound.patch.sustain = 1;
+        T->tracks[0].synth_sound.patch.release = 1;
+        T->tracks[0].synth_sound.volume = 0.1;
+        m = mixer_new();
+        float *vb = calloc(blk * 2 * 2, sizeof(float));
+        synth_live_note(m, T, 0, 60, 1.0f, 1);
+        mixer_run(m, T, 0, 0, vb, (int)blk, -1, 1);
+        T->tracks[0].synth_sound.volume = 1.0;
+        mixer_run(m, T, blk, 0, vb + 2 * blk, (int)blk, -1, 1);
+        double v0 = test_rms(vb, blk / 2, blk, 2), v1 = test_rms(vb, blk * 3 / 2, blk * 2, 2);
+        synth_live_note(m, T, 0, 60, 0, 0);
+        mixer_free(m);
+        check(v1 > v0 * 3 && sel_maxstep(vb, 2 * blk) < 0.5,
+              "turning the OUT level up while a note sounds is smooth too");
+        free(vb);
+
         /* saved with the song: tracksynth/trackpatch, undo, and an old file's unknown lines */
         char spath[1100], msg[1500];
         const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";

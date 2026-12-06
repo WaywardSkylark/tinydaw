@@ -120,6 +120,7 @@ typedef struct {
     long age;               /* start order, for stealing the oldest voice */
     int active, releasing;
     int declick;            /* frames left of the fade-in used when a voice is stolen */
+    int fade_out;           /* frames left of a stolen voice's fade-out (its tail plays on) */
     SynthPatch p;           /* the patch while it sounds: some fields follow the knobs, others wait */
     double base, secs, bend;
     double gain0, gain1;    /* output level, ramped over the block */

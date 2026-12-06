@@ -39,6 +39,7 @@ typedef struct {
     int nev;
     long next;                  /* where this track's clip notes left off (-1: not playing) */
     unsigned age;
+    SynthVoice tail;            /* a stolen voice's last 64 frames, so the steal doesn't click */
 } SynthTrack;
 
 struct Mixer {
@@ -677,6 +678,9 @@ static int synth_start(Mixer *m, Project *p, int t, int note, float vel, int liv
         best = 0;
         for (int i = 1; i < SYNTH_VOICES; i++)
             if (st->v[i].age < st->v[best].age) best = i;
+        st->tail = st->v[best];              /* its sound continues for the fade, so the steal is silent */
+        st->tail.fade_out = 64;
+        st->tail.declick = 0;
         stolen = 1;
     }
     SynthVoice *v = &st->v[best];
@@ -737,6 +741,7 @@ static void synth_bank_block(Mixer *m, Project *p, int t, int n, int live)
         if (next <= pos) break;
         for (int i = 0; i < SYNTH_VOICES; i++)
             if (st->v[i].active) synth_voice_render(&st->v[i], m->trk[t] + 2 * pos, next - pos, 1);
+        if (st->tail.active) synth_voice_render(&st->tail, m->trk[t] + 2 * pos, next - pos, 1);
         pos = next;
     }
     st->nev = 0;

@@ -2042,6 +2042,101 @@ int selftest(void)
         check(lit == SCENE_COUNT, "every geometry and shader scene draws something, with no bad values");
     }
 
+    /* ---- the shared synth voice: 0.11's render, bit for bit ---- */
+    {
+        /* Hashes of render_synth()'s output for every preset as 0.11.0 made it, taken before the
+         * per-sample code moved into SynthVoice. A change here is a change of sound. */
+        static const struct { unsigned long long h; long n; const char *name; } RENDER_HASH[] = {
+    {0x2be57cca6287f51bULL, 28800, "Deep bass"},
+    {0x094a834d482ca8c7ULL, 67200, "Piano stab"},
+    {0xac3e7291f723b263ULL, 24000, "Chord stab"},
+    {0x2aa6c255d214ea1bULL, 21600, "Floor kick"},
+    {0xd85f695a0b7607f7ULL, 16800, "Open hat"},
+    {0x8fbef665022c40b7ULL, 21600, "Acid line"},
+    {0x600805a49f2b2de7ULL, 38400, "Rumble"},
+    {0x72059d2b642b3f23ULL, 16800, "Hypnotic stab"},
+    {0x3128ed57635d9c3bULL, 24000, "Industrial kick"},
+    {0x2085d3946b7e8228ULL, 96000, "Laser sweep"},
+    {0xf813395af5e49197ULL, 19200, "Boom bap kick"},
+    {0x95e42f0e316ccfe3ULL, 14400, "Dusty snare"},
+    {0x126ecff19355df4bULL, 96000, "Soul keys"},
+    {0x5a54658a3bccc01bULL, 38400, "Upright bass"},
+    {0x429045b3cdb90cf7ULL, 86400, "808"},
+    {0xa34d62c5f838eb43ULL, 5760, "Trap hat"},
+    {0xb06595080169be4bULL, 21600, "Clap"},
+    {0x18b244d7dc235d7bULL, 76800, "Dark bell"},
+    {0xa0a77b7baf9bf9a3ULL, 57600, "Flute lead"},
+    {0xabf05db49975ba03ULL, 96000, "Lo-fi keys"},
+    {0x9e8fba2d0e9a8991ULL, 192000, "Tape pad"},
+    {0x1f3889fb87ed169fULL, 16800, "Lo-fi kick"},
+    {0x42f0c93a09b6539fULL, 192000, "Vinyl crackle"},
+    {0x734ca83e1105a27eULL, 96000, "Reese"},
+    {0x38608aeafb4e5d8fULL, 48000, "Rolling sub"},
+    {0xebc99e93a1c7bf7fULL, 57600, "Neuro growl"},
+    {0xa49185a9ddd3deefULL, 12000, "Break snare"},
+    {0x027c142ff8ef2635ULL, 96000, "Wobble bass"},
+    {0x3f37657f5a4bc247ULL, 48000, "Screech"},
+    {0x76840a0d09bd2b73ULL, 120000, "Sub drop"},
+    {0xa28676c91bdc7b9eULL, 67200, "Retro lead"},
+    {0xe5604fa116550081ULL, 192000, "Analog pad"},
+    {0xf49feab6e3b345cfULL, 21600, "Arp pluck"},
+    {0x03d75a03580f081bULL, 28800, "Drum machine tom"},
+    {0xa7e26f47eaa2341bULL, 16800, "Synth bass"},
+    {0xe226c0623e384c18ULL, 72000, "Supersaw"},
+    {0x4fc56f5bdfe6158bULL, 28800, "Pop pluck"},
+    {0x52d1324804a82c13ULL, 96000, "Bright piano"},
+    {0x472657aa27c66bffULL, 9600, "Snap"},
+    {0x4d865d4fad0a42f3ULL, 120000, "Smooth keys"},
+    {0x3317e8d77b8f206fULL, 38400, "Round bass"},
+    {0x55f37c548f7cde25ULL, 192000, "Silk pad"},
+    {0xe888b1ea1d111d13ULL, 7200, "Rimshot"},
+    {0x597aa9eef420de97ULL, 288000, "Shimmer pad"},
+    {0x99c8b7f0eeb15023ULL, 192000, "Glass bell"},
+    {0xd132bd243bf0923bULL, 240000, "Wind"},
+    {0xc30338f169a5f750ULL, 384000, "Drone"},
+    {0xcec3b36c5a7a5bc7ULL, 38400, "Square lead"},
+    {0x8f9b42685ce258e7ULL, 24000, "Pulse bass"},
+    {0x503641f2c44c00ebULL, 9600, "Noise drum"},
+    {0x34973d99da40c0fbULL, 19200, "Coin"},
+    {0x8c4661d0a56c250fULL, 16800, "Laser zap"},
+    {0x4a8ac7c5e01598a1ULL, 144000, "Choir aah"},
+    {0xa29ae0db0c477b7dULL, 192000, "Deep choir"},
+    {0x2cbaa2e95b6fdd51ULL, 192000, "Ooh pad"},
+    {0x5800c76616f753d4ULL, 19200, "Vocal chop"},
+    {0xf0bf9f8e2ada01f3ULL, 72000, "Talkbox lead"},
+    {0x98c2430fa43eb9afULL, 72000, "Robot vowels"},
+    {0x29a981ed2906aab7ULL, 96000, "Breathy ah"},
+    {0x22e3abbe4c44fe75ULL, 57600, "Ee lead"},
+    {0x2070b7844e3fd236ULL, 192000, "Riser"},
+    {0x538fc657d414861bULL, 144000, "Impact"},
+        };
+        int rate0 = g_rate, bad = (int)(sizeof RENDER_HASH / sizeof RENDER_HASH[0]) != NSYNTH_PRESETS;
+        g_rate = 48000;
+        for (int i = 0; i < NSYNTH_PRESETS && i < (int)(sizeof RENDER_HASH / sizeof RENDER_HASH[0]); i++) {
+            SynthSound y;
+            synth_from_preset(&y, i);
+            long n = 0;
+            float *d = render_synth(&y, &n);
+            unsigned long long h = 1469598103934665603ULL;
+            for (long k = 0; d && k < 2 * n; k++) {
+                unsigned char b[4];
+                memcpy(b, &d[k], 4);
+                for (int j = 0; j < 4; j++) {
+                    h ^= b[j];
+                    h *= 1099511628211ULL;
+                }
+            }
+            if (!d || n != RENDER_HASH[i].n || h != RENDER_HASH[i].h) {
+                fprintf(stderr, "  (preset %d \"%s\": %ld frames, hash %016llx; 0.11 had %ld, %016llx)\n", i,
+                        SYNTH_PRESETS[i].name, n, h, RENDER_HASH[i].n, RENDER_HASH[i].h);
+                bad++;
+            }
+            free(d);
+        }
+        g_rate = rate0;
+        check(!bad, "the shared voice engine renders all 62 Generator presets bit for bit as 0.11 did");
+    }
+
     /* ---- Sounds > Generator: the synth */
     {
         int bad = 0, quiet = 0, dc = 0;

@@ -104,7 +104,57 @@ extern const char *const SYNTH_KINDS[];
 extern const int NSYNTH_KINDS;
 extern const char *const MACRO_NAMES[MACROS][3];   /* name, low end, high end */
 
+/* One voice of the synth. The offline render (render_synth) and the live per-track instrument both
+ * use this: init it for a note, then render N frames. In `mode` 0 the envelope and length are those
+ * of a whole rendered sound (the Generator); in mode 1 the envelope is a real ADSR that a note-off
+ * puts into its release. The struct is public so the mixer can keep a bank of them without
+ * allocating in the audio callback. */
+#define SYNTH_UNISON 7
+#define SYNTH_VOICES 16
+typedef struct { double a1[4], a2[4], a3[4], k[4], g[4]; double s1[2][4], s2[2][4]; } SynthFormants;
+typedef struct {
+    int mode;               /* 0 = a whole rendered sound, 1 = a real-time note */
+    int live;               /* a live note (the pitch wheel bends it), not one from a clip */
+    int note;               /* MIDI note */
+    float vel;
+    long age;               /* start order, for stealing the oldest voice */
+    int active, releasing;
+    int declick;            /* frames left of the fade-in used when a voice is stolen */
+    SynthPatch p;           /* the patch while it sounds: some fields follow the knobs, others wait */
+    double base, secs, bend;
+    double gain0, gain1;    /* output level, ramped over the block */
+    long pos;               /* frames since note-on */
+    long total, att, rel, gate, rel_pos;   /* the offline envelope, or the live release */
+    double gate_lvl, sus, dtc, rel_start, env;
+    double peak;            /* offline: the loudest sample before the float store (as 0.11 measured it) */
+    int nv;
+    double ph[SYNTH_UNISON], ph2[SYNTH_UNISON], ratio[SYNTH_UNISON], gl[SYNTH_UNISON], gr[SYNTH_UNISON];
+    double phs, phm, pw, ratio2;
+    int filt;
+    double a1, a2, a3, s1[2], s2[2];
+    double cur_cut, target_cut, cur_kq, target_kq, glide;
+    double cur_mix2, target_mix2, cur_sub, target_sub, cur_noise, target_noise;
+    double drive_k, drive_n;
+    int hold;
+    double levels, held[2];
+    double dc_k, dc_in[2], dc_out[2];
+    int bursts, vowel;
+    SynthFormants form;
+    double fscale;
+    unsigned rng;
+} SynthVoice;
+
 float *render_synth(const SynthSound *s, long *frames);   /* stereo at the project rate */
+/* The patch a SynthSound actually plays: its preset patch bent by the five friendly controls. */
+void synth_sound_patch(const SynthSound *s, SynthPatch *q);
+void synth_plain(SynthSound *s);                          /* a simple saw: "Start plain" */
+void synth_voice_init(SynthVoice *v, const SynthPatch *p, double freq, double secs, int note, float vel, int live);
+void synth_voice_init_render(SynthVoice *v, const SynthPatch *p, double freq, double secs, long total);
+void synth_voice_note_off(SynthVoice *v);
+/* A running note follows the knobs: cutoff, resonance, levels and pitch glide; the rest waits for the
+ * next note. `gain` is the output level it should reach this block. */
+void synth_voice_update(SynthVoice *v, const SynthPatch *p, double gain);
+void synth_voice_render(SynthVoice *v, float *out, int n, int add);   /* interleaved stereo */
 void synth_from_preset(SynthSound *s, int preset);
 void synth_patch_text(const SynthPatch *p, char *buf, size_t n);   /* for project files */
 void synth_patch_parse(const char *s, SynthPatch *p);
@@ -329,6 +379,8 @@ typedef struct {
     Rack rack;              /* effects after the strip */
     int out;                /* where it plays: 0 the master, b + 1 bus b */
     int instrument;         /* a plugin that plays the track's notes: its Project.plugs index + 1, 0 = none */
+    int synth;              /* 1: the track's own Synth plays its note clips and live notes */
+    SynthSound synth_sound; /* its patch, root note, length and level (saved as tracksynth/trackpatch) */
     float send[MAX_BUSES];  /* to each bus, post-fader (the delay and reverb use delay_send and reverb_send) */
 } Track;
 

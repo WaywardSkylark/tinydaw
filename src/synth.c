@@ -269,7 +269,7 @@ void synth_from_preset(SynthSound *s, int preset)
 static double clampd(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 /* The preset's patch bent by the friendly controls. */
-static void shape(const SynthSound *s, SynthPatch *q)
+void synth_sound_patch(const SynthSound *s, SynthPatch *q)
 {
     *q = s->patch;
     double d;
@@ -334,13 +334,8 @@ static const double VOWELS[5][3][4] = {
     {{325, 700, 2530, 3500}, {0, -12, -30, -40}, {50, 60, 170, 180}},
 };
 
-typedef struct {
-    double a1[4], a2[4], a3[4], k[4], g[4];
-    double s1[2][4], s2[2][4];
-} Formants;
-
 /* Sets the bank to between vowels v and w (1..5) by mix 0..1, scaled by `scale`. */
-static void formants_set(Formants *f, int v, int w, double mix, double scale)
+static void formants_set(SynthFormants *f, int v, int w, double mix, double scale)
 {
     if (w < 1 || w > 5) w = v;
     for (int b = 0; b < 4; b++) {
@@ -358,7 +353,7 @@ static void formants_set(Formants *f, int v, int w, double mix, double scale)
     }
 }
 
-static double formants_run(Formants *f, int c, double x)
+static double formants_run(SynthFormants *f, int c, double x)
 {
     double y = 0;
     for (int b = 0; b < 4; b++) {
@@ -398,182 +393,331 @@ static double osc(int wave, double p, double dt, double pw)
     }
 }
 
-static uint32_t synth_rng;
-static double white(void)
+static double white(SynthVoice *v)
 {
-    synth_rng ^= synth_rng << 13;
-    synth_rng ^= synth_rng >> 17;
-    synth_rng ^= synth_rng << 5;
-    return synth_rng / 2147483647.5 - 1.0;
+    v->rng ^= v->rng << 13;
+    v->rng ^= v->rng >> 17;
+    v->rng ^= v->rng << 5;
+    return v->rng / 2147483647.5 - 1.0;
+}
+
+/* Everything a voice needs that is the same whether it renders a whole sound or a played note. */
+static void voice_common(SynthVoice *v, const SynthPatch *p, double freq, double secs)
+{
+    memset(v, 0, sizeof *v);
+    v->p = *p;
+    v->base = freq;
+    v->secs = secs;
+    v->bend = 1;
+    v->active = 1;
+    v->rng = 0x2545F491u;                    /* the same sound every time it's made */
+    v->glide = 1 - exp(-1.0 / (0.02 * SR));  /* cutoff and level follow the knobs over ~20 ms */
+    v->nv = p->voices < 1 ? 1 : p->voices > SYNTH_UNISON ? SYNTH_UNISON : p->voices;
+    for (int k = 0; k < v->nv; k++) {
+        double spread = v->nv > 1 ? (double)k / (v->nv - 1) * 2 - 1 : 0;
+        v->ratio[k] = pow(2.0, p->detune * spread / 1200.0);
+        double pan = clampd(spread * p->width, -1, 1);
+        v->gl[k] = sqrt(0.5 * (1 - pan)) / sqrt(v->nv);
+        v->gr[k] = sqrt(0.5 * (1 + pan)) / sqrt(v->nv);
+        v->ph[k] = v->nv > 1 ? fmod(k * 0.618034, 1.0) : 0;
+        v->ph2[k] = fmod(k * 0.381966 + 0.25, 1.0);
+    }
+    v->pw = p->pw > 0.02 && p->pw < 0.98 ? p->pw : 0.5;
+    v->ratio2 = pow(2.0, p->semi2 / 12.0);
+    v->filt = p->filter != SF_NONE && p->cutoff > 0;
+    v->cur_kq = v->target_kq = 2 - 1.96 * clampd(p->reso, 0, 1);
+    v->cur_cut = v->target_cut = v->filt ? p->cutoff : 0;
+    v->cur_mix2 = v->target_mix2 = p->mix2;
+    v->cur_sub = v->target_sub = p->sub;
+    v->cur_noise = v->target_noise = p->noise;
+    v->drive_k = 1 + p->drive * 8;
+    v->drive_n = tanh(v->drive_k);
+    v->hold = 1 + (int)(p->crush * p->crush * 14 * SR / 48000.0);
+    v->levels = pow(2.0, 14 - 10 * p->crush);
+    v->dc_k = exp(-2 * PI * 8.0 / SR);       /* a DC blocker at 8 Hz */
+    v->bursts = p->bursts < 1 ? 1 : p->bursts > 8 ? 8 : p->bursts;
+    v->vowel = p->vowel >= 1 && p->vowel <= 5 ? p->vowel : 0;
+    v->fscale = pow(2.0, p->fshift / 12.0);
+    if (v->vowel) formants_set(&v->form, v->vowel, p->vowel2, 0, v->fscale);
+    v->sus = clampd(p->sustain, 0, 1);
+    v->dtc = p->decay > 0 ? p->decay / 4 : 0;   /* decay: close to sustain by `decay` seconds */
+    v->gain0 = v->gain1 = 1;
+}
+
+void synth_voice_init_render(SynthVoice *v, const SynthPatch *p, double freq, double secs, long total)
+{
+    voice_common(v, p, freq, secs);
+    v->mode = 0;
+    v->total = total;
+    long att = (long)(clampd(p->attack, 0, 20) * SR), rel = (long)(clampd(p->release, 0, 20) * SR);
+    if (att > total * 0.9) att = (long)(total * 0.9);
+    if (rel > total - att) rel = total - att;
+    v->att = att;
+    v->rel = rel;
+    v->gate = total - rel;
+    v->gate_lvl = 0;
+}
+
+void synth_voice_init(SynthVoice *v, const SynthPatch *p, double freq, double secs, int note, float vel, int live)
+{
+    voice_common(v, p, freq, secs);
+    v->mode = 1;
+    v->live = live;
+    v->note = note;
+    v->vel = vel;
+    v->att = (long)(clampd(p->attack, 0, 20) * SR);
+    v->rel = (long)(clampd(p->release, 0, 20) * SR);
+    if (v->rel < 64) v->rel = 64;             /* a short fade, never a click */
+    v->gate_lvl = 0;
+}
+
+void synth_voice_note_off(SynthVoice *v)
+{
+    if (v->mode != 1 || !v->active || v->releasing) return;
+    v->releasing = 1;
+    v->rel_pos = 0;
+    v->rel_start = v->env;
+    if (v->rel < 1) v->active = 0;
+}
+
+/* The knobs on a sounding note: cutoff, resonance and the levels glide; the pitch of each oscillator
+ * follows at the next block. Wave shapes, the unison count, filter type, envelope times, drive,
+ * crush and the voice/formant settings take effect on the next note. */
+void synth_voice_update(SynthVoice *v, const SynthPatch *p, double gain)
+{
+    if (v->mode != 1 || !v->active) return;
+    SynthPatch old = v->p;
+    v->p = *p;
+    v->p.wave = old.wave;
+    v->p.wave2 = old.wave2;
+    v->p.voices = old.voices;
+    v->p.noosc = old.noosc;
+    v->p.filter = old.filter;
+    v->p.attack = old.attack;
+    v->p.decay = old.decay;
+    v->p.sustain = old.sustain;
+    v->p.release = old.release;
+    v->p.drive = old.drive;
+    v->p.crush = old.crush;
+    v->p.vowel = old.vowel;
+    v->p.vowel2 = old.vowel2;
+    v->p.vmorph = old.vmorph;
+    v->p.fshift = old.fshift;
+    v->p.bursts = old.bursts;
+    if (p->detune != old.detune || p->width != old.width) {
+        for (int k = 0; k < v->nv; k++) {
+            double spread = v->nv > 1 ? (double)k / (v->nv - 1) * 2 - 1 : 0;
+            v->ratio[k] = pow(2.0, p->detune * spread / 1200.0);
+            double pan = clampd(spread * p->width, -1, 1);
+            v->gl[k] = sqrt(0.5 * (1 - pan)) / sqrt(v->nv);
+            v->gr[k] = sqrt(0.5 * (1 + pan)) / sqrt(v->nv);
+        }
+    }
+    v->ratio2 = pow(2.0, p->semi2 / 12.0);
+    v->target_cut = v->filt && p->filter == old.filter && p->cutoff > 0 ? p->cutoff : v->cur_cut;
+    v->target_kq = 2 - 1.96 * clampd(p->reso, 0, 1);
+    v->target_mix2 = p->mix2;
+    v->target_sub = p->sub;
+    v->target_noise = p->noise;
+    v->gain0 = v->gain1;
+    v->gain1 = gain;
+}
+
+void synth_voice_render(SynthVoice *v, float *out, int n, int add)
+{
+    int i = 0;
+    for (; i < n && v->active; i++) {
+        long pos = v->pos;
+        double t = (double)pos / SR;
+        v->cur_cut += (v->target_cut - v->cur_cut) * v->glide;
+        v->cur_kq += (v->target_kq - v->cur_kq) * v->glide;
+        v->cur_mix2 += (v->target_mix2 - v->cur_mix2) * v->glide;
+        v->cur_sub += (v->target_sub - v->cur_sub) * v->glide;
+        v->cur_noise += (v->target_noise - v->cur_noise) * v->glide;
+        double lfo = sin(2 * PI * v->p.lfo_hz * t);
+        double semis = 0;
+        if (v->p.pitch_drop != 0 && v->p.pitch_time > 0) semis += v->p.pitch_drop * exp(-t / v->p.pitch_time);
+        semis += v->p.psweep * t / v->secs;
+        if (v->p.vibrato > 0) semis += v->p.vibrato / 100.0 * lfo * fmin(1, t / 0.25);
+        double f = v->base * v->bend * pow(2.0, semis / 12.0);
+        if (f > SR * 0.45) f = SR * 0.45;
+        double dt = f / SR;
+
+        double pm = 0;                           /* phase modulation, in cycles */
+        if (v->p.fm > 0) {
+            double idx = v->p.fm * (v->p.fm_decay > 0 ? exp(-t / v->p.fm_decay) : 1);
+            v->phm += dt * (v->p.fm_ratio > 0 ? v->p.fm_ratio : 1);
+            v->phm -= floor(v->phm);
+            pm = idx * sin(2 * PI * v->phm) / (2 * PI);
+        }
+        double L = 0, R = 0;
+        if (!v->p.noosc) {
+            for (int k = 0; k < v->nv; k++) {
+                double dv = dt * v->ratio[k], p = v->ph[k] + pm;
+                p -= floor(p);
+                double x = osc(v->p.wave, p, dv, v->pw);
+                if (v->cur_mix2 > 0) {
+                    double p2 = v->ph2[k] + pm;
+                    p2 -= floor(p2);
+                    x += v->cur_mix2 * osc(v->p.wave2, p2, dv * v->ratio2, v->pw);
+                    v->ph2[k] += dv * v->ratio2;
+                    v->ph2[k] -= floor(v->ph2[k]);
+                }
+                L += x * v->gl[k];
+                R += x * v->gr[k];
+                v->ph[k] += dv;
+                v->ph[k] -= floor(v->ph[k]);
+            }
+        }
+        double mono = 0;
+        if (v->cur_sub > 0) {
+            mono += v->cur_sub * sin(2 * PI * v->phs);
+            v->phs += dt / 2;
+            v->phs -= floor(v->phs);
+        }
+        if (v->cur_noise > 0) {
+            double tn = t;
+            for (int b = v->bursts - 1; b > 0; b--)
+                if (t >= b * 0.011) {
+                    tn = t - b * 0.011;
+                    break;
+                }
+            mono += v->cur_noise * white(v) * (v->p.noise_decay > 0 ? exp(-tn / v->p.noise_decay) : 1);
+        }
+        L += mono;
+        R += mono;
+
+        if (v->vowel) {                          /* the voice: the vowel's formants */
+            if ((pos & 15) == 0 && v->p.vowel2 >= 1 && v->p.vowel2 <= 5) {
+                double mix = v->p.vmorph > 0 ? 0.5 - 0.5 * cos(2 * PI * v->p.vmorph * t) : fmin(1, t / v->secs * 1.6);
+                formants_set(&v->form, v->vowel, v->p.vowel2, mix, v->fscale);
+            }
+            L = formants_run(&v->form, 0, L);
+            R = formants_run(&v->form, 1, R);
+        }
+
+        if (v->filt) {
+            if ((pos & 7) == 0) {
+                double oct = v->p.fsweep * t / v->secs + v->p.wobble * lfo;
+                if (v->p.fenv != 0 && v->p.fdecay > 0) oct += v->p.fenv * exp(-t / (v->p.fdecay / 3));
+                double fc = clampd(v->cur_cut * pow(2.0, oct), 20, SR * 0.45);
+                double g = tan(PI * fc / SR);
+                v->a1 = 1 / (1 + g * (g + v->cur_kq));
+                v->a2 = g * v->a1;
+                v->a3 = g * v->a2;
+            }
+            double io[2] = {L, R};
+            for (int c = 0; c < 2; c++) {
+                double v3 = io[c] - v->s2[c], v1 = v->a1 * v->s1[c] + v->a2 * v3, v2 = v->s2[c] + v->a2 * v->s1[c] + v->a3 * v3;
+                v->s1[c] = 2 * v1 - v->s1[c];
+                v->s2[c] = 2 * v2 - v->s2[c];
+                io[c] = v->p.filter == SF_LOW ? v2 : v->p.filter == SF_HIGH ? io[c] - v->cur_kq * v1 - v2 : v1 * v->cur_kq;
+            }
+            L = io[0];
+            R = io[1];
+        }
+        if (v->p.drive > 0) {
+            L = tanh(L * v->drive_k) / v->drive_n;
+            R = tanh(R * v->drive_k) / v->drive_n;
+        }
+
+        double env;                              /* offline: attack, decay to sustain, release over its tail */
+        if (v->mode == 0) {
+            if (pos < v->att) env = (double)pos / v->att;
+            else if (pos < v->gate) env = v->dtc > 0 ? v->sus + (1 - v->sus) * exp(-(t - (double)v->att / SR) / v->dtc) : v->sus;
+            else {
+                double r = v->rel > 0 ? 1 - (double)(pos - v->gate) / v->rel : 0;
+                env = v->gate_lvl * r * r;
+            }
+            if (pos < v->gate) v->gate_lvl = env;    /* where the release starts from */
+            long left = v->total - 1 - pos;          /* never end on a click */
+            if (left < 64) env *= left / 64.0;
+        } else if (v->releasing) {               /* a played note: release from where it was */
+            double r = v->rel > 0 ? 1 - (double)v->rel_pos / v->rel : 0;
+            env = v->rel_start * r * r;
+            if (++v->rel_pos >= v->rel) v->active = 0;
+        } else if (pos < v->att) {
+            env = (double)pos / v->att;
+        } else {
+            env = v->dtc > 0 ? v->sus + (1 - v->sus) * exp(-(t - (double)v->att / SR) / v->dtc) : v->sus;
+        }
+        v->env = env;
+        L *= env;
+        R *= env;
+
+        if (v->p.crush > 0) {
+            if (pos % v->hold == 0) {
+                v->held[0] = round(L * v->levels) / v->levels;
+                v->held[1] = round(R * v->levels) / v->levels;
+            }
+            L = v->held[0];
+            R = v->held[1];
+        }
+        v->dc_out[0] = L - v->dc_in[0] + v->dc_k * v->dc_out[0];
+        v->dc_in[0] = L;
+        v->dc_out[1] = R - v->dc_in[1] + v->dc_k * v->dc_out[1];
+        v->dc_in[1] = R;
+        L = v->dc_out[0];
+        R = v->dc_out[1];
+        if (v->declick > 0) {                    /* a stolen voice starts without a click */
+            double k = 1 - (double)v->declick / 64;
+            L *= k;
+            R *= k;
+            v->declick--;
+        }
+        if (fabs(L) > v->peak) v->peak = fabs(L);
+        if (fabs(R) > v->peak) v->peak = fabs(R);
+        double g = v->gain0 + (v->gain1 - v->gain0) * ((double)(i + 1) / n);
+        if (add) {
+            out[2 * i] += (float)(L * g);
+            out[2 * i + 1] += (float)(R * g);
+        } else {
+            out[2 * i] = (float)(L * g);
+            out[2 * i + 1] = (float)(R * g);
+        }
+        v->pos++;
+    }
+    if (!add)
+        for (; i < n; i++) out[2 * i] = out[2 * i + 1] = 0;
+    v->gain0 = v->gain1;
+}
+
+void synth_plain(SynthSound *s)
+{
+    memset(s, 0, sizeof *s);
+    for (int i = 0; i < MACROS; i++) s->macro[i] = 0.5;
+    s->note = 60;
+    s->seconds = 2;
+    s->volume = 0.8;
+    s->a4 = 440;
+    s->patch.wave = SW_SAW;
+    s->patch.voices = 2;
+    s->patch.detune = 8;
+    s->patch.width = 0.6;
+    s->patch.filter = SF_LOW;
+    s->patch.cutoff = 3000;
+    s->patch.reso = 0.2;
+    s->patch.attack = 0.005;
+    s->patch.decay = 0.4;
+    s->patch.sustain = 0.7;
+    s->patch.release = 0.25;
 }
 
 float *render_synth(const SynthSound *s, long *frames)
 {
     SynthPatch q;
-    shape(s, &q);
+    synth_sound_patch(s, &q);
     double secs = clampd(s->seconds, 0.05, 30);
     long n = (long)(secs * SR);
     float *d = calloc((size_t)n * 2, sizeof(float));
     if (!d) return NULL;
-    synth_rng = 0x2545F491u;                     /* the same sound every time it's made */
 
     double base = (s->a4 > 0 ? s->a4 : 440.0) * pow(2.0, (s->note - 69) / 12.0);
-    int nv = q.voices < 1 ? 1 : q.voices > 7 ? 7 : q.voices;
-    double ph[7], ph2[7], ratio[7], gl[7], gr[7], phs = 0, phm = 0;
-    for (int v = 0; v < nv; v++) {
-        double spread = nv > 1 ? (double)v / (nv - 1) * 2 - 1 : 0;
-        ratio[v] = pow(2.0, q.detune * spread / 1200.0);
-        double pan = clampd(spread * q.width, -1, 1);
-        gl[v] = sqrt(0.5 * (1 - pan)) / sqrt(nv);
-        gr[v] = sqrt(0.5 * (1 + pan)) / sqrt(nv);
-        ph[v] = nv > 1 ? fmod(v * 0.618034, 1.0) : 0;
-        ph2[v] = fmod(v * 0.381966 + 0.25, 1.0);
-    }
-    double pw = q.pw > 0.02 && q.pw < 0.98 ? q.pw : 0.5, ratio2 = pow(2.0, q.semi2 / 12.0);
+    SynthVoice v;
+    synth_voice_init_render(&v, &q, base, secs, n);
+    synth_voice_render(&v, d, (int)n, 0);
 
-    long att = (long)(clampd(q.attack, 0, 20) * SR), rel = (long)(clampd(q.release, 0, 20) * SR);
-    if (att > n * 0.9) att = (long)(n * 0.9);
-    if (rel > n - att) rel = n - att;
-    long gate = n - rel;
-    double sus = clampd(q.sustain, 0, 1), gate_lvl = 0;
-    double dtc = q.decay > 0 ? q.decay / 4 : 0;  /* decay: close to sustain by `decay` seconds */
-
-    int filt = q.filter != SF_NONE && q.cutoff > 0;
-    double kq = 2 - 1.96 * clampd(q.reso, 0, 1), a1 = 0, a2 = 0, a3 = 0;
-    double s1[2] = {0, 0}, s2[2] = {0, 0};
-    double drive_k = 1 + q.drive * 8, drive_n = tanh(drive_k);
-    int hold = 1 + (int)(q.crush * q.crush * 14 * SR / 48000.0);
-    double levels = pow(2.0, 14 - 10 * q.crush), held[2] = {0, 0};
-    double noise_lvl = q.noise, peak = 0;
-    double dc_k = exp(-2 * PI * 8.0 / SR), dc_in[2] = {0, 0}, dc_out[2] = {0, 0};   /* DC blocker at 8 Hz */
-    int bursts = q.bursts < 1 ? 1 : q.bursts > 8 ? 8 : q.bursts;
-    int vowel = q.vowel >= 1 && q.vowel <= 5 ? q.vowel : 0;
-    Formants fm_bank;
-    memset(&fm_bank, 0, sizeof fm_bank);
-    double fscale = pow(2.0, q.fshift / 12.0);
-    if (vowel) formants_set(&fm_bank, vowel, q.vowel2, 0, fscale);
-
-    for (long i = 0; i < n; i++) {
-        double t = (double)i / SR;
-        double lfo = sin(2 * PI * q.lfo_hz * t);
-        double semis = 0;
-        if (q.pitch_drop != 0 && q.pitch_time > 0) semis += q.pitch_drop * exp(-t / q.pitch_time);
-        semis += q.psweep * t / secs;
-        if (q.vibrato > 0) semis += q.vibrato / 100.0 * lfo * fmin(1, t / 0.25);
-        double f = base * pow(2.0, semis / 12.0);
-        if (f > SR * 0.45) f = SR * 0.45;
-        double dt = f / SR;
-
-        double pm = 0;                           /* phase modulation, in cycles */
-        if (q.fm > 0) {
-            double idx = q.fm * (q.fm_decay > 0 ? exp(-t / q.fm_decay) : 1);
-            phm += dt * (q.fm_ratio > 0 ? q.fm_ratio : 1);
-            phm -= floor(phm);
-            pm = idx * sin(2 * PI * phm) / (2 * PI);
-        }
-        double L = 0, R = 0;
-        if (!q.noosc) {
-            for (int v = 0; v < nv; v++) {
-                double dv = dt * ratio[v], p = ph[v] + pm;
-                p -= floor(p);
-                double x = osc(q.wave, p, dv, pw);
-                if (q.mix2 > 0) {
-                    double p2 = ph2[v] + pm;
-                    p2 -= floor(p2);
-                    x += q.mix2 * osc(q.wave2, p2, dv * ratio2, pw);
-                    ph2[v] += dv * ratio2;
-                    ph2[v] -= floor(ph2[v]);
-                }
-                L += x * gl[v];
-                R += x * gr[v];
-                ph[v] += dv;
-                ph[v] -= floor(ph[v]);
-            }
-        }
-        double mono = 0;
-        if (q.sub > 0) {
-            mono += q.sub * sin(2 * PI * phs);
-            phs += dt / 2;
-            phs -= floor(phs);
-        }
-        if (noise_lvl > 0) {
-            double tn = t;
-            for (int b = bursts - 1; b > 0; b--)
-                if (t >= b * 0.011) {
-                    tn = t - b * 0.011;
-                    break;
-                }
-            mono += noise_lvl * white() * (q.noise_decay > 0 ? exp(-tn / q.noise_decay) : 1);
-        }
-        L += mono;
-        R += mono;
-
-        if (vowel) {                             /* the voice: the vowel's formants */
-            if ((i & 15) == 0 && q.vowel2 >= 1 && q.vowel2 <= 5) {
-                double mix = q.vmorph > 0 ? 0.5 - 0.5 * cos(2 * PI * q.vmorph * t) : fmin(1, t / secs * 1.6);
-                formants_set(&fm_bank, vowel, q.vowel2, mix, fscale);
-            }
-            L = formants_run(&fm_bank, 0, L);
-            R = formants_run(&fm_bank, 1, R);
-        }
-
-        if (filt) {
-            if ((i & 7) == 0) {
-                double oct = q.fsweep * t / secs + q.wobble * lfo;
-                if (q.fenv != 0 && q.fdecay > 0) oct += q.fenv * exp(-t / (q.fdecay / 3));
-                double fc = clampd(q.cutoff * pow(2.0, oct), 20, SR * 0.45);
-                double g = tan(PI * fc / SR);
-                a1 = 1 / (1 + g * (g + kq));
-                a2 = g * a1;
-                a3 = g * a2;
-            }
-            double io[2] = {L, R};
-            for (int c = 0; c < 2; c++) {
-                double v3 = io[c] - s2[c], v1 = a1 * s1[c] + a2 * v3, v2 = s2[c] + a2 * s1[c] + a3 * v3;
-                s1[c] = 2 * v1 - s1[c];
-                s2[c] = 2 * v2 - s2[c];
-                io[c] = q.filter == SF_LOW ? v2 : q.filter == SF_HIGH ? io[c] - kq * v1 - v2 : v1 * kq;
-            }
-            L = io[0];
-            R = io[1];
-        }
-        if (q.drive > 0) {
-            L = tanh(L * drive_k) / drive_n;
-            R = tanh(R * drive_k) / drive_n;
-        }
-
-        double env;                              /* attack, decay to sustain, release to silence */
-        if (i < att) env = (double)i / att;
-        else if (i < gate) env = dtc > 0 ? sus + (1 - sus) * exp(-(t - (double)att / SR) / dtc) : sus;
-        else {
-            double r = rel > 0 ? 1 - (double)(i - gate) / rel : 0;
-            env = gate_lvl * r * r;
-        }
-        if (i < gate) gate_lvl = env;            /* where the release starts from */
-        long left = n - 1 - i;                   /* never end on a click */
-        if (left < 64) env *= left / 64.0;
-        L *= env;
-        R *= env;
-
-        if (q.crush > 0) {
-            if (i % hold == 0) {
-                held[0] = round(L * levels) / levels;
-                held[1] = round(R * levels) / levels;
-            }
-            L = held[0];
-            R = held[1];
-        }
-        dc_out[0] = L - dc_in[0] + dc_k * dc_out[0];
-        dc_in[0] = L;
-        dc_out[1] = R - dc_in[1] + dc_k * dc_out[1];
-        dc_in[1] = R;
-        L = dc_out[0];
-        R = dc_out[1];
-        d[2 * i] = (float)L;
-        d[2 * i + 1] = (float)R;
-        if (fabs(L) > peak) peak = fabs(L);
-        if (fabs(R) > peak) peak = fabs(R);
-    }
+    double peak = v.peak;
     if (peak > 1e-9) {                           /* the same loudness for every preset */
         float g = (float)(0.8 * clampd(s->volume, 0, 1) / peak);
         for (long i = 0; i < 2 * n; i++) d[i] *= g;

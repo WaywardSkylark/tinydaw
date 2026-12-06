@@ -2453,18 +2453,26 @@ int selftest(void)
         free(U);
         remove(oldp);
 
-        /* undo and redo cover the flag and its sound */
+        /* undo and redo cover the flag and the patch, not just the sound's level */
         int was = P.tracks[0].synth;
+        SynthSound keep = P.tracks[0].synth_sound;
         history_check();
         P.tracks[0].synth_sound.seconds = 0;
         track_synth_on(&P, 0);
+        P.tracks[0].synth_sound.patch.cutoff = 4321;
+        P.tracks[0].synth_sound.patch.wave = SW_SQUARE;
+        P.tracks[0].synth_sound.macro[MAC_GRIT] = 0.75;
         history_check();
         undo_redo(0);
-        int undone = P.tracks[0].synth == was && P.tracks[0].synth_sound.seconds == 0;
+        int undone = P.tracks[0].synth == was && P.tracks[0].synth_sound.seconds == 0 &&
+                     P.tracks[0].synth_sound.patch.cutoff == keep.patch.cutoff &&
+                     P.tracks[0].synth_sound.patch.wave == keep.patch.wave;
         undo_redo(1);
-        int redone = P.tracks[0].synth == 1 && P.tracks[0].synth_sound.seconds > 0;
+        int redone = P.tracks[0].synth == 1 && P.tracks[0].synth_sound.patch.cutoff == 4321 &&
+                     P.tracks[0].synth_sound.patch.wave == SW_SQUARE &&
+                     P.tracks[0].synth_sound.macro[MAC_GRIT] == 0.75;
         undo_redo(0);
-        check(undone && redone && P.tracks[0].synth == was, "undo and redo cover a track's Synth");
+        check(undone && redone && P.tracks[0].synth == was, "undo and redo restore a track's Synth on/off and its patch");
 
         /* a session slot on a Synth track plays it too */
         T->nnotes = 1;

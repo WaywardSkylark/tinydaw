@@ -583,6 +583,7 @@ int main(int argc, char **argv)
             } else {
                 ws_show(RI_SYNTH);
             }
+            if (getenv("TINYDAW_SHOT_SYNTHSCROLL")) synth_scroll = atoi(getenv("TINYDAW_SHOT_SYNTHSCROLL"));
             layout();
         }
         frame();

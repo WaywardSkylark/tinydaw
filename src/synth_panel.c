@@ -11,7 +11,7 @@
 
 #define SYNTH_KNOBS SYNTH_PANEL_KNOBS
 #define SYNTH_CELL_W 60
-#define SYNTH_CELL_H 88
+#define SYNTH_CELL_H 96
 #define SYNTH_GAP 4
 
 int synth_scroll, synth_content_h;
@@ -150,17 +150,20 @@ static void knob_register(const Knob *k, SDL_Rect cell)
  * A tip names it. The registry is what Tab and the arrow keys walk. */
 static void knob_draw(const Knob *k, SDL_Rect cell, int index)
 {
-    int cx = cell.x + cell.w / 2, cy = cell.y + 40, r = 20, focused = synth_knob_focus == index;
+    int cx = cell.x + cell.w / 2, cy = cell.y + 46, r = 20, focused = synth_knob_focus == index;
     char val[32];
     knob_text(k, val, sizeof val);
-    text_center((SDL_Rect){cell.x - 2, cell.y + 2, cell.w + 4, font_h + 2}, k->name, focused ? ACCENT : DIM);
+    text_center((SDL_Rect){cell.x - 2, cell.y, cell.w + 4, font_h + 2}, k->name, focused ? ACCENT : DIM);
     double t = knob_t(k);
     double a0 = -2.356194490192345, a1 = 2.356194490192345;   /* -135 .. +135 degrees */
+    double t0 = k->lo < 0 && !k->log && k->kind != KV_CHOICE ? -k->lo / (k->hi - k->lo) : 0;   /* where zero is */
+    double lit0 = t < t0 ? t : t0, lit1 = t < t0 ? t0 : t;
     for (int i = 0; i < 28; i++) {
-        double a = a0 + (a1 - a0) * i / 27.0, b = a0 + (a1 - a0) * (i + 1) / 27.0;
-        Col c = (double)i / 27.0 <= t ? ACCENT : PANEL3;
-        line(cx + (int)lround(cos(a) * (r + 4)), cy + (int)lround(sin(a) * (r + 4)),
-             cx + (int)lround(cos(b) * (r + 4)), cy + (int)lround(sin(b) * (r + 4)), c);
+        double a = a0 + (a1 - a0) * i / 28.0, b = a0 + (a1 - a0) * (i + 1) / 28.0, m = (i + 0.5) / 28.0;
+        Col c = m >= lit0 && m <= lit1 ? ACCENT : PANEL3;
+        for (int rr = r + 4; rr <= r + 5; rr++)
+            line(cx + (int)lround(cos(a) * rr), cy + (int)lround(sin(a) * rr),
+                 cx + (int)lround(cos(b) * rr), cy + (int)lround(sin(b) * rr), c);
     }
     disc(cx, cy, r, focused ? tone(ACCENT, 1.25f) : PANEL3);
     ring(cx, cy, r, focused ? HEAD : LINE);
@@ -168,14 +171,14 @@ static void knob_draw(const Knob *k, SDL_Rect cell, int index)
     line(cx, cy, cx + (int)lround(cos(a) * (r - 3)), cy + (int)lround(sin(a) * (r - 3)), HEAD);
     disc(cx, cy, 2, HEAD);
     {   int tx = cx - text_w(val) / 2;
-        text_clip((SDL_Rect){cell.x, cell.y + 66, cell.w, font_h + 2}, tx, cell.y + 66, val, TEXT); }
-    tip(cell, "%s: %s. Drag up/down to turn, Shift for fine, double-click for the default", k->name, val);
+        text_clip((SDL_Rect){cell.x, cell.y + 74, cell.w, font_h + 2}, tx, cell.y + 74, val, TEXT); }
+    if (hit(body_area)) tip(cell, "%s: %s. Drag up/down to turn, Shift for fine, double-click for the default", k->name, val);
     knob_register(k, cell);
 }
 
 static void knob_input(int index, const Knob *k, SDL_Rect cell)
 {
-    int hov = drag.kind == D_NONE && hit(cell);
+    int hov = drag.kind == D_NONE && hit(cell) && hit(body_area);
     if (hov && wheel_y) {
         double t = knob_t(k) + wheel_y * (k->kind == KV_CHOICE || k->iv ? 0.12 : 0.01);
         knob_set((Knob *)k, knob_from_t(k, t));
@@ -234,7 +237,8 @@ static void knob_drag_run(void)
 
 /* ---- the sections */
 
-typedef struct { const char *title; int n, adsr; Knob k[6]; } SynthSection;
+enum { SG_NONE, SG_WAVE, SG_FILTER, SG_ADSR };
+typedef struct { const char *title; int n, cols, graph; Knob k[6]; } SynthSection;
 #define KN(name, field, lo, hi, def, kind, log) \
     {name, &p->field, NULL, lo, hi, def, log, kind, NULL, NULL, 0, {0, 0, 0, 0}}
 #define KNI(name, field, lo, hi, def, kind, log) \
@@ -285,7 +289,6 @@ static void sections_build(SynthSection *s, SynthPatch *p, SynthSound *sound)
     s[4].k[4] = (Knob)KN("Env D", fdecay, 0, 5, 0.2, KV_MS, 0);
     s[5].title = "AMP ENVELOPE";
     s[5].n = 4;
-    s[5].adsr = 1;
     s[5].k[0] = (Knob)KN("Attack", attack, 0, 5, 0.005, KV_MS, 0);
     s[5].k[1] = (Knob)KN("Decay", decay, 0, 5, 0.4, KV_MS, 0);
     s[5].k[2] = (Knob)KN("Sustain", sustain, 0, 1, 0.7, KV_PCT, 0);
@@ -306,6 +309,12 @@ static void sections_build(SynthSection *s, SynthPatch *p, SynthSound *sound)
     s[9].title = "OUT";
     s[9].n = 1;
     s[9].k[0] = (Knob){.name = "Volume", .dv = &sound->volume, .lo = 0, .hi = 1, .def = 0.8, .kind = KV_PCT};
+    /* every section is two rows of cells, so a row of sections is one even strip like a hardware panel */
+    static const int COLS[10] = {3, 2, 2, 2, 3, 3, 2, 1, 1, 1};
+    for (int i = 0; i < 10; i++) s[i].cols = COLS[i];
+    s[0].graph = SG_WAVE;
+    s[4].graph = SG_FILTER;
+    s[5].graph = SG_ADSR;
 }
 
 static void draw_adsr(SDL_Rect r, const SynthPatch *p)
@@ -328,36 +337,81 @@ static void draw_adsr(SDL_Rect r, const SynthPatch *p)
     line((int)x0, (int)y0, (int)x1, (int)y0, LINE);
 }
 
+/* One and a half cycles of oscillator 1, so the wave and the pulse width can be seen. */
+static void draw_wave(SDL_Rect r, const SynthPatch *p)
+{
+    fill(r, PANEL3);
+    double pw = p->pw > 0.02 && p->pw < 0.98 ? p->pw : 0.5;
+    int px = 0, py = 0;
+    for (int i = 0; i <= r.w - 4; i++) {
+        double ph = fmod(1.5 * i / (r.w - 4), 1.0), v;
+        switch (p->wave) {
+        case SW_SAW: v = 2 * ph - 1; break;
+        case SW_SQUARE: v = ph < pw ? 1 : -1; break;
+        case SW_TRI: v = ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph; break;
+        default: v = sin(2 * 3.141592653589793 * ph); break;
+        }
+        int x = r.x + 2 + i, y = r.y + r.h / 2 - (int)lround(v * (r.h / 2 - 4));
+        if (i) line(px, py, x, y, ACCENT);
+        px = x;
+        py = y;
+    }
+}
+
+/* The filter's response from 20 Hz to 20 kHz: where it cuts and how hard the resonance peaks. */
+static void draw_filter(SDL_Rect r, const SynthPatch *p)
+{
+    fill(r, PANEL3);
+    double fc = clampd(p->cutoff, 20, 20000), k = 2 - 1.96 * clampd(p->reso, 0, 1);
+    int px = 0, py = 0;
+    for (int i = 0; i <= r.w - 4; i++) {
+        double f = 20 * pow(1000, (double)i / (r.w - 4)), q = f / fc;
+        double den = sqrt((1 - q * q) * (1 - q * q) + k * k * q * q), g = 1;
+        if (den < 1e-9) den = 1e-9;
+        if (p->filter == SF_LOW) g = 1 / den;
+        else if (p->filter == SF_HIGH) g = q * q / den;
+        else if (p->filter == SF_BAND) g = k * q / den;
+        double db = clampd(20 * log10(g > 1e-6 ? g : 1e-6), -36, 24);   /* 0 dB sits at 40% of the height */
+        int x = r.x + 2 + i, y = r.y + 3 + (int)lround((24 - db) / 60 * (r.h - 6));
+        if (i) line(px, py, x, y, ACCENT);
+        px = x;
+        py = y;
+    }
+}
+
 static int section_width(const SynthSection *s)
 {
-    int cols = s->n < 3 ? s->n : 3;
-    int w = 8 + cols * SYNTH_CELL_W;
-    if (w < 96) w = 96;
-    return w;
+    int w = 12 + s->cols * SYNTH_CELL_W;
+    return w < 96 ? 96 : w;
 }
 
 static int section_height(const SynthSection *s)
 {
-    int cols = s->n < 3 ? s->n : 3;
-    int rows = (s->n + cols - 1) / cols;
-    return 24 + rows * SYNTH_CELL_H + (s->adsr ? 56 : 0) + 6;
+    (void)s;
+    return 24 + 2 * SYNTH_CELL_H + 6;
 }
 
 static void section_draw(SynthSection *s, SDL_Rect r, SynthPatch *patch)
 {
     fill(r, PANEL2);
+    fill((SDL_Rect){r.x, r.y, r.w, 22}, PANEL3);     /* a title band, as on a hardware panel */
     outline(r, LINE);
-    text(r.x + 8, r.y + 6, s->title, ACCENT);
-    int cols = s->n < 3 ? s->n : 3;
+    text(r.x + 8, r.y + 4, s->title, ACCENT);
+    int cols = s->cols, x0 = r.x + (r.w - cols * SYNTH_CELL_W) / 2;
     for (int i = 0; i < s->n; i++) {
         int col = i % cols, row = i / cols;
-        SDL_Rect cell = {r.x + 4 + col * SYNTH_CELL_W, r.y + 24 + row * SYNTH_CELL_H, SYNTH_CELL_W, SYNTH_CELL_H};
+        SDL_Rect cell = {x0 + col * SYNTH_CELL_W, r.y + 24 + row * SYNTH_CELL_H, SYNTH_CELL_W, SYNTH_CELL_H};
         knob_input(nknobs, &s->k[i], cell);
         knob_draw(&s->k[i], cell, nknobs);
     }
-    if (s->adsr) {
-        SDL_Rect ar = {r.x + 6, r.y + 24 + ((s->n + cols - 1) / cols) * SYNTH_CELL_H + 2, r.w - 12, 48};
-        draw_adsr(ar, patch);
+    if (s->graph) {                                  /* the cells the knobs leave free in the second row */
+        int col = s->n % cols;
+        SDL_Rect g = {x0 + col * SYNTH_CELL_W + 4, r.y + 24 + SYNTH_CELL_H + 14, (cols - col) * SYNTH_CELL_W - 8,
+                      SYNTH_CELL_H - 30};
+        if (s->graph == SG_WAVE) draw_wave(g, patch);
+        else if (s->graph == SG_FILTER) draw_filter(g, patch);
+        else draw_adsr(g, patch);
+        outline(g, LINE);
     }
 }
 
@@ -429,29 +483,13 @@ void synth_pane(void)
     knob_drag_run();
     nknobs = 0;
 
-    snprintf(buf, sizeof buf, "Track %d  ·  %.31s", t + 1, tr->name);
-    text_clip((SDL_Rect){x, y, w - (w < 520 ? 84 : 132), font_h + 2}, x, y, buf, TEXT);
-    meter_draw((SDL_Rect){x + w - (w < 520 ? 78 : 124), y - 2, w < 520 ? 74 : 120, 13}, &track_meter[t], 0);
-    y += font_h + 8;
-    if (!tr->synth) {
-        text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, "This track plays its library sound (or plugin) now.", DIM);
-        y += font_h + 6;
-    }
-
     int wide = w >= 720;
-    if (wide) {
-        int bw = 232, kw = text_w("Keep as a library sound") + 20;
-        if (kw < 160) kw = 160;
-        track_synth_button(tr, t, (SDL_Rect){x, y, bw, 26});
-        int bx = x + bw + 6;
-        synth_start_r = (SDL_Rect){bx, y, 100, 26};
-        if (button(synth_start_r, "Start plain", 0)) {
-            LOCK();
-            synth_plain(snd);
-            UNLOCK();
-            history_check();
-        }
-        bx += 106;
+    snprintf(buf, sizeof buf, "Track %d  ·  %.31s", t + 1, tr->name);
+    if (wide) {                              /* one row: which track, Synth on or off, which view, its level */
+        text_clip((SDL_Rect){x, y + 5, 220, font_h + 2}, x, y + 5, buf, TEXT);
+        int bx = x + 232;
+        track_synth_button(tr, t, (SDL_Rect){bx, y, 232, 26});
+        bx += 244;
         synth_simple_r = (SDL_Rect){bx, y, 68, 26};
         if (button(synth_simple_r, "Simple", synth_simple_view == 1)) {
             synth_simple_view = 1;
@@ -459,18 +497,21 @@ void synth_pane(void)
             knob_drag = -1;
             settings_save();
         }
-        synth_full_r = (SDL_Rect){bx + 72, y, 56, 26};
+        synth_full_r = (SDL_Rect){bx + 70, y, 56, 26};
         if (button(synth_full_r, "Full", synth_simple_view == 0)) {
             synth_simple_view = 0;
             synth_knob_focus = -1;
             knob_drag = -1;
             settings_save();
         }
-        bx += 134;
-        synth_keep_r = (SDL_Rect){bx, y, kw, 26};
-        if (bx + kw <= x + w && button(synth_keep_r, "Keep as a library sound", 0)) keep_library(snd, tr->name);
-        y += 32;
+        tip(synth_simple_r, "Five friendly sliders for the same sound");
+        tip(synth_full_r, "Every knob of the synthesizer");
+        meter_draw((SDL_Rect){x + w - 124, y + 6, 120, 13}, &track_meter[t], 0);
+        y += 34;
     } else {
+        text_clip((SDL_Rect){x, y, w - 84, font_h + 2}, x, y, buf, TEXT);
+        meter_draw((SDL_Rect){x + w - 78, y - 2, 74, 13}, &track_meter[t], 0);
+        y += font_h + 8;
         track_synth_button(tr, t, (SDL_Rect){x, y, w, 26});
         y += 32;
         int sw = 84, tw = 56, fw = 46, gap = 6;
@@ -538,25 +579,40 @@ void synth_pane(void)
                     status("Loaded the Generator preset \"%s\"", SYNTH_PRESETS[pmap[sel_preset]].name);
                 }
             }
-            int bx = x + gw + pw2 + 20;
-            if (bx + 240 <= x + w) {
-                double secs = snd->seconds;
-                int note = snd->note;
-                synth_len_r = (SDL_Rect){bx, y, 112, 26};
-                number(synth_len_r, "Length", &secs, 0.1, 30, 0.1, "%.2f s");
-                if (secs != snd->seconds) {
-                    LOCK();
-                    snd->seconds = secs;
-                    UNLOCK();
-                }
-                synth_note_r = (SDL_Rect){bx + 120, y, 112, 26};
-                note_number(synth_note_r, "Note", &note);
-                if (note != snd->note) {
-                    LOCK();
-                    snd->note = note;
-                    UNLOCK();
-                }
+            int bx = x + gw + pw2 + 16;
+            synth_start_r = (SDL_Rect){bx, y, 100, 26};
+            if (button(synth_start_r, "Start plain", 0)) {
+                LOCK();
+                synth_plain(snd);
+                UNLOCK();
+                history_check();
             }
+            tip(synth_start_r, "Forget the preset: a simple saw to build a sound from");
+            int kw = text_w("Keep as a library sound") + 20, need = 112 + 6 + 130 + 6 + kw;
+            bx += 100 + 28;
+            if (bx + need > x + w) {             /* no room beside the presets: the Keep group takes its own row */
+                bx = x;
+                y += 32;
+            } else bx = x + w - need;            /* at the right edge, apart from the presets */
+            double secs = snd->seconds;
+            int note = snd->note;
+            synth_note_r = (SDL_Rect){bx, y, 112, 26};
+            note_number(synth_note_r, "Note", &note);
+            if (note != snd->note) {
+                LOCK();
+                snd->note = note;
+                UNLOCK();
+            }
+            synth_len_r = (SDL_Rect){bx + 118, y, 130, 26};
+            number(synth_len_r, "Length", &secs, 0.1, 30, 0.1, "%.2f s");
+            if (secs != snd->seconds) {
+                LOCK();
+                snd->seconds = secs;
+                UNLOCK();
+            }
+            synth_keep_r = (SDL_Rect){bx + 254, y, kw, 26};
+            if (button(synth_keep_r, "Keep as a library sound", 0)) keep_library(snd, tr->name);
+            tip(synth_keep_r, "Renders this sound at that note and length into the library, for pads and clips");
             y += 32;
         } else {                             /* one flat list: "Genre: Preset" */
             static const char *flat[128];
@@ -612,6 +668,8 @@ void synth_pane(void)
     if (view_h < 40) view_h = 40;
     body_area = (SDL_Rect){pane.x + 2, body_top, pane.w - 18, view_h};
     synth_content_h = 0;
+    SDL_Rect body_clip = {pane.x, body_top, pane.w, view_h + 4};
+    SDL_RenderSetClipRect(ren, &body_clip);
     if (synth_simple_view) {
         int sy = body_top - synth_scroll;
         int row = 52;
@@ -657,6 +715,7 @@ void synth_pane(void)
         }
         synth_content_h = sy + row_h - (body_top - synth_scroll) + 8;
     }
+    SDL_RenderSetClipRect(ren, NULL);
     if (synth_content_h > view_h) {
         SDL_Rect br = {pane.x + pane.w - 16, body_top, 14, view_h};
         scrollbar(br, &synth_scroll, synth_content_h);

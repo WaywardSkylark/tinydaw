@@ -862,6 +862,8 @@ void replace_project(Project *np);
 int open_project(const char *path, int as_recovery);
 int random_generator(char *out, size_t n);   /* tdaw-random-c: $TDAW_RANDOM, beside the binary, PATH */
 void random_song(void);                       /* Create > Random song... */
+int random_gui_program(char *out, size_t n);  /* tdaw-random-gui: $TDAW_RANDOM's folder, tools/, PATH */
+void random_gui_window(void);                 /* Create > Random songs window... */
 void new_project(void);
 void autosave_tick(void);
 #if defined(_WIN32)

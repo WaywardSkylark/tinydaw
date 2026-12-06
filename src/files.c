@@ -594,6 +594,75 @@ int random_generator(char *out, size_t n)
     return 0;
 }
 
+/* The random songs window: $TDAW_RANDOM's folder when the generator is named there, else
+ * tools/tdaw-random-gui beside the tinydaw program, else tdaw-random-gui on PATH. */
+int random_gui_program(char *out, size_t n)
+{
+#ifdef _WIN32
+    (void)out;
+    (void)n;
+    return 0;
+#else
+    const char *env = getenv("TDAW_RANDOM");
+    if (env && *env) {
+        snprintf(out, n, "%s/tdaw-random-gui", dirname_of(env));
+        if (access(out, X_OK) == 0) return 1;
+    }
+    char *base = SDL_GetBasePath();
+    if (base) {
+        snprintf(out, n, "%stools/tdaw-random-gui", base);
+        SDL_free(base);
+        if (access(out, X_OK) == 0) return 1;
+    }
+    const char *path = getenv("PATH");
+    while (path && *path) {
+        size_t len = strcspn(path, ":");
+        snprintf(out, n, "%.*s/tdaw-random-gui", (int)len, path);
+        if (len && access(out, X_OK) == 0) return 1;
+        path += len + (path[len] == ':');
+    }
+    return 0;
+#endif
+}
+
+/* Starts the window as its own process and returns at once. A second click while it is still open
+ * says so instead of starting another. */
+void random_gui_window(void)
+{
+#ifdef _WIN32
+    status("The random songs window isn't available on Windows yet (tdaw-random-gui is built on Linux)");
+#else
+    static pid_t gui_pid = -1;
+    if (gui_pid > 0) {
+        int ws = 0;
+        if (waitpid(gui_pid, &ws, WNOHANG) == 0) {
+            status("The random songs window is already open");
+            return;
+        }
+        gui_pid = -1;
+    }
+    char gui[1100];
+    if (!random_gui_program(gui, sizeof gui)) {
+        status("Random songs window needs tdaw-random-gui: build it with make -C tools gui (or set TDAW_RANDOM)");
+        return;
+    }
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
+    char *argv[] = {gui, NULL};
+    extern char **environ;
+    pid_t pid;
+    int rc = posix_spawn(&pid, gui, &fa, NULL, argv, environ);
+    posix_spawn_file_actions_destroy(&fa);
+    if (rc != 0) status("Random songs window: %s couldn't be started (%s)", gui, strerror(rc));
+    else {
+        gui_pid = pid;
+        status("The random songs window is open");
+    }
+#endif
+}
+
 void random_song(void)
 {
 #ifdef _WIN32

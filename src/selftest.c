@@ -7559,11 +7559,45 @@ int selftest(void)
         random_song();
         check(strstr(status_msg, "TDAW_RANDOM") && strstr(status_msg, "isn't a program"),
               "a TDAW_RANDOM that isn't there is said in the status line");
+        /* the random songs window: $TDAW_RANDOM's folder, then the PATH; said when it isn't there */
+        char gui[1100], gui2dir[900], gui2[1100], gfound[1100], keep_path[2048], rm[2100];
+        snprintf(gui, sizeof gui, "%s/tdaw-random-gui", dir);
+        f = fopen(gui, "w");
+        if (f) {
+            fputs("#!/bin/sh\nexit 0\n", f);
+            fclose(f);
+            chmod(gui, 0755);
+        }
+        SDL_setenv("TDAW_RANDOM", stub, 1);
+        int gui_env = random_gui_program(gfound, sizeof gfound) && !strcmp(gfound, gui);
+        remove(gui);
+        snprintf(keep_path, sizeof keep_path, "%s", getenv("PATH") ? getenv("PATH") : "");
+        snprintf(gui2dir, sizeof gui2dir, "%s/tinydaw-random-gui-path-%d", td, (int)getpid());
+        make_dirs(gui2dir);
+        snprintf(gui2, sizeof gui2, "%s/tdaw-random-gui", gui2dir);
+        f = fopen(gui2, "w");
+        if (f) {
+            fputs("#!/bin/sh\nexit 0\n", f);
+            fclose(f);
+            chmod(gui2, 0755);
+        }
+        SDL_setenv("TDAW_RANDOM", "/nonexistent/tdaw-random-c", 1);
+        SDL_setenv("PATH", gui2dir, 1);
+        int gui_path = random_gui_program(gfound, sizeof gfound) && !strcmp(gfound, gui2);
+        SDL_setenv("TDAW_RANDOM", "", 1);
+        SDL_setenv("PATH", "", 1);
+        int gui_none = !random_gui_program(gfound, sizeof gfound);
+        status_msg[0] = 0;
+        random_gui_window();
+        int gui_said = strstr(status_msg, "tdaw-random-gui") != NULL;
+        SDL_setenv("PATH", keep_path, 1);
+        check(gui_env, "the random songs window is found in TDAW_RANDOM's folder");
+        check(gui_path, "else beside the program or on the PATH");
+        check(gui_none && gui_said, "and a missing random songs window is said in the status line");
+        snprintf(rm, sizeof rm, "rm -rf '%s' '%s'", dir, gui2dir);
         SDL_setenv("TDAW_RANDOM", "", 1);
         SDL_setenv("HOME", home, 1);
-        char rm[800];
-        snprintf(rm, sizeof rm, "rm -rf '%s'", dir);   /* (the test's own folder, under TMPDIR) */
-        if (system(rm) != 0) fprintf(stderr, "couldn't remove %s\n", dir);
+        if (system(rm) != 0) fprintf(stderr, "couldn't remove the test's folders\n");
         new_project();
     }
 #endif

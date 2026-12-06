@@ -354,6 +354,11 @@ Each song is saved in `~/Music/tdaw-random/` under the time it was made. The gen
 `TDAW_RANDOM` when that is set, else as `tools/tdaw-random-c` beside the tinydaw program, else on the PATH;
 if it isn't there, the status line says so: build it with `make -C tools`. Not on Windows yet.
 
+**Random songs window...**, in the same Create group, opens `tdaw-random-gui` in a window of its own
+(run `make -C tools gui` to build it), so you can try styles and lengths while tinydaw stays open.
+It is looked for in `TDAW_RANDOM`'s folder when that is set, else as `tools/tdaw-random-gui` beside the
+program, else on the PATH. A click while the window is already open says so rather than opening a second.
+
 ### Parts written from the chords
 
 **Create > Parts** writes a part from the chord track, in the key wherever it is. Pick the part,

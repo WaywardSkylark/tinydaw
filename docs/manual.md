@@ -330,12 +330,14 @@ Your notes play it, live keys play it, and changing a knob changes it while it s
 rendered in advance, so a sound is never "as it was when you pressed play".
 
 The top strip names the track, shows its level and has the way in and out: **Play this track with the
-Synth** (one undoable step) and, once it plays the Synth, **Use the library sound again**. It also has
+Synth** (one undoable step) and, once it plays the Synth, **Use the library sound again** (back to the
+library sound or the plugin instrument the track had). It also has
 the Generator's presets by genre (picking one sets every knob), **Start plain** (a simple saw), a
 **Note** and a **Length**, and **Keep as a library sound**, which renders the current patch at that
-note and length into the library, as the Generator does. **Simple / Full** switches between the five
+note and length into the library, as the Generator does. In a narrow dock **Keep** opens a small row
+for that note and length. **Simple / Full** switches between the five
 friendly controls (Brightness, Softness, Thickness, Grit, Wobble: 50% is the preset as designed) and
-the knobs; both edit the same sound.
+the knobs; both edit the same sound, and the choice is remembered between runs.
 
 Each knob turns by dragging up or down, takes **Shift** for fine movement, and a double-click puts it
 back to its default; the value under it is in real units (Hz, ms, %, semitones, cents, octaves). Hover
@@ -345,7 +347,8 @@ dock or in a window of its own (double-click its rail entry). A narrow dock wrap
 scrolls; the top strip stays in place.
 
 A knob that changes the tone - cutoff, resonance, the oscillator levels, detune and semitones, pulse
-width, FM, the LFO, pitch drop and OUT - follows a note that is already sounding, smoothly. Knobs that
+width, FM, the LFO, pitch drop and OUT - follows a note that is already sounding, smoothly. A held
+one-shot that has faded to silence lets go of its voice. Knobs that
 change the shape (the waves, the unison count, the filter type, the envelope times, drive, crush and the
 vocal formants) take effect on the next note, because there is no click-free way to swap them under a
 held note. Whole sounds are saved with the song, so they come back and undo covers them.

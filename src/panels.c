@@ -2130,7 +2130,7 @@ void settings_save(void)
     FILE *f = fopen(settings_file(), "w");
     if (!f) return;
     fprintf(f, "# tinydaw settings\ntheme %d\naudio_output %s\npanel %d\n", theme_choice, audio_out, last_panel);
-    fprintf(f, "ui_scale %d\ntooltips %d\n", ui_choice, tips_on);
+    fprintf(f, "ui_scale %d\ntooltips %d\nsynthview %d\n", ui_choice, tips_on, synth_simple_view != 0);
     fprintf(f, "audio_input %s\ninput_gain %.2f\nmonitor %d\nrec_offset %.1f\n", audio_in, in_gain_db, monitor_on, rec_offset_ms);
     fprintf(f, "metronome %d %d %d %d %d %d %.3f\n", MET.on, MET.sound, MET.sub, MET.accent, MET.countin,
             MET.countin_rec_only, MET.volume);
@@ -2159,6 +2159,7 @@ void settings_load(void)
         if (sscanf(line_, "theme %d", &v) == 1 && v >= 0 && v < THEME_COUNT) theme_choice = v;
         else if (sscanf(line_, "ui_scale %d", &v) == 1 && (v == 0 || (v >= 50 && v <= 300))) ui_choice = v;
         else if (sscanf(line_, "tooltips %d", &v) == 1) tips_on = v != 0;
+        else if (sscanf(line_, "synthview %d", &v) == 1) synth_simple_view = v != 0;
         else if (!strncmp(line_, "audio_input ", 12)) snprintf(audio_in, sizeof audio_in, "%.255s", line_ + 12);
         else if (sscanf(line_, "input_gain %f", &in_gain_db) == 1) in_gain_db = in_gain_db < -24 ? -24 : in_gain_db > 24 ? 24 : in_gain_db;
         else if (sscanf(line_, "monitor %d", &v) == 1) monitor_on = v != 0;

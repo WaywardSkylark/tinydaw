@@ -7726,7 +7726,27 @@ int selftest(void)
         int ns = P.nsamples;
         sim(synth_keep_r.x + synth_keep_r.w / 2, synth_keep_r.y + synth_keep_r.h / 2, 1, 0, 0, 0);
         sim(synth_keep_r.x + synth_keep_r.w / 2, synth_keep_r.y + synth_keep_r.h / 2, 0, 1, 0, 0);
+        sim(synth_keep_go_r.x + synth_keep_go_r.w / 2, synth_keep_go_r.y + synth_keep_go_r.h / 2, 1, 0, 0, 0);
+        sim(synth_keep_go_r.x + synth_keep_go_r.w / 2, synth_keep_go_r.y + synth_keep_go_r.h / 2, 0, 1, 0, 0);
         check(P.nsamples == ns + 1 && P.samples[ns].synth, "Keep as a library sound renders the patch into the library");
+
+        const char *stdir = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        char sfile[1100];
+        snprintf(sfile, sizeof sfile, "%s/tinydaw-synthview-%u.conf", stdir, (unsigned)SDL_GetTicks() + 4);
+        FILE *sv = fopen(sfile, "w");
+        if (sv) {
+            fputs("synthview 1\n", sv);
+            fclose(sv);
+        }
+        SDL_setenv("TINYDAW_SETTINGS_FILE", sfile, 1);
+        synth_simple_view = 0;
+        settings_load();
+        int simple_saved = synth_simple_view == 1;
+        SDL_setenv("TINYDAW_SETTINGS_FILE", "", 1);
+        remove(sfile);
+        check(simple_saved, "Simple/Full is remembered between runs");
+        synth_simple_view = 0;
+        frame();
 
         sim(synth_enable_r.x + synth_enable_r.w / 2, synth_enable_r.y + synth_enable_r.h / 2, 1, 0, 0, 0);
         sim(synth_enable_r.x + synth_enable_r.w / 2, synth_enable_r.y + synth_enable_r.h / 2, 0, 1, 0, 0);

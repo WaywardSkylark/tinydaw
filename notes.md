@@ -75,6 +75,16 @@ Generator's offline synth first had to become a voice a track can play live.
 - **Tests.** The rail page and its 31 knobs, the one-step enable and disable, Start plain, Tab plus an
   arrow turning a knob, Simple/Full, a preset loading every knob, Keep adding a library sound, the
   pop-out window, and a narrow dock wrapping and scrolling.
+- **Phase 2b changes (review round).** Cells are 60x88 with a radius-20 knob and the name above a clear
+  gap; values are clipped to the cell but 60 px fits the longest ("+0.0 oct"), and an unset FM ratio
+  reads 1.00:1 because that is what the voice uses. The narrow top strip is four rows (title and meter,
+  the enable step, Start / Simple / Full / Keep, one flat "Genre: Preset" list); Keep opens a temporary
+  Note/Length/Keep-it row. Simple/Full is saved as `synthview` in settings.conf. A held sustain-0 voice
+  frees itself below -90 dB. `track_synth_on` keeps the plugin in `synth_prev_instrument` (saved as
+  `tracksynthprev`) and `track_synth_off` puts it back. The live path got its CPU down without touching
+  the offline render: the sine table, the decay-to-sustain and FM depth as per-sample recurrences/control
+  rate, pitch and FM decay at control rate, a Pade tanh, conditional phase wraps, and live-only table
+  sine. 16 voices of Shimmer pad fell from 46.2-56.1% to 20.6-21.2% of one core (same bench).
 
 ## 0.11.0 (released 2026-12-03)
 

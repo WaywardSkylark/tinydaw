@@ -1112,7 +1112,7 @@ void synth_panel_select_preset(int preset);
 extern int synth_knob_count;
 extern SDL_Rect synth_knob_cells[SYNTH_PANEL_KNOBS];
 extern SDL_Rect synth_enable_r, synth_start_r, synth_keep_r, synth_simple_r, synth_full_r, synth_genre_r,
-                synth_preset_r, synth_note_r, synth_len_r;
+                synth_preset_r, synth_note_r, synth_len_r, synth_keep_go_r;
 extern SDL_Rect create_draw_r;   /* Create's Draw your music button (for the self-test) */
 void plugins_pane(void);
 int plugins_content(int x, int y, int w);

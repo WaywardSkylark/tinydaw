@@ -10,16 +10,16 @@
 #include <math.h>
 
 #define SYNTH_KNOBS SYNTH_PANEL_KNOBS
-#define SYNTH_CELL_W 58
-#define SYNTH_CELL_H 74
-#define SYNTH_GAP 6
+#define SYNTH_CELL_W 60
+#define SYNTH_CELL_H 88
+#define SYNTH_GAP 4
 
 int synth_scroll, synth_content_h;
 int synth_knob_focus = -1;
 int synth_knob_count;
 SDL_Rect synth_knob_cells[SYNTH_KNOBS];
 SDL_Rect synth_enable_r, synth_start_r, synth_keep_r, synth_simple_r, synth_full_r, synth_genre_r, synth_preset_r,
-         synth_note_r, synth_len_r;
+         synth_note_r, synth_len_r, synth_keep_go_r;
 
 enum { KV_HZ, KV_MS, KV_PCT, KV_SEMI, KV_CENTS, KV_RATIO, KV_OCT, KV_INT, KV_NUM, KV_CHOICE };
 
@@ -41,13 +41,14 @@ static int knob_drag = -1, knob_drag_y, knob_drag_fine;
 static double knob_drag_t;
 static SDL_Rect body_area, synth_rect;
 int synth_simple_view;
-static int sel_genre, sel_preset, last_track = -1;
+static int sel_genre, sel_preset, sel_preset_flat, last_track = -1, keep_open;
 
 void synth_panel_select_preset(int preset)
 {
     last_track = sel_track;
     sel_genre = 0;
     sel_preset = preset + 1;
+    sel_preset_flat = preset + 1;
 }
 
 static const char *const WAVES[] = {"Saw", "Square", "Triangle", "Sine"};
@@ -60,6 +61,7 @@ static double knob_value(const Knob *k)
 {
     if (k->iv) return *k->iv;
     if (k->dv && !strcmp(k->name, "Pulse") && *k->dv <= 0) return 0.5;   /* (0 means a square) */
+    if (k->dv && !strcmp(k->name, "Ratio") && *k->dv <= 0) return 1;     /* the voice uses 1 when unset */
     return k->dv ? *k->dv : 0;
 }
 
@@ -148,10 +150,10 @@ static void knob_register(const Knob *k, SDL_Rect cell)
  * A tip names it. The registry is what Tab and the arrow keys walk. */
 static void knob_draw(const Knob *k, SDL_Rect cell, int index)
 {
-    int cx = cell.x + cell.w / 2, cy = cell.y + 34, r = 16, focused = synth_knob_focus == index;
+    int cx = cell.x + cell.w / 2, cy = cell.y + 40, r = 20, focused = synth_knob_focus == index;
     char val[32];
     knob_text(k, val, sizeof val);
-    text_center((SDL_Rect){cell.x - 2, cell.y, cell.w + 4, font_h + 2}, k->name, focused ? ACCENT : DIM);
+    text_center((SDL_Rect){cell.x - 2, cell.y + 2, cell.w + 4, font_h + 2}, k->name, focused ? ACCENT : DIM);
     double t = knob_t(k);
     double a0 = -2.356194490192345, a1 = 2.356194490192345;   /* -135 .. +135 degrees */
     for (int i = 0; i < 28; i++) {
@@ -166,7 +168,7 @@ static void knob_draw(const Knob *k, SDL_Rect cell, int index)
     line(cx, cy, cx + (int)lround(cos(a) * (r - 3)), cy + (int)lround(sin(a) * (r - 3)), HEAD);
     disc(cx, cy, 2, HEAD);
     {   int tx = cx - text_w(val) / 2;
-        text_clip((SDL_Rect){cell.x, cell.y + 52, cell.w, font_h + 2}, tx, cell.y + 52, val, TEXT); }
+        text_clip((SDL_Rect){cell.x, cell.y + 66, cell.w, font_h + 2}, tx, cell.y + 66, val, TEXT); }
     tip(cell, "%s: %s. Drag up/down to turn, Shift for fine, double-click for the default", k->name, val);
     knob_register(k, cell);
 }
@@ -329,7 +331,7 @@ static void draw_adsr(SDL_Rect r, const SynthPatch *p)
 static int section_width(const SynthSection *s)
 {
     int cols = s->n < 3 ? s->n : 3;
-    int w = 12 + cols * SYNTH_CELL_W;
+    int w = 8 + cols * SYNTH_CELL_W;
     if (w < 96) w = 96;
     return w;
 }
@@ -338,7 +340,7 @@ static int section_height(const SynthSection *s)
 {
     int cols = s->n < 3 ? s->n : 3;
     int rows = (s->n + cols - 1) / cols;
-    return 24 + rows * SYNTH_CELL_H + (s->adsr ? 50 : 0) + 6;
+    return 24 + rows * SYNTH_CELL_H + (s->adsr ? 56 : 0) + 6;
 }
 
 static void section_draw(SynthSection *s, SDL_Rect r, SynthPatch *patch)
@@ -349,12 +351,12 @@ static void section_draw(SynthSection *s, SDL_Rect r, SynthPatch *patch)
     int cols = s->n < 3 ? s->n : 3;
     for (int i = 0; i < s->n; i++) {
         int col = i % cols, row = i / cols;
-        SDL_Rect cell = {r.x + 6 + col * SYNTH_CELL_W, r.y + 24 + row * SYNTH_CELL_H, SYNTH_CELL_W, SYNTH_CELL_H};
+        SDL_Rect cell = {r.x + 4 + col * SYNTH_CELL_W, r.y + 24 + row * SYNTH_CELL_H, SYNTH_CELL_W, SYNTH_CELL_H};
         knob_input(nknobs, &s->k[i], cell);
         knob_draw(&s->k[i], cell, nknobs);
     }
     if (s->adsr) {
-        SDL_Rect ar = {r.x + 8, r.y + 24 + ((s->n + cols - 1) / cols) * SYNTH_CELL_H + 2, r.w - 16, 42};
+        SDL_Rect ar = {r.x + 6, r.y + 24 + ((s->n + cols - 1) / cols) * SYNTH_CELL_H + 2, r.w - 12, 48};
         draw_adsr(ar, patch);
     }
 }
@@ -428,76 +430,76 @@ void synth_pane(void)
     nknobs = 0;
 
     snprintf(buf, sizeof buf, "Track %d  ·  %.31s", t + 1, tr->name);
-    text(x, y, buf, TEXT);
-    if (w >= 520) {
-        SDL_Rect mr = {x + w - 130, y - 2, 120, 13};
-        meter_draw(mr, &track_meter[t], 0);
-    }
+    text_clip((SDL_Rect){x, y, w - (w < 520 ? 84 : 132), font_h + 2}, x, y, buf, TEXT);
+    meter_draw((SDL_Rect){x + w - (w < 520 ? 78 : 124), y - 2, w < 520 ? 74 : 120, 13}, &track_meter[t], 0);
     y += font_h + 8;
-    if (w < 520) {
-        meter_draw((SDL_Rect){x, y, w, 12}, &track_meter[t], 0);
-        y += font_h + 6;
-    }
     if (!tr->synth) {
         text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, "This track plays its library sound (or plugin) now.", DIM);
         y += font_h + 6;
     }
 
     int wide = w >= 720;
-    int bw = wide ? 242 : w;
-    track_synth_button(tr, t, (SDL_Rect){x, y, bw, 26});
-    int bx = x + bw + 8;
     if (wide) {
-        synth_start_r = (SDL_Rect){bx, y, 108, 26};
+        int bw = 232, kw = text_w("Keep as a library sound") + 20;
+        if (kw < 160) kw = 160;
+        track_synth_button(tr, t, (SDL_Rect){x, y, bw, 26});
+        int bx = x + bw + 6;
+        synth_start_r = (SDL_Rect){bx, y, 100, 26};
         if (button(synth_start_r, "Start plain", 0)) {
             LOCK();
             synth_plain(snd);
             UNLOCK();
             history_check();
         }
-        bx += 116;
-        synth_simple_r = (SDL_Rect){bx, y, 76, 26};
+        bx += 106;
+        synth_simple_r = (SDL_Rect){bx, y, 68, 26};
         if (button(synth_simple_r, "Simple", synth_simple_view == 1)) {
             synth_simple_view = 1;
             synth_knob_focus = -1;
             knob_drag = -1;
+            settings_save();
         }
-        synth_full_r = (SDL_Rect){bx + 80, y, 64, 26};
+        synth_full_r = (SDL_Rect){bx + 72, y, 56, 26};
         if (button(synth_full_r, "Full", synth_simple_view == 0)) {
             synth_simple_view = 0;
             synth_knob_focus = -1;
             knob_drag = -1;
+            settings_save();
         }
-        bx += 152;
-        synth_keep_r = (SDL_Rect){bx, y, 176, 26};
-        if (bx + 176 <= x + w && button(synth_keep_r, "Keep as a library sound", 0)) keep_library(snd, tr->name);
+        bx += 134;
+        synth_keep_r = (SDL_Rect){bx, y, kw, 26};
+        if (bx + kw <= x + w && button(synth_keep_r, "Keep as a library sound", 0)) keep_library(snd, tr->name);
         y += 32;
     } else {
+        track_synth_button(tr, t, (SDL_Rect){x, y, w, 26});
         y += 32;
-        synth_start_r = (SDL_Rect){x, y, w, 26};
-        if (button(synth_start_r, "Start plain", 0)) {
+        int sw = 84, tw = 56, fw = 46, gap = 6;
+        synth_start_r = (SDL_Rect){x, y, sw, 26};
+        if (button(synth_start_r, "Start", 0)) {
             LOCK();
             synth_plain(snd);
             UNLOCK();
             history_check();
         }
-        y += 32;
-        int half = (w - 8) / 2;
-        synth_simple_r = (SDL_Rect){x, y, half, 26};
+        tip(synth_start_r, "Start plain: a simple saw");
+        synth_simple_r = (SDL_Rect){x + sw + gap, y, tw, 26};
         if (button(synth_simple_r, "Simple", synth_simple_view == 1)) {
             synth_simple_view = 1;
             synth_knob_focus = -1;
             knob_drag = -1;
+            settings_save();
         }
-        synth_full_r = (SDL_Rect){x + half + 8, y, w - half - 8, 26};
+        synth_full_r = (SDL_Rect){x + sw + gap + tw + 4, y, fw, 26};
         if (button(synth_full_r, "Full", synth_simple_view == 0)) {
             synth_simple_view = 0;
             synth_knob_focus = -1;
             knob_drag = -1;
+            settings_save();
         }
-        y += 32;
-        synth_keep_r = (SDL_Rect){x, y, w, 26};
-        if (button(synth_keep_r, "Keep as a library sound", 0)) keep_library(snd, tr->name);
+        int kx = x + sw + gap + tw + 4 + fw + gap;
+        synth_keep_r = (SDL_Rect){kx, y, x + w - kx, 26};
+        if (button(synth_keep_r, "Keep", 0)) keep_open = !keep_open;
+        tip(synth_keep_r, "Keep as a library sound: renders this patch at the note and length below");
         y += 32;
     }
 
@@ -536,7 +538,7 @@ void synth_pane(void)
                     status("Loaded the Generator preset \"%s\"", SYNTH_PRESETS[pmap[sel_preset]].name);
                 }
             }
-            bx = x + gw + pw2 + 20;
+            int bx = x + gw + pw2 + 20;
             if (bx + 240 <= x + w) {
                 double secs = snd->seconds;
                 int note = snd->note;
@@ -556,39 +558,53 @@ void synth_pane(void)
                 }
             }
             y += 32;
-        } else {
-            synth_genre_r = (SDL_Rect){x, y, w, 26};
-            if (dropdown(synth_genre_r, "Genre: ", genres, NSYNTH_GENRES + 1, &sel_genre, 1)) sel_preset = 0;
-            y += 32;
+        } else {                             /* one flat list: "Genre: Preset" */
+            static const char *flat[128];
+            static int fmap[128];
+            static char flatbuf[128][64];
+            int fn = 0;
+            flat[fn] = "Choose a preset";
+            fmap[fn++] = -1;
+            for (int i = 0; i < NSYNTH_PRESETS && fn < 128; i++) {
+                snprintf(flatbuf[fn], sizeof flatbuf[fn], "%s: %s", SYNTH_PRESETS[i].genre, SYNTH_PRESETS[i].name);
+                flat[fn] = flatbuf[fn];
+                fmap[fn++] = i;
+            }
+            if (sel_preset_flat >= fn) sel_preset_flat = 0;
             synth_preset_r = (SDL_Rect){x, y, w, 26};
-            if (dropdown(synth_preset_r, "Preset: ", presets, np, &sel_preset, 0)) {
-                if (pmap[sel_preset] >= 0) {
+            if (dropdown(synth_preset_r, "Preset: ", flat, fn, &sel_preset_flat, 0) && fmap[sel_preset_flat] >= 0) {
+                LOCK();
+                synth_from_preset(snd, fmap[sel_preset_flat]);
+                UNLOCK();
+                history_check();
+                status("Loaded the Generator preset \"%s\"", SYNTH_PRESETS[fmap[sel_preset_flat]].name);
+            }
+            y += 32;
+            if (keep_open) {
+                double secs = snd->seconds;
+                int note = snd->note;
+                int nw = (w - 12) / 3;
+                synth_note_r = (SDL_Rect){x, y, nw, 26};
+                note_number(synth_note_r, "Note", &note);
+                if (note != snd->note) {
                     LOCK();
-                    synth_from_preset(snd, pmap[sel_preset]);
+                    snd->note = note;
                     UNLOCK();
-                    history_check();
-                    status("Loaded the Generator preset \"%s\"", SYNTH_PRESETS[pmap[sel_preset]].name);
                 }
+                synth_len_r = (SDL_Rect){x + nw + 4, y, nw, 26};
+                number(synth_len_r, "Len", &secs, 0.1, 30, 0.1, "%.2f s");
+                if (secs != snd->seconds) {
+                    LOCK();
+                    snd->seconds = secs;
+                    UNLOCK();
+                }
+                synth_keep_go_r = (SDL_Rect){x + 2 * (nw + 4), y, w - 2 * (nw + 4), 26};
+                if (button(synth_keep_go_r, "Keep it", 0)) {
+                    keep_library(snd, tr->name);
+                    keep_open = 0;
+                }
+                y += 32;
             }
-            y += 32;
-            double secs = snd->seconds;
-            int note = snd->note;
-            int half = (w - 8) / 2;
-            synth_len_r = (SDL_Rect){x, y, half, 26};
-            number(synth_len_r, "Length", &secs, 0.1, 30, 0.1, "%.2f s");
-            if (secs != snd->seconds) {
-                LOCK();
-                snd->seconds = secs;
-                UNLOCK();
-            }
-            synth_note_r = (SDL_Rect){x + half + 8, y, w - half - 8, 26};
-            note_number(synth_note_r, "Note", &note);
-            if (note != snd->note) {
-                LOCK();
-                snd->note = note;
-                UNLOCK();
-            }
-            y += 32;
         }
     }
     int body_top = y + 6;

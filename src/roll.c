@@ -115,6 +115,10 @@ SDL_Rect note_rect(int i)
     return (SDL_Rect){x0, roll_grid.y + (roll_top - n->note) * roll_kh + 1, x1 - x0 < 3 ? 3 : x1 - x0, roll_kh - 1};
 }
 
+/* How much of a note's right end stretches it: a third of the note, 4 to 10 px. A note under 6 px is
+ * too small to split into "move" and "stretch": zoom in. */
+static int note_end_zone(SDL_Rect r) { return r.w < 6 ? 0 : r.w / 3 < 4 ? 4 : r.w / 3 > 10 ? 10 : r.w / 3; }
+
 int roll_note_at(void)                   /* the note under the mouse, or -1 */
 {
     for (int i = P.nnotes - 1; i >= 0; i--)
@@ -748,6 +752,7 @@ void piano_roll(void)
         fill(r, tone(tc, 0.55f + 0.5f * n->vel));
         outline(r, nsel[i] ? rgb(255, 255, 255) : shade(tc, 0.55f));
         if (nsel[i]) outline((SDL_Rect){r.x + 1, r.y + 1, r.w - 2, r.h - 2}, rgb(255, 255, 255));
+        if (r.w >= 12) fill((SDL_Rect){r.x + r.w - 4, r.y + 2, 2, r.h - 4}, shade(tc, 0.55f));   /* the grip: drag it to hold the note longer */
         if (n->fade_in > 0) {                   /* the fade, drawn on the note as a ramp */
             int fx = (int)frame_to_x(origin + n->start + n->fade_in);
             line(r.x, r.y + r.h - 1, fx, r.y, alpha(theme_light ? DARK : TEXT, 170));
@@ -817,7 +822,7 @@ void piano_roll(void)
 
     int over = hit(roll_grid) ? roll_note_at() : -1;
     if (hit(roll_fade) && roll_fade_at(NULL) >= 0) SDL_SetCursor(cur_resize);
-    else if (drag.kind == D_NLEN || (over >= 0 && mx >= note_rect(over).x + note_rect(over).w - 5 && note_rect(over).w > 8))
+    else if (drag.kind == D_NLEN || (over >= 0 && note_end_zone(note_rect(over)) && mx >= note_rect(over).x + note_rect(over).w - note_end_zone(note_rect(over))))
         SDL_SetCursor(cur_resize);
     else if (drag.kind == D_NMOVE || over >= 0) SDL_SetCursor(cur_hand);
     else SDL_SetCursor(cur_arrow);
@@ -910,7 +915,7 @@ void piano_roll(void)
         norig[k].note = P.notes[k].note;
     }
     SDL_Rect r = note_rect(i);
-    int stretch = !made && r.w > 8 && mx >= r.x + r.w - 5;
+    int stretch = !made && note_end_zone(r) && mx >= r.x + r.w - note_end_zone(r);
     drag = (typeof(drag)){.kind = stretch ? D_NLEN : D_NMOVE, .clip = i, .sx = mx, .sy = my,
                           .a = (long)x_to_frame_raw(mx), .b = made};
     roll_hear(P.notes[i].note);

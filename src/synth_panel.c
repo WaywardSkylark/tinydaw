@@ -179,7 +179,7 @@ static void knob_draw(const Knob *k, SDL_Rect cell, int index)
 static void knob_input(int index, const Knob *k, SDL_Rect cell)
 {
     int hov = drag.kind == D_NONE && hit(cell) && hit(body_area);
-    if (hov && wheel_y) {
+    if (hov && wheel_y && synth_content_h <= body_area.h) {
         double t = knob_t(k) + wheel_y * (k->kind == KV_CHOICE || k->iv ? 0.12 : 0.01);
         knob_set((Knob *)k, knob_from_t(k, t));
         wheel_y = 0;
@@ -213,26 +213,20 @@ static void knob_drag_run(void)
         return;
     }
     Knob *k = &knobs[knob_drag];
+    int fine = (mods & KMOD_SHIFT) != 0;
+    if (fine != knob_drag_fine) {           /* Shift pressed or let go mid-drag: carry on from here, no jump */
+        knob_drag_fine = fine;
+        knob_drag_y = my;
+        knob_drag_t = knob_t(k);
+    }
     int dy = knob_drag_y - my;
-    if (!dy) return;
-    knob_drag_y = my;
     if (k->kind == KV_CHOICE) {
-        int dir = dy > 0 ? 1 : -1;
-        int at = (int)lround((knob_value(k) - k->lo));
-        if (k->vals) {
-            at = 0;
-            for (int i = 0; i < k->nchoices; i++)
-                if (k->vals[i] == (int)lround(knob_value(k))) at = i;
-        }
-        at = (at + dir + k->nchoices) % k->nchoices;
+        int at = (int)lround(knob_drag_t * (k->nchoices - 1)) + dy / 16;
+        at = at < 0 ? 0 : at >= k->nchoices ? k->nchoices - 1 : at;
         knob_set(k, k->vals ? k->vals[at] : at);
         return;
     }
-    double step = (mods & KMOD_SHIFT || knob_drag_fine ? 0.002 : 0.012);
-    double t = knob_t(k) + dy * step;
-    double v = knob_from_t(k, t);
-    if (k->iv) v = lround(v);
-    knob_set(k, v);
+    knob_set(k, knob_from_t(k, knob_drag_t + dy * (fine ? 0.001 : 0.005)));
 }
 
 /* ---- the sections */
@@ -456,6 +450,31 @@ static void track_synth_button(Track *tr, int t, SDL_Rect r)
     }
 }
 
+/* Hold to hear the sound at its Note. shortcut: if the page closes while it is held the note rings on
+ * until the track's next note-off; upgrade if anyone meets it. */
+static int play_note = -1, play_track;
+static void play_button(Track *tr, int t, SDL_Rect r)
+{
+    if (play_note >= 0 && !ldown) {
+        LOCK();
+        synth_live_note(MX, &P, play_track, play_note, 0, 0);
+        UNLOCK();
+        play_note = -1;
+    }
+    if (lpress && hit(r) && play_note < 0) {
+        if (!tr->synth) status("Press \"Play this track with the Synth\" first: the track still plays its library sound");
+        else {
+            play_note = tr->synth_sound.note;
+            play_track = t;
+            LOCK();
+            synth_live_note(MX, &P, t, play_note, 0.8f, 1);
+            UNLOCK();
+        }
+    }
+    button(r, "Play", play_note >= 0);
+    tip(r, "Hold to hear the sound at its Note. Notes in the track's clips, MIDI and the piano roll play it too");
+}
+
 void synth_pane(void)
 {
     SDL_Rect pane = panel_rect();
@@ -506,12 +525,14 @@ void synth_pane(void)
         }
         tip(synth_simple_r, "Five friendly sliders for the same sound");
         tip(synth_full_r, "Every knob of the synthesizer");
+        play_button(tr, t, (SDL_Rect){bx + 140, y, 60, 26});
         meter_draw((SDL_Rect){x + w - 124, y + 6, 120, 13}, &track_meter[t], 0);
         y += 34;
     } else {
-        text_clip((SDL_Rect){x, y, w - 84, font_h + 2}, x, y, buf, TEXT);
-        meter_draw((SDL_Rect){x + w - 78, y - 2, 74, 13}, &track_meter[t], 0);
-        y += font_h + 8;
+        text_clip((SDL_Rect){x, y + 5, w - 140, font_h + 2}, x, y + 5, buf, TEXT);
+        play_button(tr, t, (SDL_Rect){x + w - 132, y, 52, 26});
+        meter_draw((SDL_Rect){x + w - 74, y + 6, 70, 13}, &track_meter[t], 0);
+        y += 32;
         track_synth_button(tr, t, (SDL_Rect){x, y, w, 26});
         y += 32;
         int sw = 84, tw = 56, fw = 46, gap = 6;

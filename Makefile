@@ -73,7 +73,7 @@ $(TEST_VST3): tests/test-vst3.c | build
 
 # the live Synth's CPU cost: 16 voices of every preset (a developer's measure; see tests/bench-synth.c)
 bench-synth: tests/bench-synth.c src/synth.c src/daw.h | build
-	$(CC) -O2 -std=gnu11 -I src -o build/bench-synth tests/bench-synth.c src/synth.c -lm
+	$(CC) -O3 -std=gnu11 -I src -o build/bench-synth tests/bench-synth.c src/synth.c -lm
 	./build/bench-synth
 
 # each file compiled on its own: make -j builds them side by side, and an edit rebuilds only its file
@@ -82,6 +82,8 @@ $(OBJDIR)/%.o: src/%.c $(HDR) src/plug_trace.h src/compat.h VERSION | $(OBJDIR)
 
 # the self-test is one long function: optimizing it hard only makes it slow to build
 $(OBJDIR)/selftest.o: CFLAGS += -O1
+# the synth's per-sample loop gains from -O3
+$(OBJDIR)/synth.o: CFLAGS += -O3
 
 $(OBJDIR):
 	mkdir -p $@

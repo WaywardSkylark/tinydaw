@@ -46,6 +46,13 @@ static double fast_sin(double cycles)
     return fast_sin01(cycles);
 }
 
+/* tan(x) from the same table, for the live filter: x is below pi/2 here (cutoff is clamped). */
+static double fast_tan(double x)
+{
+    double p = x / (2 * PI);
+    return fast_sin01(p) / fast_sin01(p + 0.25);
+}
+
 /* A [7/6] Padé tanh for the live path: no libm call, and tanh(-x) = -tanh(x). */
 static double fast_tanh(double x)
 {
@@ -417,7 +424,7 @@ static double blep(double t, double dt)
     return 0.0;
 }
 
-static double osc(int wave, double p, double dt, double pw, int fast)
+static inline double osc(int wave, double p, double dt, double pw, int fast)
 {
     switch (wave) {
     case SW_SAW: return (2 * p - 1) - blep(p, dt);
@@ -670,11 +677,11 @@ void synth_voice_render(SynthVoice *v, float *out, int n, int add)
         }
 
         if (v->filt) {
-            if ((pos & 7) == 0) {
+            if ((pos & (v->mode == 1 ? 15 : 7)) == 0) {
                 double oct = v->p.fsweep * t / v->secs + v->p.wobble * lfo;
                 if (v->p.fenv != 0 && v->p.fdecay > 0) oct += v->p.fenv * exp(-t / (v->p.fdecay / 3));
-                double fc = clampd(v->cur_cut * pow(2.0, oct), 20, SR * 0.45);
-                double g = tan(PI * fc / SR);
+                double fc = clampd(v->cur_cut * (v->mode == 1 ? exp2(oct) : pow(2.0, oct)), 20, SR * 0.45);
+                double g = v->mode == 1 ? fast_tan(PI * fc / SR) : tan(PI * fc / SR);
                 v->a1 = 1 / (1 + g * (g + v->cur_kq));
                 v->a2 = g * v->a1;
                 v->a3 = g * v->a2;

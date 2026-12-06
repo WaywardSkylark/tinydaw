@@ -771,6 +771,9 @@ int main(int argc, char **argv)
                     key(e.key.keysym);
                     break;
                 }
+                if (!(e.key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) &&
+                    synth_key_event(e.key.keysym.scancode, 1))
+                    break;                       /* the keyboard is playing the track's Synth */
                 if (pads_take_key(e.key.keysym) && e.key.keysym.sym != SDLK_ESCAPE) {
                     int sc = e.key.keysym.scancode, bound = 0;
                     for (int i = 0; i < NPADS; i++) bound |= binds[i].key == sc;
@@ -782,6 +785,7 @@ int main(int argc, char **argv)
                 key(e.key.keysym);
                 break;
             case SDL_KEYUP:
+                if (synth_key_event(e.key.keysym.scancode, 0)) break;
                 if (pads_take_key(e.key.keysym)) input_event(SRC_KEY, e.key.keysym.scancode, 0, 0, -1);
                 break;
             case SDL_WINDOWEVENT:               /* the desktop theme may have changed meanwhile */

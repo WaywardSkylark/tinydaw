@@ -2502,6 +2502,45 @@ int selftest(void)
         free(T);
     }
 
+    /* ---- live notes: the computer keyboard, MIDI, and the piano roll reach the same Synth ---- */
+    {
+        int keep_track = sel_track, keep_synth = P.tracks[0].synth, keep_keys = synth_keys;
+        SynthSound keep_sound = P.tracks[0].synth_sound;
+        sel_track = 0;
+        synth_keys = 1;
+        LOCK();
+        P.tracks[0].synth = 1;
+        synth_plain(&P.tracks[0].synth_sound);
+        P.tracks[0].synth_sound.patch.release = 0.01;
+        UNLOCK();
+        check(live_synth_track() == 0, "the selected track's Synth is what live notes play");
+        for (int n = 0; n < 128; n++) synth_live_note(MX, &P, 0, n, 0, 0);   /* start from silence */
+        float tmp[2 * 2048];
+        for (int k = 0; k < 6; k++) mixer_run(MX, &P, 0, 0, tmp, 2048, -1, 1);
+        int before = mixer_synth_active(MX, 0);
+        int down = synth_key_event(SDL_SCANCODE_Z, 1);
+        int sounding = mixer_synth_active(MX, 0);
+        int up = synth_key_event(SDL_SCANCODE_Z, 0);
+        for (int k = 0; k < 4; k++) mixer_run(MX, &P, (long)k * 2048, 0, tmp, 2048, -1, 1);
+        check(down, "the Z row plays a note on the Synth");
+        check(sounding == before + 1, "that key starts one Synth voice");
+        check(up && mixer_synth_active(MX, 0) == before, "letting go releases it");
+        check(synth_key_event(SDL_SCANCODE_Q, 1) && synth_key_event(SDL_SCANCODE_Q, 0),
+              "the Q row plays the octave above it");
+        for (int k = 0; k < 4; k++) mixer_run(MX, &P, 0, 0, tmp, 2048, -1, 1);
+        input_event(SRC_MIDI, 64, 100, 1, -1);
+        int midi_on = mixer_synth_active(MX, 0) == before + 1;
+        input_event(SRC_MIDI, 64, 0, 0, -1);
+        for (int k = 0; k < 4; k++) mixer_run(MX, &P, 0, 0, tmp, 2048, -1, 1);
+        check(midi_on && mixer_synth_active(MX, 0) == before, "MIDI input plays and releases the same Synth");
+        synth_keys = keep_keys;
+        LOCK();
+        P.tracks[0].synth = keep_synth;
+        P.tracks[0].synth_sound = keep_sound;
+        UNLOCK();
+        sel_track = keep_track;
+    }
+
     {
         show_panel(RI_SOUNDS);
         sounds_sub = 1;

@@ -742,6 +742,14 @@ static void synth_bank_block(Mixer *m, Project *p, int t, int n, int live)
     st->nev = 0;
 }
 
+int mixer_synth_active(const Mixer *m, int track)
+{
+    if (!m || track < 0 || track >= MAX_TRACKS || !m->synth[track]) return 0;
+    int n = 0;
+    for (int i = 0; i < SYNTH_VOICES; i++) n += m->synth[track]->v[i].active;
+    return n;
+}
+
 /* A live note from the keyboard, MIDI or the piano roll. Call holding the audio device lock. */
 void synth_live_note(Mixer *m, Project *p, int t, int note, float vel, int on)
 {

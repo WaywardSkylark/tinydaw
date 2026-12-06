@@ -7,6 +7,9 @@
 Bind binds[NPADS];
 int learn_pad = -1, learned = -1, binds_changed;
 int inst_midi = 1;               /* MIDI notes not on a pad play the instrument */
+int synth_keys;                  /* the computer keyboard plays the selected track's Synth */
+static int synth_key_note[SDL_NUM_SCANCODES], synth_key_track[SDL_NUM_SCANCODES];
+static unsigned char synth_key_down[SDL_NUM_SCANCODES];
 Uint32 pad_flash[NPADS], key_flash, joy_flash[8], midi_flash[MIDI_MAX_DEVICES];
 int midi_ok;
 int mouse_pad = -1;
@@ -61,6 +64,8 @@ void binds_load(void)
             joy_bend = v;
         else if (sscanf(line, "instrument_midi %d", &v) == 1)
             inst_midi = v != 0;
+        else if (sscanf(line, "synth_keys %d", &v) == 1)
+            synth_keys = v != 0;
     }
     fclose(f);
 }
@@ -73,6 +78,7 @@ void binds_save(void)
     for (int i = 0; i < NPADS; i++)
         fprintf(f, "pad %d key %d joy %d midi %d\n", i, binds[i].key, binds[i].joy, binds[i].midi);
     fprintf(f, "instrument_midi %d\n", inst_midi);
+    fprintf(f, "synth_keys %d\n", synth_keys);
     fprintf(f, "joy_bend %d\n", joy_bend);
     fclose(f);
 }
@@ -155,8 +161,26 @@ static PlugInst *live_instrument(void)
     return t >= 0 && t < P.ntracks && P.tracks[t].instrument > 0 ? mixer_plugin(MX, P.tracks[t].instrument - 1) : NULL;
 }
 
+/* The track live notes should play: the selected track's own Synth, else the Pads instrument
+ * track if what plays it is the Synth. -1: neither. (Call with the audio lock held, or only to ask.) */
+int live_synth_track(void)
+{
+    int t = sel_track;
+    if (t >= 0 && t < P.ntracks && P.tracks[t].synth) return t;
+    t = P.inst_track;
+    if (t >= 0 && t < P.ntracks && P.tracks[t].synth) return t;
+    return -1;
+}
+
 void inst_note(int note, int vel, int down)
 {
+    int st = live_synth_track();
+    if (st >= 0) {                              /* the track's built-in Synth plays it */
+        synth_live_note(MX, &P, st, note, vel / 127.0f, down);
+        if (down) rec_push_vel(-1, note, 1, vel);
+        else rec_push(-1, note, 0);
+        return;
+    }
     PlugInst *pi = live_instrument();
     if (pi) {
         plug_note_ui(pi, note, vel / 127.0f, down);
@@ -210,8 +234,79 @@ void input_event(int src, int code, int vel, int down, int device)
             pad = i;
     }
     if (pad >= 0) pad_hit(pad, vel, down);
-    else if (src == SRC_MIDI && code < 128 && inst_midi && (P.inst_sample >= 0 || live_instrument())) inst_note(code, vel, down);
+    else if (src == SRC_MIDI && code < 128 && inst_midi && (P.inst_sample >= 0 || live_instrument() || live_synth_track() >= 0)) inst_note(code, vel, down);
     UNLOCK();
+}
+
+/* The computer keyboard as a piano, in the usual tracker layout: the Z row is one octave from the
+ * track's note (C by default), the Q row the octave above. Only while "Synth keys" is on, because
+ * those letters are also the app's shortcuts. */
+static int synth_key_offset(SDL_Scancode sc)
+{
+    switch (sc) {
+    case SDL_SCANCODE_Z: return 0;
+    case SDL_SCANCODE_S: return 1;
+    case SDL_SCANCODE_X: return 2;
+    case SDL_SCANCODE_D: return 3;
+    case SDL_SCANCODE_C: return 4;
+    case SDL_SCANCODE_V: return 5;
+    case SDL_SCANCODE_G: return 6;
+    case SDL_SCANCODE_B: return 7;
+    case SDL_SCANCODE_H: return 8;
+    case SDL_SCANCODE_N: return 9;
+    case SDL_SCANCODE_J: return 10;
+    case SDL_SCANCODE_M: return 11;
+    case SDL_SCANCODE_Q: return 12;
+    case SDL_SCANCODE_2: return 13;
+    case SDL_SCANCODE_W: return 14;
+    case SDL_SCANCODE_3: return 15;
+    case SDL_SCANCODE_E: return 16;
+    case SDL_SCANCODE_R: return 17;
+    case SDL_SCANCODE_5: return 18;
+    case SDL_SCANCODE_T: return 19;
+    case SDL_SCANCODE_6: return 20;
+    case SDL_SCANCODE_Y: return 21;
+    case SDL_SCANCODE_7: return 22;
+    case SDL_SCANCODE_U: return 23;
+    default: return -1;
+    }
+}
+
+/* A key went down or up. 1 = the keyboard is playing the Synth and took it; 0 = leave it to the
+ * shortcuts. An up always lets go of a note this key started, even after Synth keys was turned off. */
+int synth_key_event(SDL_Scancode sc, int down)
+{
+    if (sc < 0 || sc >= SDL_NUM_SCANCODES) return 0;
+    if (!down) {
+        if (!synth_key_down[sc]) return 0;
+        synth_key_down[sc] = 0;
+        int note = synth_key_note[sc];
+        int t = synth_key_track[sc];
+        LOCK();
+        synth_live_note(MX, &P, t, note, 0, 0);
+        rec_push(-1, note, 0);
+        UNLOCK();
+        return 1;
+    }
+    if (!synth_keys) return 0;
+    int off = synth_key_offset(sc);
+    if (off < 0) return 0;
+    if (synth_key_down[sc]) return 1;            /* held: a repeated key doesn't retrigger it */
+    LOCK();
+    int t = live_synth_track();
+    int base = t >= 0 ? P.tracks[t].synth_sound.note : 60;
+    int note = base + off;
+    if (t >= 0 && note >= 0 && note <= 127) {
+        synth_live_note(MX, &P, t, note, 110 / 127.0f, 1);
+        rec_push_vel(-1, note, 1, 110);
+        synth_key_note[sc] = note;
+        synth_key_track[sc] = t;
+        synth_key_down[sc] = 1;
+        UNLOCK();
+        return 1;
+    }
+    UNLOCK();
+    return 0;
 }
 
 void midi_in(int code, int velocity, int device, void *ud)
@@ -675,6 +770,16 @@ int devices_section(int x, int y, int w)
     text(x, y, "MIDI INPUT AND INPUT DEVICES", DIM);
     y += font_h + 8;
     device_row(x, y, w, "Computer keyboard (plays pads while the Pads panel is open)", key_flash, ACCENT);
+    y += font_h + 6;
+    if (button((SDL_Rect){x, y, w, 26}, synth_keys ? "Synth keys: on (takes the letter keys)" : "Synth keys: off",
+               synth_keys)) {
+        synth_keys = !synth_keys;
+        binds_save();
+        status(synth_keys ? "The Z and Q rows play the selected track's Synth (Settings > Input turns it off)"
+                          : "The letter keys are shortcuts again");
+    }
+    y += 26 + 4;
+    text(x + 4, y, "The Z row and the Q row above it play 24 notes from the track's own note.", DIM);
     y += font_h + 6;
     for (int i = 0; i < njoys; i++) {
         snprintf(buf, sizeof buf, "%s%s", SDL_JoystickName(joys[i]),

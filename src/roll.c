@@ -7,6 +7,7 @@
 SDL_Rect roll_grid, roll_keys, roll_vel, roll_fade, roll_ruler;
 
 int roll_voice = -1;             /* the note being heard while clicking or dragging */
+static int roll_synth_track = -1;  /* the track whose Synth is hearing it, or -1 for a sample voice */
 T_norig norig[MAX_NOTES];
 unsigned char nband_base[MAX_NOTES];
 
@@ -56,9 +57,11 @@ void roll_quiet(void)
 {
     if (roll_voice < 0) return;
     LOCK();
-    voice_stop(&P, -1, 1000 + roll_voice);
+    if (roll_synth_track >= 0) synth_live_note(MX, &P, roll_synth_track, roll_voice, 0, 0);
+    else voice_stop(&P, -1, 1000 + roll_voice);
     UNLOCK();
     roll_voice = -1;
+    roll_synth_track = -1;
 }
 
 void roll_close(void)
@@ -75,6 +78,15 @@ void roll_hear(int note)                 /* plays a note through the clip's soun
     if (roll_clip < 0 || note < 0 || note > 127) return;
     const Clip *c = &P.clips[roll_clip];
     roll_quiet();
+    int t = c->track >= 0 && c->track < P.ntracks ? c->track : 0;
+    if (P.tracks[t].synth) {              /* the track's own Synth: the same voices a key plays */
+        LOCK();
+        synth_live_note(MX, &P, t, note, 0.9f, 1);
+        UNLOCK();
+        roll_voice = note;
+        roll_synth_track = t;
+        return;
+    }
     LOCK();
     int v = voice_start(&P, c->sample, pow(2.0, (note - c->root) / 12.0), 0.8f, 0, -1, 1000 + note);
     if (v >= 0) P.voices[v].track = c->track;

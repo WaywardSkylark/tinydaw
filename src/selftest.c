@@ -7739,6 +7739,11 @@ int selftest(void)
             fclose(sv);
         }
         SDL_setenv("TINYDAW_SETTINGS_FILE", sfile, 1);
+        int was_headless = headless;
+        headless = 0;
+        synth_simple_view = 1;
+        settings_save();
+        headless = was_headless;
         synth_simple_view = 0;
         settings_load();
         int simple_saved = synth_simple_view == 1;

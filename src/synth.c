@@ -712,7 +712,7 @@ void synth_voice_render(SynthVoice *v, float *out, int n, int add)
             if (left < 64) env *= left / 64.0;
         } else if (v->releasing) {               /* a played note: release from where it was */
             double r = v->rel > 0 ? 1 - (double)v->rel_pos / v->rel : 0;
-            env = v->env * r * r;
+            env = v->rel_start * r * r;   /* from the level at note-off, not compounding */
             if (++v->rel_pos >= v->rel) v->active = 0;
         } else if (pos <= v->att) {
             env = v->att > 0 ? (double)pos / v->att : 1.0;

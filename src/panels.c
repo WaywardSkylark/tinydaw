@@ -100,7 +100,7 @@ void rail(void)
             "Pads (Ctrl+5): play sounds live from the keyboard, a controller or MIDI input, and record",
             "Theory (Ctrl+6): the key and scales, chords and progressions, and reference",
             "Visual (Ctrl+7): spectrum, waveform, meters and the full-screen show",
-            "Synth (Ctrl+8): the selected track's live synthesizer: oscillators, filter, envelopes and tone",
+            "Synth (Ctrl+8): the selected track's live synthesizer: oscillators, filter, envelopes and tone. A green light: this track plays it",
             "Settings (Ctrl+9): look and size, audio, MIDI input and devices, keys"};
         tip(b, "%s. Click: show its dock, or fold that dock away. Shift+click or right-click: show it without folding "
                "the dock. Double-click: a window of its own (drag its tab back to dock it again)", RTIPS[i]);
@@ -116,6 +116,12 @@ void rail(void)
         Col c = on ? (theme_kind == THEME_BLENDER ? rgb(255, 255, 255) : ACCENT) : hov ? rtext : rdim;
         rail_icon(i, rw / 2, y + RAIL_ITEM_H / 2 - 2, c);
         if (flo) disc(rw - 9, y + 8, 3, ACCENT);   /* in a window of its own */
+        if (i == RI_SYNTH && sel_track >= 0 && sel_track < P.ntracks && P.tracks[sel_track].synth) {
+            /* the selected track plays its Synth: a green light, ringed so it reads on every theme */
+            int dx = rw / 2 + 9, dy = y + RAIL_ITEM_H / 2 + 7;
+            disc(dx, dy, 5, theme_light ? rgb(255, 255, 255) : rgb(16, 18, 22));
+            disc(dx, dy, 3, theme_light ? rgb(24, 160, 72) : rgb(80, 220, 120));
+        }
         if (i == RI_SOUNDS) {
             if (on) lib_badge = 0;
             if (lib_badge > 0) {                /* "+3": sounds added elsewhere, waiting in the library */

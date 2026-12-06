@@ -747,6 +747,15 @@ static void synth_bank_block(Mixer *m, Project *p, int t, int n, int live)
     st->nev = 0;
 }
 
+void synth_track_silence(Mixer *m, Project *p, int track)
+{
+    (void)p;
+    if (!m || track < 0 || track >= MAX_TRACKS || !m->synth[track]) return;
+    for (int i = 0; i < SYNTH_VOICES; i++)
+        if (m->synth[track]->v[i].active && !m->synth[track]->v[i].releasing)
+            synth_voice_note_off(&m->synth[track]->v[i]);
+}
+
 int mixer_synth_active(const Mixer *m, int track)
 {
     if (!m || track < 0 || track >= MAX_TRACKS || !m->synth[track]) return 0;

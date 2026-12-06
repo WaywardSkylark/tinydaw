@@ -413,6 +413,7 @@ void key(SDL_Keysym k)
         wsp_apply(k.sym - SDLK_1);
         return;
     }
+    if (synth_key(k)) return;
     if (roll_clip >= 0 && !dd.open && roll_key(k)) return;
     if (roll_clip < 0 && (k.sym == SDLK_RETURN || k.sym == SDLK_KP_ENTER) && selected >= 0 && selected < P.nclips &&
         P.clips[selected].pattern > 0) {
@@ -445,6 +446,7 @@ void key(SDL_Keysym k)
             }
             return;
         case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4: case SDLK_5: case SDLK_6: case SDLK_7: case SDLK_8:
+        case SDLK_9:
             open_panel(k.sym - SDLK_1);
             return;
         case SDLK_PAGEUP:

@@ -40,9 +40,9 @@ Hold the mouse over anything to see what it does. Settings > **Keys** lists ever
   and **Export**; play and loop; **Roll** for the piano roll; tempo, time signature, Snap and the
   metronome (whose arrow also has tuning A4 and tempo changes); where you are in the song; and the
   master level.
-- **The rail** down the left, most-used first: Create, Mixer, Drums, Plugins, Pads, Theory, Visual
-  and Settings. Each opens a panel with its own tabs. Click the open one again, or press **Ctrl+B**,
-  to hide it and give the timeline the full width. **Ctrl+1** to **Ctrl+8** open them from the
+- **The rail** down the left, most-used first: Create, Mixer, Drums, Plugins, Pads, Theory, Visual,
+  Synth and Settings. Each opens a panel with its own tabs. Click the open one again, or press **Ctrl+B**,
+  to hide it and give the timeline the full width. **Ctrl+1** to **Ctrl+9** open them from the
   keyboard, in that order. The **Plugins** page lists every CLAP and VST3 plugin found, with its
   format and vendor and where this song uses it, and rescans from there.
   **Double-click** a rail entry to open that page in a window of its own as well; the page stays in
@@ -321,6 +321,38 @@ saved as words, notes and pitch curve, so they stay in a project (silent) where 
 **Create > Synth > Tones** builds a plain tone instead: choose sine, square, saw, triangle, noise, kick,
 snare or hat. Then set the note, length, volume and envelope (attack, release), and the tuning (A4,
 415–466 Hz). **Play** lets you hear it before adding it to the library.
+
+### The Synth page
+
+The rail's **Synth** page (Ctrl+8) is the selected track's own instrument: a traditional panel with
+OSC 1, OSC 2, SUB + NOISE, FM, FILTER, AMP ENVELOPE, LFO, PITCH, TONE and OUT, from left to right.
+Your notes play it, live keys play it, and changing a knob changes it while it sounds. Nothing is
+rendered in advance, so a sound is never "as it was when you pressed play".
+
+The top strip names the track, shows its level and has the way in and out: **Play this track with the
+Synth** (one undoable step) and, once it plays the Synth, **Use the library sound again**. It also has
+the Generator's presets by genre (picking one sets every knob), **Start plain** (a simple saw), a
+**Note** and a **Length**, and **Keep as a library sound**, which renders the current patch at that
+note and length into the library, as the Generator does. **Simple / Full** switches between the five
+friendly controls (Brightness, Softness, Thickness, Grit, Wobble: 50% is the preset as designed) and
+the knobs; both edit the same sound.
+
+Each knob turns by dragging up or down, takes **Shift** for fine movement, and a double-click puts it
+back to its default; the value under it is in real units (Hz, ms, %, semitones, cents, octaves). Hover
+for its name and what it does. **Tab** reaches the knobs one by one and the arrow keys turn the focused
+one (**Shift** fine, **Home** the default, **Esc** leaves). The panel follows the selected track, in any
+dock or in a window of its own (double-click its rail entry). A narrow dock wraps the sections and
+scrolls; the top strip stays in place.
+
+A knob that changes the tone - cutoff, resonance, the oscillator levels, detune and semitones, pulse
+width, FM, the LFO, pitch drop and OUT - follows a note that is already sounding, smoothly. Knobs that
+change the shape (the waves, the unison count, the filter type, the envelope times, drive, crush and the
+vocal formants) take effect on the next note, because there is no click-free way to swap them under a
+held note. Whole sounds are saved with the song, so they come back and undo covers them.
+
+To play the computer keyboard as a piano, turn on **Settings > Input > Synth keys**: the Z row and the
+Q row above it play 24 notes starting at the track's own note. (The letters are commands otherwise, so
+this is a switch.) MIDI input and clicking notes in the piano roll play the same Synth without it.
 
 ### Drawing music
 

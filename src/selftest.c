@@ -7610,6 +7610,85 @@ int selftest(void)
     }
 #endif
 
+    /* ---- the Synth dock page: knobs, presets, the enable step, Simple/Full, pop-out */
+    {
+        new_project();
+        sel_track = 0;
+        show_panel(RI_SYNTH);
+        frame();
+        check(synth_open && ws_dock_of(RI_SYNTH) >= 0 && synth_knob_count == 31,
+              "the Synth page is a rail page with 31 knobs in its ten sections");
+        int t = sel_track;
+        sim(synth_enable_r.x + synth_enable_r.w / 2, synth_enable_r.y + synth_enable_r.h / 2, 1, 0, 0, 0);
+        sim(synth_enable_r.x + synth_enable_r.w / 2, synth_enable_r.y + synth_enable_r.h / 2, 0, 1, 0, 0);
+        check(P.tracks[t].synth, "the top strip's button puts the Synth on the track in one step");
+        sim(synth_start_r.x + synth_start_r.w / 2, synth_start_r.y + synth_start_r.h / 2, 1, 0, 0, 0);
+        sim(synth_start_r.x + synth_start_r.w / 2, synth_start_r.y + synth_start_r.h / 2, 0, 1, 0, 0);
+        check(P.tracks[t].synth_sound.patch.wave == SW_SAW &&
+                  fabs(P.tracks[t].synth_sound.patch.attack - 0.005) < 1e-9,
+              "Start plain is a simple saw");
+        synth_knob_focus = -1;
+        key((SDL_Keysym){.sym = SDLK_TAB});
+        frame();
+        int focus = synth_knob_focus;
+        int wave0 = P.tracks[t].synth_sound.patch.wave;
+        key((SDL_Keysym){.sym = SDLK_RIGHT});
+        check(focus == 0 && P.tracks[t].synth_sound.patch.wave != wave0,
+              "Tab reaches the first knob and an arrow turns it");
+        synth_knob_focus = -1;
+        sim(synth_simple_r.x + synth_simple_r.w / 2, synth_simple_r.y + synth_simple_r.h / 2, 1, 0, 0, 0);
+        sim(synth_simple_r.x + synth_simple_r.w / 2, synth_simple_r.y + synth_simple_r.h / 2, 0, 1, 0, 0);
+        check(synth_simple_view == 1 && synth_knob_count == 0, "Simple shows the five macros, not the knobs");
+        sim(synth_full_r.x + synth_full_r.w / 2, synth_full_r.y + synth_full_r.h / 2, 1, 0, 0, 0);
+        sim(synth_full_r.x + synth_full_r.w / 2, synth_full_r.y + synth_full_r.h / 2, 0, 1, 0, 0);
+        check(synth_simple_view == 0 && synth_knob_count == 31, "Full brings the ten sections back");
+
+        int pr = 0;
+        for (int i = 0; i < NSYNTH_PRESETS; i++)
+            if (!strcmp(SYNTH_PRESETS[i].name, "Supersaw")) pr = i;
+        sim(synth_preset_r.x + synth_preset_r.w / 2, synth_preset_r.y + synth_preset_r.h / 2, 1, 0, 0, 0);
+        sim(synth_preset_r.x + synth_preset_r.w / 2, synth_preset_r.y + synth_preset_r.h / 2, 0, 1, 0, 0);
+        int opened = dd.open;
+        SDL_Rect it = dd_item(pr + 1);
+        sim(it.x + 10, it.y + 10, 1, 0, 0, 0);
+        sim(it.x + 10, it.y + 10, 0, 1, 0, 0);
+        check(opened && !dd.open && !memcmp(&P.tracks[t].synth_sound.patch, &SYNTH_PRESETS[pr].patch,
+                                            sizeof(SynthPatch)),
+              "the preset picker loads a Generator preset's every knob");
+
+        int ns = P.nsamples;
+        sim(synth_keep_r.x + synth_keep_r.w / 2, synth_keep_r.y + synth_keep_r.h / 2, 1, 0, 0, 0);
+        sim(synth_keep_r.x + synth_keep_r.w / 2, synth_keep_r.y + synth_keep_r.h / 2, 0, 1, 0, 0);
+        check(P.nsamples == ns + 1 && P.samples[ns].synth, "Keep as a library sound renders the patch into the library");
+
+        sim(synth_enable_r.x + synth_enable_r.w / 2, synth_enable_r.y + synth_enable_r.h / 2, 1, 0, 0, 0);
+        sim(synth_enable_r.x + synth_enable_r.w / 2, synth_enable_r.y + synth_enable_r.h / 2, 0, 1, 0, 0);
+        check(!P.tracks[t].synth, "Use the library sound again puts the track back");
+
+        pane_pop_open(RI_SYNTH);
+        pane_pops_frame();
+        check(pops[POP_SYNTH].win && synth_knob_count == 31, "the Synth page opens in a window of its own");
+        pop_close(POP_SYNTH);
+        pane_pops_frame();
+
+        Workspace keepws = ws;
+        for (int d = 0; d < WS_DOCKS; d++) ws.vis[d] = 0;
+        ws.left[0] = (PaneSlot){RI_SYNTH, 1.0f};
+        ws.nleft = 1;
+        ws.active[WS_LEFT] = RI_SYNTH;
+        ws.vis[WS_LEFT] = 1;
+        ws.splitL = 0.30f;
+        layout();
+        frame();
+        check(synth_content_h > 300 && synth_knob_count == 31,
+              "a narrow dock wraps the sections and scrolls instead of clipping them");
+        ws = keepws;
+        ws_sync();
+        layout();
+        frame();
+        new_project();
+    }
+
     printf("%d failed\n", failures);
     return failures ? 1 : 0;
 }

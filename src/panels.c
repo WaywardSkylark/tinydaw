@@ -4,9 +4,9 @@
 #include "workspace_presets.h"
 
 int *const RAIL_FLAG[RI_COUNT] = {&sounds_open, &mixer_open, &drums_open, &plugins_open, &pads_open,
-                                  &theory_open, &vis_open, &settings_open, &inspector_open};
-const char *const RAIL_NAME[RI_COUNT] = {"Create", "Mixer", "Drums", "Plugins", "Pads", "Theory", "Visual", "Settings",
-                                         "Inspector"};
+                                  &theory_open, &vis_open, &synth_open, &settings_open, &inspector_open};
+const char *const RAIL_NAME[RI_COUNT] = {"Create", "Mixer", "Drums", "Plugins", "Pads", "Theory", "Visual", "Synth",
+                                         "Settings", "Inspector"};
 int last_panel = RI_SOUNDS;
 
 void rail_icon(int kind, int cx, int cy, Col c)
@@ -60,6 +60,13 @@ void rail_icon(int kind, int cx, int cy, Col c)
         fill((SDL_Rect){cx + 2, cy - 7, 3, 6}, c);
         break;
     }
+    case RI_SYNTH:                              /* a knob and its pointer */
+        ring(cx, cy, 9, c);
+        ring(cx, cy, 8, c);
+        disc(cx, cy, 7, c);
+        line(cx, cy, cx + 6, cy - 6, PANEL);
+        line(cx + 1, cy, cx + 7, cy - 6, PANEL);
+        break;
     case RI_SETTINGS:                           /* a gear */
         for (int i = 0; i < 8; i++) {
             double a = i * VIS_PI / 4;
@@ -93,7 +100,8 @@ void rail(void)
             "Pads (Ctrl+5): play sounds live from the keyboard, a controller or MIDI input, and record",
             "Theory (Ctrl+6): the key and scales, chords and progressions, and reference",
             "Visual (Ctrl+7): spectrum, waveform, meters and the full-screen show",
-            "Settings (Ctrl+8): look and size, audio, MIDI input and devices, keys"};
+            "Synth (Ctrl+8): the selected track's live synthesizer: oscillators, filter, envelopes and tone",
+            "Settings (Ctrl+9): look and size, audio, MIDI input and devices, keys"};
         tip(b, "%s. Click: show its dock, or fold that dock away. Shift+click or right-click: show it without folding "
                "the dock. Double-click: a window of its own (drag its tab back to dock it again)", RTIPS[i]);
         int on = panel_shown(i), flo = ws_floating(i), hov = hit(b) && drag.kind == D_NONE;
@@ -2669,6 +2677,7 @@ static void pop_plugins_draw(void) { pane_pop_draw(plugins_pane); }
 static void pop_mixer_draw(void) { pane_pop_draw(mixer_pane); }
 static void pop_visual_draw(void) { pane_pop_draw(vis_pane); }
 static void pop_settings_draw(void) { pane_pop_draw(settings_pane); }
+static void pop_synth_draw(void) { pane_pop_draw(synth_pane); }
 static void pop_inspector_draw(void) { pane_pop_draw(inspector_pane); }
 
 /* the pop-out slot, title and sizes for each rail page (a little wider than its panel, room to grow;
@@ -2681,12 +2690,13 @@ static const struct { int pop; const char *title; int w, h, minw, minh; } PANE_W
     {POP_PADS, "Pads - tinydaw", 520, 700, 400, 420},
     {POP_THEORY, "Theory - tinydaw", 500, 720, 380, 420},
     {POP_VISUAL, "Visual - tinydaw", 500, 700, 380, 400},
+    {POP_SYNTH, "Synth - tinydaw", 1040, 720, 360, 420},
     {POP_SETTINGS, "Settings - tinydaw", 500, 700, 380, 420},
     {POP_INSPECTOR, "Inspector - tinydaw", 380, 560, 320, 320},
 };
 static void (*const PANE_POP_DRAW[RI_COUNT])(void) = {pop_sounds_draw, pop_mixer_draw, pop_drums_draw, pop_plugins_draw,
-                                                      pop_pads_draw, pop_theory_draw, pop_visual_draw, pop_settings_draw,
-                                                      pop_inspector_draw};
+                                                      pop_pads_draw, pop_theory_draw, pop_visual_draw, pop_synth_draw,
+                                                      pop_settings_draw, pop_inspector_draw};
 
 void pane_pop_open(int ri)        /* opens this page's window, or raises it */
 {

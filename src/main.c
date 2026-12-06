@@ -408,7 +408,7 @@ int main(int argc, char **argv)
             sscanf(getenv("TINYDAW_SHOT_PANEL"), "%d:%d", &pn, &sub);
             if (pn >= 0 && pn < RI_COUNT) ws_show(pn);
             int *subs[RI_COUNT] = {&sounds_sub, &mixer_sub, &drum_mode, &plugins_sub, &pads_sub, &theory_tab,
-                                   &vis_sub, &settings_sub, NULL};
+                                   &vis_sub, NULL, &settings_sub, NULL};
             if (pn >= 0 && pn < RI_COUNT && subs[pn]) *subs[pn] = sub;
             if (pn == RI_THEORY) {                 /* show the badge as if three sounds were added */
                 lib_badge = 3;
@@ -555,7 +555,65 @@ int main(int argc, char **argv)
             sscanf(getenv("TINYDAW_SHOT_BESIDE"), "%d,%d", &o, &(int){0});
             if (o >= 0 && o < RI_COUNT) ws_show(o);
         }
+        if (getenv("TINYDAW_SHOT_SYNTH")) {      /* "full" / "simple" / "wide" / "narrow": the Synth page */
+            const char *m = getenv("TINYDAW_SHOT_SYNTH");
+            int t = 0, pr = 0;
+            sel_track = t;
+            for (int i = 0; i < NSYNTH_PRESETS; i++)
+                if (!strcmp(SYNTH_PRESETS[i].name, "Supersaw")) pr = i;
+            track_synth_on(&P, t);
+            synth_from_preset(&P.tracks[t].synth_sound, pr);
+            synth_panel_select_preset(pr);
+            synth_simple_view = strstr(m, "simple") != NULL;
+            track_meter[t].level = track_meter[t].peak = 0.62f;
+            if (strstr(m, "wide")) {             /* a full-width bottom dock: one row of sections */
+                for (int d = 0; d < WS_DOCKS; d++) ws.vis[d] = 0;
+                ws.bottom[0] = (PaneSlot){RI_SYNTH, 1.0f};
+                ws.nbottom = 1;
+                ws.active[WS_BOTTOM] = RI_SYNTH;
+                ws.vis[WS_BOTTOM] = 1;
+                ws.splitB = 0.66f;
+            } else if (strstr(m, "narrow")) {    /* the left dock at its smallest useful width */
+                for (int d = 0; d < WS_DOCKS; d++) ws.vis[d] = 0;
+                ws.left[0] = (PaneSlot){RI_SYNTH, 1.0f};
+                ws.nleft = 1;
+                ws.active[WS_LEFT] = RI_SYNTH;
+                ws.vis[WS_LEFT] = 1;
+                ws.splitL = 0.30f;
+            } else {
+                ws_show(RI_SYNTH);
+            }
+            layout();
+        }
         frame();
+        if (getenv("TINYDAW_SHOT_SYNTHPOP")) {   /* the Synth page in a window of its own */
+            int t = 0, pr = 0;
+            sel_track = t;
+            for (int i = 0; i < NSYNTH_PRESETS; i++)
+                if (!strcmp(SYNTH_PRESETS[i].name, "Supersaw")) pr = i;
+            track_synth_on(&P, t);
+            synth_from_preset(&P.tracks[t].synth_sound, pr);
+            synth_panel_select_preset(pr);
+            synth_simple_view = strstr(getenv("TINYDAW_SHOT_SYNTHPOP"), "simple") != NULL;
+            track_meter[t].level = track_meter[t].peak = 0.62f;
+            pane_pop_open(RI_SYNTH);
+            if (pops[POP_SYNTH].win) {
+                pane_pops_frame();
+                SDL_Renderer *m = ren;
+                int ow, oh, sw = W, sh = H;
+                ren = pops[POP_SYNTH].ren;
+                SDL_GetRendererOutputSize(ren, &ow, &oh);
+                SDL_Surface *es = SDL_CreateRGBSurfaceWithFormat(0, ow, oh, 32, SDL_PIXELFORMAT_ARGB8888);
+                SDL_RenderReadPixels(ren, NULL, SDL_PIXELFORMAT_ARGB8888, es->pixels, es->pitch);
+                int ok = SDL_SaveBMP(es, shot) == 0;
+                SDL_FreeSurface(es);
+                ren = m;
+                W = sw;
+                H = sh;
+                SDL_Quit();
+                return ok ? 0 : 1;
+            }
+        }
         if (getenv("TINYDAW_SHOT_CLICK")) {      /* "x,y": click there first (opens a list, a menu...) */
             int cx = 0, cy = 0;
             sscanf(getenv("TINYDAW_SHOT_CLICK"), "%d,%d", &cx, &cy);

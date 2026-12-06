@@ -44,6 +44,38 @@ Generator's offline synth first had to become a voice a track can play live.
   machine) the heaviest is **Shimmer pad**, 46.2-56.1% of one core over runs (about 50%); the callback
   allocates, locks, logs and reads no files. The figure is the voices alone, without track effects or master.
 
+### 2026-12-06: The Synth page
+
+- **Where.** `src/synth_panel.c`, `RI_SYNTH` (between Visual and Settings), drawn as a dock body. It
+  reads `sel_track` and `P.tracks[t].synth_sound`; the workspace struct and `layout()` are untouched, so
+  it works in any dock and in a pop-out through the same `pane_pop_draw` as every other page.
+- **Layout.** Ten section boxes flow left to right and wrap when the dock is narrow; the page scrolls
+  with its own scrollbar and the top strip stays put. A 1800x1000 bottom dock is one row; a 1000x760
+  left dock wraps into one section a row. The knob cells are 58x74 and section widths are 96-186, so the
+  smallest left dock (280) fits a section without clipping.
+- **Knobs.** `Knob` carries the field, range, log scale, default and value kind; `knob_draw` draws the
+  arc and pointer, `knob_input`/`knob_drag_run` handle drag, Shift, wheel and double-click, and the
+  registry at `knobs[]` is what Tab and the arrows walk. Cutoff and LFO rate are log, so drag and
+  keyboard move in octaves. The values are formatted once (`knob_text`): Hz/kHz, ms/s, %, st, cents,
+  octaves, ratio or a choice.
+- **Keyboard.** `synth_key` is called early in `key()` and only takes Tab/arrows when the Synth page was
+  the last one shown or a knob has focus: the timeline keeps its own Tab and arrow keys everywhere else.
+  Focus is dropped by clicking outside the page or Esc; the page scrolls the focused knob into view.
+- **Top strip.** The enable/disable button calls `track_synth_on`/`track_synth_off` (the former clears a
+  plugin instrument; both are one undoable state change). The preset picker is two dropdowns: genre,
+  then the presets in it. **Keep as a library sound** copies the sound under the lock and renders it
+  outside it at the chosen note and length. The level meter reuses `track_meter[t]` (fed by `vis_update`).
+- **Simple / Full.** The five macros were the Generator's friendly controls; the simple view shows them
+  as five 0..1 sliders with their low/high words, and both views write the same `synth_sound`.
+- **Decisions / weak.** `synth_simple_view` is not saved (it starts on Full each run). The preset
+  dropdown shows "Choose a preset" when the sound came from somewhere else (a saved song, Start plain,
+  a knob edit); it does not try to name the current patch. The panel edits a track's stored Synth sound
+  even when the track is not using it, so the enable step keeps what was set up. The level meter is the
+  track's, not the synth voice's alone.
+- **Tests.** The rail page and its 31 knobs, the one-step enable and disable, Start plain, Tab plus an
+  arrow turning a knob, Simple/Full, a preset loading every knob, Keep adding a library sound, the
+  pop-out window, and a narrow dock wrapping and scrolling.
+
 ## 0.11.0 (released 2026-12-03)
 
 ### 2026-12-02: A data model behind the layout, and docks that share one draw path

@@ -56,7 +56,7 @@ const char *ws_pane_name(int pane)
 int ws_home(int pane)
 {
     switch (pane) {
-    case RI_SOUNDS: case RI_THEORY: case RI_PLUGINS: case RI_DRUMS: return WS_LEFT;
+    case RI_SOUNDS: case RI_THEORY: case RI_PLUGINS: case RI_DRUMS: case RI_SYNTH: return WS_LEFT;
     case RI_MIXER: case RI_VISUAL: case RI_SETTINGS: return WS_RIGHT;
     case RI_INSPECTOR: return WS_RIGHT_BOTTOM;
     case RI_PADS: return WS_BOTTOM;
@@ -790,6 +790,7 @@ static int *pane_scroll(int pane)
     case RI_MIXER: return &mixer_scroll;
     case RI_VISUAL: return &vis_scroll;
     case RI_SETTINGS: return &settings_scroll;
+    case RI_SYNTH: return &synth_scroll;
     case RI_PADS: return &pads_scroll;
     case RI_INSPECTOR: return &inspector_scroll;
     }
@@ -806,6 +807,7 @@ static void pane_draw_one(int pane)
     case RI_MIXER: mixer_pane(); break;
     case RI_VISUAL: vis_pane(); break;
     case RI_SETTINGS: settings_pane(); break;
+    case RI_SYNTH: synth_pane(); break;
     case RI_PADS: pads_pane(); break;
     case RI_INSPECTOR: inspector_pane(); break;
     }

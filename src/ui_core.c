@@ -484,6 +484,7 @@ int show_scene, show_cycle = 1;  /* 0 = blobs, 1.. = scenes.c's scene show_scene
 double show_each = 24, show_clock, show_started[SCENE_COUNT + 1];
 int inspector_open;
 int sounds_open = 1;             /* the Create panel: the library and everything that makes sounds and parts */
+int synth_open;                  /* the Synth panel: the selected track's live instrument */
 int lib_badge;                   /* sounds added since the Create panel was last opened */
 Uint32 lib_badge_at;
 int th_len = 2;

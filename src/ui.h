@@ -67,7 +67,7 @@ enum { D_NONE, D_LIBPEND, D_LIB, D_MOVE, D_TRIML, D_TRIMR, D_PLAYHEAD, D_LOOP, D
 typedef struct { int mx, my, ldown, lpress, lrel, rpress, wheel_x, wheel_y, ldouble; } PopIn;
 typedef struct { SDL_Window *win; SDL_Renderer *ren; Uint32 id; PopIn in; } Pop;
 enum { POP_EDITOR, POP_MIXER, POP_SOUNDS, POP_THEORY, POP_PADS, POP_DRUMS, POP_MIXPANE, POP_VISUAL, POP_SETTINGS,
-       POP_PLUGINS, POP_CANVAS, POP_INSPECTOR, NPOPS };
+       POP_PLUGINS, POP_SYNTH, POP_CANVAS, POP_INSPECTOR, NPOPS };
 /* the drawing canvas: what a stroke makes */
 enum { CANVAS_ROLL, CANVAS_WAVE };
 #define ewin (pops[POP_EDITOR].win)
@@ -94,10 +94,10 @@ typedef struct { int top, left, head, ruler, arr, chd, status, lane_h, auto_h, t
                  pane2_w, right, bottom, sb; } T_L;
 /* Theory pane state */
 #define PANE_W 480
-/* the rail, most used first (Ctrl+1..Ctrl+8 in this order); Settings stays last */
-enum { RI_SOUNDS, RI_MIXER, RI_DRUMS, RI_PLUGINS, RI_PADS, RI_THEORY, RI_VISUAL, RI_SETTINGS, RI_INSPECTOR,
+/* the rail, most used first (Ctrl+1..Ctrl+9 in this order); Settings stays last */
+enum { RI_SOUNDS, RI_MIXER, RI_DRUMS, RI_PLUGINS, RI_PADS, RI_THEORY, RI_VISUAL, RI_SYNTH, RI_SETTINGS, RI_INSPECTOR,
        RI_COUNT };
-#define RAIL_COUNT 8                 /* the rail's icons: every page but the Inspector */
+#define RAIL_COUNT 9                 /* the rail's icons: every page but the Inspector */
 enum { COPY_NONE, COPY_SOUND, COPY_CLIPS, COPY_SLOT };
 /* ---------------------------------------------------------------- metronome */
 
@@ -403,6 +403,7 @@ extern int show_open;
 extern int show_scene, show_cycle;
 extern double show_each, show_clock, show_started[SCENE_COUNT + 1];
 extern int sounds_open;
+extern int synth_open;
 extern int lib_badge;
 extern Uint32 lib_badge_at;
 extern int th_len;
@@ -1101,6 +1102,15 @@ void sv_bend_preset(int kind, int n);
 int sv_curve(int x, int y, int w);
 int singer(int x, int y, int w);
 void sounds_pane(void);
+void synth_pane(void);
+int synth_key(SDL_Keysym k);
+extern int synth_scroll, synth_content_h;
+extern int synth_knob_focus;
+extern int synth_simple_view;
+void synth_panel_select_preset(int preset);
+extern int synth_knob_count;
+extern SDL_Rect synth_enable_r, synth_start_r, synth_keep_r, synth_simple_r, synth_full_r, synth_genre_r,
+                synth_preset_r, synth_note_r, synth_len_r;
 extern SDL_Rect create_draw_r;   /* Create's Draw your music button (for the self-test) */
 void plugins_pane(void);
 int plugins_content(int x, int y, int w);

@@ -9,7 +9,7 @@
 
 #include <math.h>
 
-#define SYNTH_KNOBS 64
+#define SYNTH_KNOBS SYNTH_PANEL_KNOBS
 #define SYNTH_CELL_W 58
 #define SYNTH_CELL_H 74
 #define SYNTH_GAP 6
@@ -17,6 +17,7 @@
 int synth_scroll, synth_content_h;
 int synth_knob_focus = -1;
 int synth_knob_count;
+SDL_Rect synth_knob_cells[SYNTH_KNOBS];
 SDL_Rect synth_enable_r, synth_start_r, synth_keep_r, synth_simple_r, synth_full_r, synth_genre_r, synth_preset_r,
          synth_note_r, synth_len_r;
 
@@ -139,6 +140,7 @@ static void knob_register(const Knob *k, SDL_Rect cell)
     Knob *d = &knobs[nknobs];
     *d = *k;
     d->cell = cell;
+    synth_knob_cells[nknobs] = cell;
     nknobs++;
 }
 
@@ -183,6 +185,7 @@ static void knob_input(int index, const Knob *k, SDL_Rect cell)
         if (ldouble) {
             knob_set((Knob *)k, k->def);
             knob_drag = -1;
+            history_check();
         } else {
             knob_drag = index;
             knob_drag_y = my;
@@ -197,6 +200,7 @@ static void knob_drag_run(void)
     if (knob_drag < 0) return;
     if (!ldown) {
         knob_drag = -1;
+        history_check();                    /* the drag is one undo step */
         return;
     }
     if (knob_drag >= nknobs) {
@@ -366,6 +370,7 @@ static void keep_library(SynthSound *snd, const char *track_name)
     char nm[96];
     snprintf(nm, sizeof nm, "Synth %.31s", track_name);
     int idx = sample_generate_synth(&P, &copy, nm);
+    if (idx >= 0) history_check();
     if (idx < 0) status("Couldn't keep it: the library is full");
     else status("Kept \"%s\" in the library (%.2f s)", nm, copy.seconds);
 }
@@ -378,6 +383,7 @@ static void track_synth_button(Track *tr, int t, SDL_Rect r)
             LOCK();
             track_synth_on(&P, t);
             UNLOCK();
+            history_check();
             status("Track %d now plays its notes with the Synth", t + 1);
         }
         tip(r, "One step, undoable: the track's note clips and live keys play the Synth, through its mixer strip");
@@ -387,6 +393,7 @@ static void track_synth_button(Track *tr, int t, SDL_Rect r)
             synth_track_silence(MX, &P, t);
             track_synth_off(&P, t);
             UNLOCK();
+            history_check();
             status("Track %d is back on its library sound (or plugin instrument)", t + 1);
         }
         tip(r, "Back to what the track played before; the Synth's knobs are kept for next time");
@@ -446,6 +453,7 @@ void synth_pane(void)
             LOCK();
             synth_plain(snd);
             UNLOCK();
+            history_check();
         }
         bx += 116;
         synth_simple_r = (SDL_Rect){bx, y, 76, 26};
@@ -471,6 +479,7 @@ void synth_pane(void)
             LOCK();
             synth_plain(snd);
             UNLOCK();
+            history_check();
         }
         y += 32;
         int half = (w - 8) / 2;
@@ -523,6 +532,7 @@ void synth_pane(void)
                     LOCK();
                     synth_from_preset(snd, pmap[sel_preset]);
                     UNLOCK();
+                    history_check();
                     status("Loaded the Generator preset \"%s\"", SYNTH_PRESETS[pmap[sel_preset]].name);
                 }
             }
@@ -556,6 +566,7 @@ void synth_pane(void)
                     LOCK();
                     synth_from_preset(snd, pmap[sel_preset]);
                     UNLOCK();
+                    history_check();
                     status("Loaded the Generator preset \"%s\"", SYNTH_PRESETS[pmap[sel_preset]].name);
                 }
             }
@@ -595,7 +606,8 @@ void synth_pane(void)
                 snprintf(nm, sizeof nm, "%s  (%s .. %s)", MACRO_NAMES[i][0], MACRO_NAMES[i][1], MACRO_NAMES[i][2]);
                 text(r.x, r.y, nm, TEXT);
                 double v = snd->macro[i];
-                slider((SDL_Rect){r.x, r.y + font_h + 8, r.w - 60, 24}, &v);
+                int macro_done = slider((SDL_Rect){r.x, r.y + font_h + 8, r.w - 60, 24}, &v);
+                if (macro_done) history_check();
                 if (v != snd->macro[i]) {
                     LOCK();
                     snd->macro[i] = v;

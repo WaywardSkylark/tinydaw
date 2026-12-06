@@ -7643,6 +7643,20 @@ int selftest(void)
         sim(synth_full_r.x + synth_full_r.w / 2, synth_full_r.y + synth_full_r.h / 2, 0, 1, 0, 0);
         check(synth_simple_view == 0 && synth_knob_count == 31, "Full brings the ten sections back");
 
+        P.tracks[t].synth_sound.patch.pw = 0.3;
+        frame();
+        SDL_Rect kc = synth_knob_cells[1];        /* Pulse */
+        double pw0 = P.tracks[t].synth_sound.patch.pw;
+        sim(kc.x + kc.w / 2, kc.y + 34, 1, 0, 0, 0);
+        for (int k = 1; k <= 6; k++) sim(kc.x + kc.w / 2, kc.y + 34 - 2 * k, 0, 0, 0, 0);
+        sim(kc.x + kc.w / 2, kc.y + 34 - 12, 0, 1, 0, 0);
+        check(P.tracks[t].synth_sound.patch.pw > pw0 + 0.02, "dragging a knob up turns it");
+        ldouble = 1;
+        sim(kc.x + kc.w / 2, kc.y + 34, 1, 0, 0, 0);
+        ldouble = 0;
+        sim(kc.x + kc.w / 2, kc.y + 34, 0, 1, 0, 0);
+        check(fabs(P.tracks[t].synth_sound.patch.pw - 0.5) < 1e-9, "a double-click puts a knob back to its default");
+
         int pr = 0;
         for (int i = 0; i < NSYNTH_PRESETS; i++)
             if (!strcmp(SYNTH_PRESETS[i].name, "Supersaw")) pr = i;

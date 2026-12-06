@@ -84,7 +84,10 @@ Generator's offline synth first had to become a voice a track can play live.
   `tracksynthprev`) and `track_synth_off` puts it back. The live path got its CPU down without touching
   the offline render: the sine table, the decay-to-sustain and FM depth as per-sample recurrences/control
   rate, pitch and FM decay at control rate, a Pade tanh, conditional phase wraps, and live-only table
-  sine. 16 voices of Shimmer pad fell from 46.2-56.1% to 20.6-21.2% of one core (same bench).
+  sine. 16 voices of Shimmer pad fell from 46.2-56.1% to 22.4-23.4% of one core (same bench), and the
+  overall heaviest preset is 18-23%. The lead's e52afc4 fixed the live release to run from its level at
+  note-off (the faster envelope had compounded it). The live filter updates every 16 samples (offline
+  stays 8) and `synth.c` is built -O3. Offline hashes still match.
 
 ## 0.11.0 (released 2026-12-03)
 

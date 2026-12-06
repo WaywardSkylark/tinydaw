@@ -2453,6 +2453,59 @@ int selftest(void)
         free(U);
         remove(oldp);
 
+        /* the plugin a track had is remembered while the Synth plays, and put back */
+        track_synth_off(T, 0);
+        T->tracks[0].instrument = 7;
+        track_synth_on(T, 0);
+        int kept_plugin = T->tracks[0].synth && T->tracks[0].instrument == 0 &&
+                          T->tracks[0].synth_prev_instrument == 7;
+        track_synth_off(T, 0);
+        check(kept_plugin && T->tracks[0].instrument == 7 && T->tracks[0].synth_prev_instrument == 0,
+              "Use the library sound again puts back the plugin the track had");
+        T->tracks[0].instrument = 0;
+        track_synth_on(T, 0);
+
+        {
+            char ppath[1100];
+            snprintf(ppath, sizeof ppath, "%s/tinydaw-selftest-synthprev-%u.tdaw", td, (unsigned)SDL_GetTicks() + 3);
+            Project *W = malloc(sizeof *W);
+            project_init(W);
+            plugref_add(W, "org.tinydaw.test-none", "None");
+            W->tracks[0].instrument = 1;
+            track_synth_on(W, 0);
+            int wsaved = project_save(W, ppath, msg, sizeof msg) == 0;
+            Project *X = malloc(sizeof *X);
+            int wload = wsaved && project_load(X, ppath, msg, sizeof msg) == 0;
+            int wprev = wload && X->tracks[0].synth && X->tracks[0].synth_prev_instrument == 1;
+            if (wload) {
+                track_synth_off(X, 0);
+                wprev = wprev && X->tracks[0].instrument == 1;
+                project_free(X);
+            }
+            free(X);
+            project_free(W);
+            free(W);
+            remove(ppath);
+            check(wprev, "and the plugin it had comes back with the song");
+        }
+
+        /* a held one-shot that has decayed to silence frees its voice */
+        T->tracks[0].synth_sound = y;
+        T->tracks[0].synth_sound.patch.sustain = 0;
+        T->tracks[0].synth_sound.patch.decay = 0.02;
+        T->tracks[0].synth_sound.patch.attack = 0.001;
+        T->tracks[0].synth_sound.patch.release = 1;
+        m = mixer_new();
+        float *one = calloc(4096 * 2, sizeof(float));
+        synth_live_note(m, T, 0, 60, 1.0f, 1);
+        int one_was = mixer_synth_active(m, 0);
+        for (int k = 0; k < 4; k++) mixer_run(m, T, k * 1024, 0, one, 1024, -1, 1);
+        int one_gone = mixer_synth_active(m, 0) == 0;
+        mixer_free(m);
+        free(one);
+        check(one_was == 1 && one_gone, "a held one-shot that decays to silence frees its voice");
+        T->tracks[0].synth_sound = y;
+
         /* undo and redo cover the flag and the patch, not just the sound's level */
         int was = P.tracks[0].synth;
         SynthSound keep = P.tracks[0].synth_sound;

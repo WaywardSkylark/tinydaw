@@ -18,6 +18,44 @@
 #include <string.h>
 
 #define PI 3.14159265358979323846
+#define SIN_BITS 12
+#define SIN_N (1 << SIN_BITS)
+static double sin_table[SIN_N + 1];
+static int sin_ready;
+
+/* The live path can use a table for its sines (the offline render keeps libm's, bit for bit). 4096
+ * points with linear interpolation: about 3e-7 of a full scale. */
+void synth_init(void)
+{
+    if (sin_ready) return;
+    for (int i = 0; i <= SIN_N; i++) sin_table[i] = sin(2 * PI * i / SIN_N);
+    sin_ready = 1;
+}
+
+static double fast_sin01(double cycles)     /* cycles already in [0, 1) */
+{
+    double x = cycles * SIN_N;
+    int i = (int)x;
+    double f = x - i;
+    return sin_table[i] + (sin_table[i + 1] - sin_table[i]) * f;
+}
+
+static double fast_sin(double cycles)
+{
+    cycles -= floor(cycles);
+    return fast_sin01(cycles);
+}
+
+/* A [7/6] Padé tanh for the live path: no libm call, and tanh(-x) = -tanh(x). */
+static double fast_tanh(double x)
+{
+    if (x > 4) return 1;
+    if (x < -4) return -1;
+    double x2 = x * x;
+    double n = x * (135135 + x2 * (17325 + x2 * (378 + x2)));
+    double d = 135135 + x2 * (62370 + x2 * (3150 + x2 * 28));
+    return n / d;
+}
 
 const char *const SYNTH_GENRES[] = {"House", "Techno", "Hip-hop", "Trap", "Lo-fi", "Drum & bass", "Dubstep",
                                     "Synthwave", "Pop", "R&B", "Ambient", "Chiptune"};
@@ -379,7 +417,7 @@ static double blep(double t, double dt)
     return 0.0;
 }
 
-static double osc(int wave, double p, double dt, double pw)
+static double osc(int wave, double p, double dt, double pw, int fast)
 {
     switch (wave) {
     case SW_SAW: return (2 * p - 1) - blep(p, dt);
@@ -389,7 +427,7 @@ static double osc(int wave, double p, double dt, double pw)
         return (p < pw ? 1.0 : -1.0) + blep(p, dt) - blep(q, dt) - (2 * pw - 1);   /* centred */
     }
     case SW_TRI: return 1 - 4 * fabs(p - 0.5);
-    default: return sin(2 * PI * p);
+    default: return fast ? fast_sin01(p) : sin(2 * PI * p);
     }
 }
 
@@ -404,6 +442,7 @@ static double white(SynthVoice *v)
 /* Everything a voice needs that is the same whether it renders a whole sound or a played note. */
 static void voice_common(SynthVoice *v, const SynthPatch *p, double freq, double secs)
 {
+    if (!sin_ready) synth_init();
     memset(v, 0, sizeof *v);
     v->p = *p;
     v->base = freq;
@@ -441,6 +480,9 @@ static void voice_common(SynthVoice *v, const SynthPatch *p, double freq, double
     if (v->vowel) formants_set(&v->form, v->vowel, p->vowel2, 0, v->fscale);
     v->sus = clampd(p->sustain, 0, 1);
     v->dtc = p->decay > 0 ? p->decay / 4 : 0;   /* decay: close to sustain by `decay` seconds */
+    v->decay_coef = v->dtc > 0 ? exp(-1.0 / (v->dtc * SR)) : 0;
+    v->pitch_mul = 1;
+    v->fm_env = p->fm;
     v->gain0 = v->gain1 = 1;
 }
 
@@ -539,50 +581,72 @@ void synth_voice_render(SynthVoice *v, float *out, int n, int add)
         /* The LFO is only needed every 8 samples for the filter; with no vibrato, computing it
          * that often is the same sound for much less work. (Vibrato needs it every sample.) */
         double lfo;
-        if (v->p.vibrato > 0) lfo = sin(2 * PI * v->p.lfo_hz * t);
+        if (v->p.vibrato > 0) lfo = v->mode == 1 ? fast_sin(v->p.lfo_hz * t) : sin(2 * PI * v->p.lfo_hz * t);
         else {
-            if ((pos & 7) == 0) v->lfo = sin(2 * PI * v->p.lfo_hz * t);
+            if ((pos & 7) == 0) v->lfo = v->mode == 1 ? fast_sin(v->p.lfo_hz * t) : sin(2 * PI * v->p.lfo_hz * t);
             lfo = v->lfo;
         }
-        double semis = 0, f = v->base * v->bend;
-        if (v->p.pitch_drop != 0 && v->p.pitch_time > 0) semis += v->p.pitch_drop * exp(-t / v->p.pitch_time);
-        semis += v->p.psweep * t / v->secs;
-        if (v->p.vibrato > 0) semis += v->p.vibrato / 100.0 * lfo * fmin(1, t / 0.25);
-        if (v->p.pitch_drop != 0 || v->p.psweep != 0 || v->p.vibrato > 0) f *= pow(2.0, semis / 12.0);
+        double f = v->base * v->bend;
+        if (v->mode == 0) {                  /* the offline render: exactly as 0.11 */
+            double semis = 0;
+            if (v->p.pitch_drop != 0 && v->p.pitch_time > 0) semis += v->p.pitch_drop * exp(-t / v->p.pitch_time);
+            semis += v->p.psweep * t / v->secs;
+            if (v->p.vibrato > 0) semis += v->p.vibrato / 100.0 * lfo * fmin(1, t / 0.25);
+            if (v->p.pitch_drop != 0 || v->p.psweep != 0 || v->p.vibrato > 0) f *= pow(2.0, semis / 12.0);
+        } else if (v->p.pitch_drop != 0 || v->p.psweep != 0 || v->p.vibrato > 0) {
+            if ((pos & 7) == 0) {            /* live: the pitch factor at control rate */
+                double semis = 0;
+                if (v->p.pitch_drop != 0 && v->p.pitch_time > 0) semis += v->p.pitch_drop * exp(-t / v->p.pitch_time);
+                semis += v->p.psweep * t / v->secs;
+                if (v->p.vibrato > 0) semis += v->p.vibrato / 100.0 * lfo * fmin(1, t / 0.25);
+                v->pitch_mul = exp2(semis / 12.0);
+            }
+            f *= v->pitch_mul;
+        }
         if (f > SR * 0.45) f = SR * 0.45;
         double dt = f / SR;
 
         double pm = 0;                           /* phase modulation, in cycles */
         if (v->p.fm > 0) {
-            double idx = v->p.fm * (v->p.fm_decay > 0 ? exp(-t / v->p.fm_decay) : 1);
+            double idx;
+            if (v->mode == 1) {                  /* live: the FM decay at control rate */
+                if ((pos & 7) == 0) v->fm_env = v->p.fm * (v->p.fm_decay > 0 ? exp(-t / v->p.fm_decay) : 1);
+                idx = v->fm_env;
+            } else idx = v->p.fm * (v->p.fm_decay > 0 ? exp(-t / v->p.fm_decay) : 1);
             v->phm += dt * (v->p.fm_ratio > 0 ? v->p.fm_ratio : 1);
-            v->phm -= floor(v->phm);
-            pm = idx * sin(2 * PI * v->phm) / (2 * PI);
+            if (v->phm >= 1) v->phm -= floor(v->phm);
+            pm = idx * (v->mode == 1 ? fast_sin(v->phm) : sin(2 * PI * v->phm)) / (2 * PI);
         }
         double L = 0, R = 0;
         if (!v->p.noosc) {
             for (int k = 0; k < v->nv; k++) {
                 double dv = dt * v->ratio[k], p = v->ph[k] + pm;
-                p -= floor(p);
-                double x = osc(v->p.wave, p, dv, v->pw);
+                if (pm == 0) { if (p >= 1) p -= 1; }
+                else p -= floor(p);
+                double x = osc(v->p.wave, p, dv, v->pw, v->mode == 1);
                 if (v->cur_mix2 > 0) {
                     double p2 = v->ph2[k] + pm;
-                    p2 -= floor(p2);
-                    x += v->cur_mix2 * osc(v->p.wave2, p2, dv * v->ratio2, v->pw);
+                    if (pm == 0) { if (p2 >= 1) p2 -= 1; }
+                    else p2 -= floor(p2);
+                    x += v->cur_mix2 * osc(v->p.wave2, p2, dv * v->ratio2, v->pw, v->mode == 1);
                     v->ph2[k] += dv * v->ratio2;
-                    v->ph2[k] -= floor(v->ph2[k]);
+                    if (v->ph2[k] >= 1) v->ph2[k] -= 1;
+                    if (v->ph2[k] >= 1) v->ph2[k] -= 1;
+                    if (v->ph2[k] >= 1) v->ph2[k] -= 1;
+                    if (v->ph2[k] >= 1) v->ph2[k] -= 1;
+                    if (v->ph2[k] >= 1) v->ph2[k] -= floor(v->ph2[k]);
                 }
                 L += x * v->gl[k];
                 R += x * v->gr[k];
                 v->ph[k] += dv;
-                v->ph[k] -= floor(v->ph[k]);
+                if (v->ph[k] >= 1) v->ph[k] -= 1;
             }
         }
         double mono = 0;
         if (v->cur_sub > 0) {
-            mono += v->cur_sub * sin(2 * PI * v->phs);
+            mono += v->cur_sub * (v->mode == 1 ? fast_sin(v->phs) : sin(2 * PI * v->phs));
             v->phs += dt / 2;
-            v->phs -= floor(v->phs);
+            if (v->phs >= 1) v->phs -= 1;
         }
         if (v->cur_noise > 0) {
             double tn = t;
@@ -626,8 +690,13 @@ void synth_voice_render(SynthVoice *v, float *out, int n, int add)
             R = io[1];
         }
         if (v->p.drive > 0) {
-            L = tanh(L * v->drive_k) / v->drive_n;
-            R = tanh(R * v->drive_k) / v->drive_n;
+            if (v->mode == 1) {
+                L = fast_tanh(L * v->drive_k) / v->drive_n;
+                R = fast_tanh(R * v->drive_k) / v->drive_n;
+            } else {
+                L = tanh(L * v->drive_k) / v->drive_n;
+                R = tanh(R * v->drive_k) / v->drive_n;
+            }
         }
 
         double env;                              /* offline: attack, decay to sustain, release over its tail */
@@ -643,14 +712,17 @@ void synth_voice_render(SynthVoice *v, float *out, int n, int add)
             if (left < 64) env *= left / 64.0;
         } else if (v->releasing) {               /* a played note: release from where it was */
             double r = v->rel > 0 ? 1 - (double)v->rel_pos / v->rel : 0;
-            env = v->rel_start * r * r;
+            env = v->env * r * r;
             if (++v->rel_pos >= v->rel) v->active = 0;
-        } else if (pos < v->att) {
-            env = (double)pos / v->att;
-        } else {
-            env = v->dtc > 0 ? v->sus + (1 - v->sus) * exp(-(t - (double)v->att / SR) / v->dtc) : v->sus;
+        } else if (pos <= v->att) {
+            env = v->att > 0 ? (double)pos / v->att : 1.0;
+            v->env = env;
+        } else {                                 /* the same decay, one multiplier a sample */
+            v->env = v->sus + (v->env - v->sus) * v->decay_coef;
+            env = v->env;
         }
         v->env = env;
+        int let_go = v->mode == 1 && !v->releasing && v->sus < 1e-4 && pos >= v->att && env < 3.2e-5;
         L *= env;
         R *= env;
 
@@ -689,6 +761,7 @@ void synth_voice_render(SynthVoice *v, float *out, int n, int add)
             out[2 * i + 1] = (float)(R * g);
         }
         v->pos++;
+        if (let_go) v->active = 0;            /* a held one-shot that has died away frees its voice */
     }
     if (!add)
         for (; i < n; i++) out[2 * i] = out[2 * i + 1] = 0;
@@ -720,6 +793,7 @@ void track_synth_on(Project *p, int t)
 {
     if (!p || t < 0 || t >= p->ntracks) return;
     if (!p->tracks[t].synth_sound.seconds) synth_plain(&p->tracks[t].synth_sound);
+    if (!p->tracks[t].synth) p->tracks[t].synth_prev_instrument = p->tracks[t].instrument;
     p->tracks[t].synth = 1;
     p->tracks[t].instrument = 0;             /* one instrument at a time: the Synth plays the notes */
 }
@@ -728,6 +802,10 @@ void track_synth_off(Project *p, int t)
 {
     if (!p || t < 0 || t >= p->ntracks) return;
     p->tracks[t].synth = 0;
+    if (p->tracks[t].synth_prev_instrument) {
+        p->tracks[t].instrument = p->tracks[t].synth_prev_instrument;
+        p->tracks[t].synth_prev_instrument = 0;
+    }
 }
 
 float *render_synth(const SynthSound *s, long *frames)

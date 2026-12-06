@@ -126,6 +126,8 @@ typedef struct {
     double gain0, gain1;    /* output level, ramped over the block */
     long pos;               /* frames since note-on */
     long total, att, rel, gate, rel_pos;   /* the offline envelope, or the live release */
+    double decay_coef;      /* live: the per-sample step of the decay to sustain */
+    double pitch_mul, fm_env;  /* live: pitch and FM depth, held for a few samples */
     double gate_lvl, sus, dtc, rel_start, env;
     double peak;            /* offline: the loudest sample before the float store (as 0.11 measured it) */
     int nv;
@@ -147,6 +149,7 @@ typedef struct {
 
 float *render_synth(const SynthSound *s, long *frames);   /* stereo at the project rate */
 /* The patch a SynthSound actually plays: its preset patch bent by the five friendly controls. */
+void synth_init(void);                                     /* the live sine table (call once, not in the callback) */
 void synth_sound_patch(const SynthSound *s, SynthPatch *q);
 void synth_plain(SynthSound *s);                          /* a simple saw: "Start plain" */
 void synth_voice_init(SynthVoice *v, const SynthPatch *p, double freq, double secs, int note, float vel, int live);
@@ -381,6 +384,7 @@ typedef struct {
     int out;                /* where it plays: 0 the master, b + 1 bus b */
     int instrument;         /* a plugin that plays the track's notes: its Project.plugs index + 1, 0 = none */
     int synth;              /* 1: the track's own Synth plays its note clips and live notes */
+    int synth_prev_instrument;  /* the plugin it had before the Synth, put back when the Synth goes */
     SynthSound synth_sound; /* its patch, root note, length and level (saved as tracksynth/trackpatch) */
     float send[MAX_BUSES];  /* to each bus, post-fader (the delay and reverb use delay_send and reverb_send) */
 } Track;

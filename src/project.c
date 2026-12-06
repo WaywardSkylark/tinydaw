@@ -136,6 +136,7 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
             fprintf(f, "tracksynth %d %.9g %.9g %.9g", y->note, y->seconds, y->volume, y->a4);
             for (int m = 0; m < MACROS; m++) fprintf(f, " %.6g", y->macro[m]);
             fprintf(f, "\ntrackpatch%s\n", pt);
+            if (tr->synth_prev_instrument) fprintf(f, "tracksynthprev %d\n", tr->synth_prev_instrument - 1);
         }
         fprintf(f, "trackfx %.9g %d %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g\n", tr->pan, tr->filter, tr->cutoff,
                 tr->reso, tr->eq[0], tr->eq[1], tr->eq[2], tr->drive, tr->delay_send, tr->reverb_send, tr->duck);
@@ -486,6 +487,10 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
         } else if (!strcmp(word, "trackpatch")) {
             ok = ntracks > 0;
             if (ok) synth_patch_parse(rest_after(line, 1), &p->tracks[ntracks - 1].synth_sound.patch);
+        } else if (!strcmp(word, "tracksynthprev")) {
+            int r = -1;
+            ok = ntracks > 0 && sscanf(line, "tracksynthprev %d", &r) == 1 && r >= 0 && r < p->nplugs;
+            if (ok) p->tracks[ntracks - 1].synth_prev_instrument = r + 1;
         } else if (!strcmp(word, "trackinst")) {
             int r = -1;
             ok = ntracks > 0 && sscanf(line, "trackinst %d", &r) == 1 && r >= 0 && r < p->nplugs;

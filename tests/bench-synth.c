@@ -60,6 +60,7 @@ static double run_preset(int preset, double seconds)
 
 int main(int argc, char **argv)
 {
+    synth_init();
     double secs = argc > 1 ? atof(argv[1]) : 4.0;
     double heaviest = -1;
     int which = 0;

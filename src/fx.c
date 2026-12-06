@@ -91,6 +91,7 @@ static const int AP_TUNING[NAP] = {556, 441, 341, 225};
 
 Mixer *mixer_new(void)
 {
+    synth_init();
     Mixer *m = calloc(1, sizeof *m);
     if (!m) return NULL;
     m->rate = SR;

@@ -448,6 +448,7 @@ void synth_voice_init_render(SynthVoice *v, const SynthPatch *p, double freq, do
 {
     voice_common(v, p, freq, secs);
     v->mode = 0;
+    v->vel = 1;                              /* a whole sound plays at full velocity */
     v->total = total;
     long att = (long)(clampd(p->attack, 0, 20) * SR), rel = (long)(clampd(p->release, 0, 20) * SR);
     if (att > total * 0.9) att = (long)(total * 0.9);
@@ -514,6 +515,7 @@ void synth_voice_update(SynthVoice *v, const SynthPatch *p, double gain)
         }
     }
     v->ratio2 = pow(2.0, p->semi2 / 12.0);
+    v->pw = p->pw > 0.02 && p->pw < 0.98 ? p->pw : 0.5;
     v->target_cut = v->filt && p->filter == old.filter && p->cutoff > 0 ? p->cutoff : v->cur_cut;
     v->target_kq = 2 - 1.96 * clampd(p->reso, 0, 1);
     v->target_mix2 = p->mix2;
@@ -534,12 +536,19 @@ void synth_voice_render(SynthVoice *v, float *out, int n, int add)
         v->cur_mix2 += (v->target_mix2 - v->cur_mix2) * v->glide;
         v->cur_sub += (v->target_sub - v->cur_sub) * v->glide;
         v->cur_noise += (v->target_noise - v->cur_noise) * v->glide;
-        double lfo = sin(2 * PI * v->p.lfo_hz * t);
-        double semis = 0;
+        /* The LFO is only needed every 8 samples for the filter; with no vibrato, computing it
+         * that often is the same sound for much less work. (Vibrato needs it every sample.) */
+        double lfo;
+        if (v->p.vibrato > 0) lfo = sin(2 * PI * v->p.lfo_hz * t);
+        else {
+            if ((pos & 7) == 0) v->lfo = sin(2 * PI * v->p.lfo_hz * t);
+            lfo = v->lfo;
+        }
+        double semis = 0, f = v->base * v->bend;
         if (v->p.pitch_drop != 0 && v->p.pitch_time > 0) semis += v->p.pitch_drop * exp(-t / v->p.pitch_time);
         semis += v->p.psweep * t / v->secs;
         if (v->p.vibrato > 0) semis += v->p.vibrato / 100.0 * lfo * fmin(1, t / 0.25);
-        double f = v->base * v->bend * pow(2.0, semis / 12.0);
+        if (v->p.pitch_drop != 0 || v->p.psweep != 0 || v->p.vibrato > 0) f *= pow(2.0, semis / 12.0);
         if (f > SR * 0.45) f = SR * 0.45;
         double dt = f / SR;
 
@@ -667,7 +676,7 @@ void synth_voice_render(SynthVoice *v, float *out, int n, int add)
         }
         if (fabs(L) > v->peak) v->peak = fabs(L);
         if (fabs(R) > v->peak) v->peak = fabs(R);
-        double g = v->gain0 + (v->gain1 - v->gain0) * ((double)(i + 1) / n);
+        double g = (v->gain0 + (v->gain1 - v->gain0) * ((double)(i + 1) / n)) * v->vel;
         if (add) {
             out[2 * i] += (float)(L * g);
             out[2 * i + 1] += (float)(R * g);
@@ -701,6 +710,20 @@ void synth_plain(SynthSound *s)
     s->patch.decay = 0.4;
     s->patch.sustain = 0.7;
     s->patch.release = 0.25;
+}
+
+void track_synth_on(Project *p, int t)
+{
+    if (!p || t < 0 || t >= p->ntracks) return;
+    if (!p->tracks[t].synth_sound.seconds) synth_plain(&p->tracks[t].synth_sound);
+    p->tracks[t].synth = 1;
+    p->tracks[t].instrument = 0;             /* one instrument at a time: the Synth plays the notes */
+}
+
+void track_synth_off(Project *p, int t)
+{
+    if (!p || t < 0 || t >= p->ntracks) return;
+    p->tracks[t].synth = 0;
 }
 
 float *render_synth(const SynthSound *s, long *frames)

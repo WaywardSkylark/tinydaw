@@ -240,6 +240,26 @@ double test_rms(const float *b, long a, long e, int ch)   /* ch 0 left, 1 right,
     return n ? sqrt(sum / n) : 0;
 }
 
+int sel_zc(const float *b, long n)          /* zero crossings on the left, for a pitch */
+{
+    int c = 0;
+    for (long i = 1; i < n; i++)
+        if ((b[2 * i] >= 0) != (b[2 * i - 2] >= 0)) c++;
+    return c;
+}
+
+double sel_maxstep(const float *b, long n)   /* the biggest jump between samples: a click shows here */
+{
+    double m = 0;
+    for (long i = 1; i < n; i++) {
+        double d = fabs((double)b[2 * i] - b[2 * i - 2]);
+        if (d > m) m = d;
+        d = fabs((double)b[2 * i + 1] - b[2 * i - 1]);
+        if (d > m) m = d;
+    }
+    return m;
+}
+
 int selftest(void)
 {
     GenParams g = {WAVE_SINE, 69, 2.0, 0.5, 5, 50, 440};
@@ -2237,6 +2257,251 @@ int selftest(void)
         free(T);
         remove(tpath);
     }
+    /* ---- a track's own live Synth: clips, voices, live notes, saving, undo, the session */
+    {
+        Project *T = malloc(sizeof *T);
+        project_init(T);
+        int sub = 0;
+        for (int i = 0; i < NSYNTH_PRESETS; i++)
+            if (!strcmp(SYNTH_PRESETS[i].name, "Rolling sub")) sub = i;
+        SynthSound y;
+        synth_from_preset(&y, sub);
+        y.note = 60;
+        y.seconds = 2;
+        y.volume = 0.8;
+        T->tracks[0].synth = 1;
+        T->tracks[0].synth_sound = y;
+        long beat = (long)llround(60.0 / T->bpm * SR);
+        int pat = 1;
+        GenParams g = {WAVE_SINE, 60, 0.05, 0.5, 2, 20, 440};    /* (a clip needs a sound to be saved) */
+        int smp = sample_generate(T, &g);
+        T->clips[0] = (Clip){smp, 0, 0, 0, beat, 0, 0, 0, pat, 60, 0};
+        T->nclips = 1;
+        T->notes[0] = (Note){pat, 60, 0, beat / 2, 1.0f, 0, 0};
+        T->nnotes = 1;
+
+        float *b = test_render(T, 0, beat, -1);
+        double r = test_rms(b, 0, beat / 2, 2);
+        check(isfinite(r) && r > 0.01, "a track with the Synth plays its note clip, through its track");
+        float *stem = test_render(T, 0, beat, 0);
+        check(test_rms(stem, 0, beat / 2, 2) > r * 0.95, "and its stem (mixdown and export use the same path)");
+        free(stem);
+
+        T->tracks[0].synth = 0;
+        float *off = test_render(T, 0, beat, -1);
+        check(test_rms(off, 0, 2000, 2) > 1e-6 && memcmp(off, b, 2 * 2000 * sizeof(float)) != 0,
+              "with the Synth off the clip plays its library sound again, not the Synth");
+        free(off);
+        T->tracks[0].synth = 1;
+
+        T->notes[0].vel = 0.25f;
+        float *vq = test_render(T, 0, beat, -1);
+        T->notes[0].vel = 1.0f;
+        float *vf = test_render(T, 0, beat, -1);
+        double rq = test_rms(vq, 0, beat / 2, 2), rf = test_rms(vf, 0, beat / 2, 2);
+        check(rf > rq * 3.5 && rf < rq * 4.5, "velocity sets the level, as it does for the sampler");
+        free(vq);
+        free(vf);
+
+        T->notes[0].start = 100;                 /* not on a block edge: the start is sample-accurate */
+        T->notes[0].length = 1000;
+        float *acc = test_render(T, 0, 2048, -1);
+        check(test_rms(acc, 0, 99, 2) < 1e-9 && test_rms(acc, 150, 500, 2) > 1e-4,
+              "a note starts on its exact frame inside a block");
+        free(acc);
+
+        T->tracks[0].synth_sound.patch.release = 0.05;
+        T->notes[0].start = 0;
+        T->notes[0].length = 4000;
+        float *rel = test_render(T, 0, 12000, -1);
+        check(test_rms(rel, 3000, 4000, 2) > 1e-4 && test_rms(rel, 4200, 5000, 2) > 1e-5 &&
+                  test_rms(rel, 9000, 12000, 2) < 1e-6,
+              "note-off starts the patch's release, and the tail dies away");
+        free(rel);
+
+        int pat2 = 2;
+        T->clips[0].pattern = pat2;
+        T->clips[0].length = beat;
+        for (int i = 0; i < 17; i++)
+            T->notes[i] = (Note){pat2, 48 + i, 0, beat / 2, 1.0f, 0, 0};
+        T->nnotes = 17;
+        float *poly = test_render(T, 0, beat, -1);
+        int finite = 1;
+        for (long i = 0; i < 2 * beat; i++) finite &= isfinite(poly[i]);
+        check(finite, "17 notes at once use 16 voices and steal the oldest without a bad value");
+        free(poly);
+        T->nnotes = 1;
+        T->notes[0] = (Note){pat, 60, 0, beat / 2, 1.0f, 0, 0};
+        T->clips[0].pattern = pat;
+
+        /* live notes: bend, release, and knobs that follow a sounding note */
+        T->tracks[0].synth_sound = y;             /* a clean sine: zero crossings say the pitch */
+        T->tracks[0].synth_sound.patch.release = 0.05;
+        T->fx.bend_range = 2;
+        T->bend = 0;
+        Mixer *m = mixer_new();
+        float *lb = calloc(8192 * 2, sizeof(float));
+        synth_live_note(m, T, 0, 60, 1.0f, 1);
+        for (int pos = 0; pos < 8192; pos += 1024) mixer_run(m, T, pos, 0, lb + 2 * pos, 1024, -1, 1);
+        int z0 = sel_zc(lb, 8192);
+        mixer_free(m);
+        m = mixer_new();
+        memset(lb, 0, 8192 * 2 * sizeof(float));
+        T->bend = 1;
+        synth_live_note(m, T, 0, 60, 1.0f, 1);
+        for (int pos = 0; pos < 8192; pos += 1024) mixer_run(m, T, pos, 0, lb + 2 * pos, 1024, -1, 1);
+        int z1 = sel_zc(lb, 8192);
+        T->bend = 0;
+        check(z1 > z0 * 1.08 && z1 < z0 * 1.16, "the pitch wheel bends a live Synth note by the bend range");
+        synth_live_note(m, T, 0, 60, 0, 0);
+        memset(lb, 0, 8192 * 2 * sizeof(float));
+        for (int pos = 0; pos < 8192; pos += 1024) mixer_run(m, T, pos, 0, lb + 2 * pos, 1024, -1, 1);
+        check(test_rms(lb, 0, 2048, 2) > 1e-5 && test_rms(lb, 6000, 8192, 2) < 1e-6,
+              "a live note-off releases over the patch's release, then stops");
+        mixer_free(m);
+        free(lb);
+
+        /* cutoff follows the knob over the next blocks, with no step in the waveform */
+        T->tracks[0].synth_sound = y;
+        T->tracks[0].synth_sound.patch.wave = SW_SAW;
+        T->tracks[0].synth_sound.patch.filter = SF_LOW;
+        T->tracks[0].synth_sound.patch.cutoff = 300;
+        T->tracks[0].synth_sound.patch.sustain = 1;
+        T->tracks[0].synth_sound.patch.release = 1;
+        m = mixer_new();
+        long blk = 4096;
+        float *bb = calloc(blk * 2 * 2, sizeof(float));
+        synth_live_note(m, T, 0, 60, 1.0f, 1);
+        mixer_run(m, T, 0, 0, bb, (int)blk, -1, 1);
+        T->tracks[0].synth_sound.patch.cutoff = 8000;
+        mixer_run(m, T, blk, 0, bb + 2 * blk, (int)blk, -1, 1);
+        double e0 = 0, e1 = 0, a0 = 0, a1 = 0, lp0 = 0, lp1 = 0;
+        double kk = exp(-2 * 3.14159265358979 * 1500.0 / SR);
+        for (long i = 0; i < blk; i++) {
+            double x = bb[2 * i];
+            lp0 = x + (lp0 - x) * kk;
+            e0 += (x - lp0) * (x - lp0);
+            a0 += x * x;
+        }
+        for (long i = 0; i < blk; i++) {
+            double x = bb[2 * (blk + i)];
+            lp1 = x + (lp1 - x) * kk;
+            e1 += (x - lp1) * (x - lp1);
+            a1 += x * x;
+        }
+        synth_live_note(m, T, 0, 60, 0, 0);
+        mixer_free(m);
+        check(e1 / a1 > e0 / a0 * 1.5 && sel_maxstep(bb, 2 * blk) < 0.5,
+              "turning the cutoff up while a note sounds is heard within the block, with no click");
+        free(bb);
+
+        /* saved with the song: tracksynth/trackpatch, undo, and an old file's unknown lines */
+        char spath[1100], msg[1500];
+        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        snprintf(spath, sizeof spath, "%s/tinydaw-selftest-tracksynth-%u.tdaw", td, (unsigned)SDL_GetTicks());
+        T->tracks[0].synth_sound = y;
+        T->tracks[0].synth_sound.patch.cutoff = 1234;
+        int saved = project_save(T, spath, msg, sizeof msg) == 0;
+        Project *U = malloc(sizeof *U);
+        int loaded = saved && project_load(U, spath, msg, sizeof msg) == 0;
+        check(loaded && U->tracks[0].synth && U->tracks[0].synth_sound.patch.cutoff == 1234 &&
+                  U->tracks[0].synth_sound.note == 60 &&
+                  U->tracks[0].synth_sound.macro[MAC_WOBBLE] == y.macro[MAC_WOBBLE],
+              "a track's Synth saves after its track line and comes back whole");
+        float *ub = loaded ? test_render(U, 0, beat, -1) : NULL;
+        check(ub && test_rms(ub, 0, beat, 2) > 0.005, "the reopened Synth track still plays its clip");
+        free(ub);
+
+        char oldp[1100];
+        snprintf(oldp, sizeof oldp, "%s/tinydaw-selftest-old-%u.tdaw", td, (unsigned)SDL_GetTicks() + 1);
+        FILE *fi = fopen(spath, "r"), *fo = fopen(oldp, "w");
+        int old_ok = fi && fo;
+        char line[20000];
+        while (old_ok && fgets(line, sizeof line, fi)) {
+            if (!strncmp(line, "tracksynth", 10) || !strncmp(line, "trackpatch", 10)) continue;
+            fputs(line, fo);
+        }
+        if (old_ok) fputs("tracksynthfuture 1 2 3\n", fo);
+        if (fi) fclose(fi);
+        if (fo) fclose(fo);
+        Project *V = malloc(sizeof *V);
+        int old_loaded = old_ok && project_load(V, oldp, msg, sizeof msg) == 0;
+        check(old_loaded && !V->tracks[0].synth, "a 0.11 file opens unchanged; an unknown new line is skipped");
+        if (old_loaded) project_free(V);
+        free(V);
+        if (loaded) project_free(U);
+        free(U);
+        remove(oldp);
+
+        /* undo and redo cover the flag and its sound */
+        int was = P.tracks[0].synth;
+        history_check();
+        P.tracks[0].synth_sound.seconds = 0;
+        track_synth_on(&P, 0);
+        history_check();
+        undo_redo(0);
+        int undone = P.tracks[0].synth == was && P.tracks[0].synth_sound.seconds == 0;
+        undo_redo(1);
+        int redone = P.tracks[0].synth == 1 && P.tracks[0].synth_sound.seconds > 0;
+        undo_redo(0);
+        check(undone && redone && P.tracks[0].synth == was, "undo and redo cover a track's Synth");
+
+        /* a session slot on a Synth track plays it too */
+        T->nnotes = 1;
+        T->clips[0].pattern = pat;
+        T->nscenes = 1;
+        T->sess_mode = SESS_BOTH;
+        T->slots[0][0] = (Slot){SLOT_CLIP, "synth slot", 1, {smp, 0, 0, 0, beat, 0, 0, 0, pat, 60, 0}, 0, LAUNCH_LOOP};
+        T->sess_play[0] = 0;
+        T->sess_at[0] = 0;
+        m = mixer_new();
+        float *sb = calloc((size_t)beat * 2, sizeof(float));
+        for (long pos = 0; pos < beat; pos += 1024) {
+            int k = (int)(beat - pos < 1024 ? beat - pos : 1024);
+            mixer_run(m, T, pos, 1, sb + 2 * pos, k, -1, 1);
+        }
+        check(test_rms(sb, 0, beat, 2) > 0.005, "a session clip slot on a Synth track sounds");
+        session_reset(T);
+        mixer_free(m);
+        free(sb);
+
+        /* export, mixdown and stems, through the real exporter */
+        ExportOptions eo;
+        export_defaults(&eo);
+        eo.format = EXP_WAV;
+        eo.bits = 32;
+        char base[1100], wav[1200];
+        snprintf(base, sizeof base, "%s/tinydaw-selftest-synthmix-%u", td, (unsigned)SDL_GetTicks());
+        int mix_ok = project_export(T, &eo, base, msg, sizeof msg) == 0;
+        snprintf(wav, sizeof wav, "%s.wav", base);
+        FILE *ef = mix_ok ? fopen(wav, "rb") : NULL;
+        long esz = 0;
+        if (ef) {
+            fseek(ef, 0, SEEK_END);
+            esz = ftell(ef);
+            fclose(ef);
+            remove(wav);
+        }
+        check(mix_ok && esz > 1000, "the Synth plays in an exported mixdown");
+        eo.stems = 1;
+        snprintf(base, sizeof base, "%s/tinydaw-selftest-synthstem-%u", td, (unsigned)SDL_GetTicks() + 2);
+        int stem_ok = project_export(T, &eo, base, msg, sizeof msg) == 0;
+        snprintf(wav, sizeof wav, "%s-track1.wav", base);
+        ef = stem_ok ? fopen(wav, "rb") : NULL;
+        long ssz = 0;
+        if (ef) {
+            fseek(ef, 0, SEEK_END);
+            ssz = ftell(ef);
+            fclose(ef);
+            remove(wav);
+        }
+        check(stem_ok && ssz > 1000, "and in an exported stem");
+
+        remove(spath);
+        project_free(T);
+        free(T);
+    }
+
     {
         show_panel(RI_SOUNDS);
         sounds_sub = 1;

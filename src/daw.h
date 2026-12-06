@@ -132,7 +132,7 @@ typedef struct {
     double phs, phm, pw, ratio2;
     int filt;
     double a1, a2, a3, s1[2], s2[2];
-    double cur_cut, target_cut, cur_kq, target_kq, glide;
+    double cur_cut, target_cut, cur_kq, target_kq, glide, lfo;
     double cur_mix2, target_mix2, cur_sub, target_sub, cur_noise, target_noise;
     double drive_k, drive_n;
     int hold;
@@ -689,6 +689,11 @@ int plugref_add(Project *p, const char *id, const char *name);   /* a new entry 
  * ignoring mute/solo. */
 void mixer_run(Mixer *m, Project *p, long start, int clips, float *out, int frames, int only_track, int voices);
 int project_has_tails(const Project *p);        /* any delay or reverb in use */
+/* A live note on a track's built-in Synth (the computer keyboard, MIDI, the piano roll). Call with the
+ * audio device locked: it starts or releases a voice in the live mixer's bank. */
+void synth_live_note(Mixer *m, Project *p, int track, int note, float vel, int on);
+void track_synth_on(Project *p, int track);   /* use the Synth for this track (a plain saw if new) */
+void track_synth_off(Project *p, int track);  /* back to its library sound or plugin instrument */
 /* Each track's loudest sample (left, right) since the last call, after its fader; then resets. */
 void mixer_levels(Mixer *m, float out[][2]);
 void mixer_bus_levels(Mixer *m, float out[][2]);   /* each bus's loudest sample since the last call */

@@ -129,6 +129,14 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
     for (int t = 0; t < p->ntracks; t++) {
         const Track *tr = &p->tracks[t];
         fprintf(f, "track %.9g %d %d %s\n", tr->volume, tr->mute, tr->solo, tr->name);
+        if (tr->synth) {                            /* its own built-in Synth, right after the track */
+            const SynthSound *y = &tr->synth_sound;
+            char pt[1500];
+            synth_patch_text(&y->patch, pt, sizeof pt);
+            fprintf(f, "tracksynth %d %.9g %.9g %.9g", y->note, y->seconds, y->volume, y->a4);
+            for (int m = 0; m < MACROS; m++) fprintf(f, " %.6g", y->macro[m]);
+            fprintf(f, "\ntrackpatch%s\n", pt);
+        }
         fprintf(f, "trackfx %.9g %d %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g\n", tr->pan, tr->filter, tr->cutoff,
                 tr->reso, tr->eq[0], tr->eq[1], tr->eq[2], tr->drive, tr->delay_send, tr->reverb_send, tr->duck);
         for (int m = 0; m < TRACK_MACROS; m++) {    /* after the track line they belong to */
@@ -466,6 +474,18 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
             int o = 0;
             ok = ntracks > 0 && sscanf(line, "trackout %d", &o) == 1 && o >= 0 && o <= MAX_BUSES;
             if (ok) p->tracks[ntracks - 1].out = o;
+        } else if (!strcmp(word, "tracksynth")) {
+            if (ntracks > 0) {
+                SynthSound *y = &p->tracks[ntracks - 1].synth_sound;
+                double *m = y->macro;
+                ok = sscanf(line, "tracksynth %d %lf %lf %lf %lf %lf %lf %lf %lf", &y->note, &y->seconds, &y->volume,
+                            &y->a4, &m[0], &m[1], &m[2], &m[3], &m[4]) == 4 + MACROS &&
+                     y->note >= 0 && y->note <= 127 && y->seconds > 0;
+                if (ok) p->tracks[ntracks - 1].synth = 1;
+            }
+        } else if (!strcmp(word, "trackpatch")) {
+            ok = ntracks > 0;
+            if (ok) synth_patch_parse(rest_after(line, 1), &p->tracks[ntracks - 1].synth_sound.patch);
         } else if (!strcmp(word, "trackinst")) {
             int r = -1;
             ok = ntracks > 0 && sscanf(line, "trackinst %d", &r) == 1 && r >= 0 && r < p->nplugs;

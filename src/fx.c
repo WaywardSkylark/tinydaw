@@ -29,6 +29,18 @@ typedef struct { double b0, b1, b2, a1, a2, z1[2], z2[2]; } Biquad;
 typedef struct { float *buf; int len, pos; float lp; } Comb;
 typedef struct { float *buf; int len, pos; } Allpass;
 
+/* A track's built-in Synth: 16 voices and the note events of one block. The events are placed at
+ * their exact frame in the block, so a note starts where it is written, not at the block's edge. */
+#define SYNTH_EV 512
+typedef struct { int frame, note; float vel; unsigned char on; } SynthEv;
+typedef struct {
+    SynthVoice v[SYNTH_VOICES];
+    SynthEv ev[SYNTH_EV];
+    int nev;
+    long next;                  /* where this track's clip notes left off (-1: not playing) */
+    unsigned age;
+} SynthTrack;
+
 struct Mixer {
     int rate;
     float trk[MAX_TRACKS][2 * BLOCK];
@@ -70,6 +82,7 @@ struct Mixer {
     float bgl[MAX_BUSES], bgr[MAX_BUSES];
     int bg_ready[MAX_BUSES];
     float bus_peak[MAX_BUSES][2];
+    SynthTrack *synth[MAX_TRACKS];             /* the track Synths (made once, never in the callback) */
 };
 
 static const int COMB_TUNING[NCOMB] = {1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617};
@@ -83,6 +96,10 @@ Mixer *mixer_new(void)
     m->next_song = m->next_start = -1;          /* (not playing yet: the first block is a start) */
     m->dlen = (long)DELAY_SECONDS * SR;
     int ok = 1;
+    for (int t = 0; t < MAX_TRACKS; t++) {
+        m->synth[t] = calloc(1, sizeof *m->synth[t]);
+        ok &= m->synth[t] != NULL;
+    }
     for (int c = 0; c < 2; c++) {
         m->dl[c] = calloc((size_t)m->dlen, sizeof(float));
         ok &= m->dl[c] != NULL;
@@ -114,7 +131,10 @@ void mixer_free(Mixer *m)
     for (int o = 0; o < MAX_TRACKS + MAX_BUSES; o++)
         for (int s = 0; s < RACK_SLOTS; s++) rack_state_free(m->rst[o][s]);
     for (int i = 0; i < MAX_PLUGS; i++) plug_close(m->plug[i]);
-    for (int t = 0; t < MAX_TRACKS; t++) free(m->pdc[t]);
+    for (int t = 0; t < MAX_TRACKS; t++) {
+        free(m->pdc[t]);
+        free(m->synth[t]);
+    }
     free(m->preroll);
     for (int c = 0; c < 2; c++) {
         free(m->dl[c]);
@@ -604,6 +624,141 @@ static void pattern_events(struct PlugInst *pi, const Project *p, const Clip *cl
     }
 }
 
+/* ---- the track Synth: its notes are placed on the exact frame they start in a block ---- */
+
+static double sclamp(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* Put an event in frame order; a note-off before a note-on at the same frame, so a repeated note
+ * is released and started cleanly. There is no allocation: a block has room for SYNTH_EV. */
+static void synth_ev_add(SynthTrack *st, int frame, int note, float vel, int on)
+{
+    if (!st || frame < 0 || st->nev >= SYNTH_EV) return;
+    int k = st->nev++;
+    while (k > 0 && (st->ev[k - 1].frame > frame || (st->ev[k - 1].frame == frame && on && !st->ev[k - 1].on))) {
+        st->ev[k] = st->ev[k - 1];
+        k--;
+    }
+    st->ev[k] = (SynthEv){frame, note, vel, (unsigned char)on};
+}
+
+/* A note clip's notes on a track with the Synth: the same notes and trimming a plugin instrument
+ * gets (pattern_events), sent at their frame in this block. */
+static void synth_clip_events(Mixer *m, const Project *p, const Clip *cl, long start, int n)
+{
+    SynthTrack *st = cl->track >= 0 && cl->track < MAX_TRACKS ? m->synth[cl->track] : NULL;
+    if (!st) return;
+    long cend = cl->start + cl->length, origin = cl->start - cl->offset;
+    if (start >= cend + 1 || start + n <= cl->start) return;
+    for (int k = 0; k < p->nnotes; k++) {
+        const Note *nt = &p->notes[k];
+        if (nt->pattern != cl->pattern) continue;
+        long ns = origin + nt->start, ne = ns + nt->length;
+        if (ns < cl->start || ns >= cend) continue;
+        if (ne > cend) ne = cend;
+        if (ns >= start && ns < start + n) synth_ev_add(st, (int)(ns - start), nt->note, nt->vel, 1);
+        if (ne >= start && ne < start + n) synth_ev_add(st, (int)(ne - start), nt->note, nt->vel, 0);
+    }
+}
+
+/* Starts a note, stealing the oldest voice when all 16 are in use (with a short fade, not a click). */
+static int synth_start(Mixer *m, Project *p, int t, int note, float vel, int live, const SynthPatch *q, double gain)
+{
+    if (t < 0 || t >= MAX_TRACKS || !m->synth[t]) return -1;
+    SynthTrack *st = m->synth[t];
+    const SynthSound *y = &p->tracks[t].synth_sound;
+    int best = -1;
+    for (int i = 0; i < SYNTH_VOICES; i++)
+        if (!st->v[i].active) {
+            best = i;
+            break;
+        }
+    int stolen = 0;
+    if (best < 0) {
+        best = 0;
+        for (int i = 1; i < SYNTH_VOICES; i++)
+            if (st->v[i].age < st->v[best].age) best = i;
+        stolen = 1;
+    }
+    SynthVoice *v = &st->v[best];
+    double a4 = y->a4 > 0 ? y->a4 : 440.0;
+    double freq = a4 * pow(2.0, (note - 69) / 12.0);
+    synth_voice_init(v, q, freq, sclamp(y->seconds, 0.05, 30), note, vel, live);
+    v->age = ++st->age;
+    v->gain0 = v->gain1 = gain;
+    if (stolen) v->declick = 64;
+    return best;
+}
+
+static void synth_note_off(SynthTrack *st, int note, int live)
+{
+    if (!st) return;
+    SynthVoice *v = NULL;
+    for (int i = 0; i < SYNTH_VOICES; i++) {
+        SynthVoice *w = &st->v[i];
+        if (w->active && !w->releasing && w->live == live && w->note == note && (!v || w->age > v->age)) v = w;
+    }
+    if (v) synth_voice_note_off(v);
+}
+
+/* A jump or a stop lets go of the clip's notes; live notes (the keyboard, MIDI) keep sounding. */
+static void synth_release_clips(SynthTrack *st)
+{
+    if (!st) return;
+    for (int i = 0; i < SYNTH_VOICES; i++)
+        if (st->v[i].active && !st->v[i].live && !st->v[i].releasing) synth_voice_note_off(&st->v[i]);
+}
+
+/* Plays one block of a track's Synth: the note events at their frames, then the voices. `live` says
+ * this is playback (the knobs follow; an export keeps each note as it was written). */
+static void synth_bank_block(Mixer *m, Project *p, int t, int n, int live)
+{
+    if (t < 0 || t >= p->ntracks || !p->tracks[t].synth || !m->synth[t]) return;
+    SynthTrack *st = m->synth[t];
+    SynthPatch q;
+    synth_sound_patch(&p->tracks[t].synth_sound, &q);
+    double gain = 0.5 * sclamp(p->tracks[t].synth_sound.volume, 0, 1);
+    double bend = pow(2.0, p->bend * p->fx.bend_range / 12.0);
+    if (live)
+        for (int i = 0; i < SYNTH_VOICES; i++)
+            if (st->v[i].active) {
+                synth_voice_update(&st->v[i], &q, gain);
+                st->v[i].bend = st->v[i].live ? bend : 1;
+            }
+    int ev = 0, pos = 0;
+    while (pos < n) {
+        while (ev < st->nev && st->ev[ev].frame <= pos) {
+            SynthEv *e = &st->ev[ev++];
+            if (e->frame < 0) continue;
+            if (e->on) synth_start(m, p, t, e->note, e->vel, 0, &q, gain);
+            else synth_note_off(st, e->note, 0);
+        }
+        int next = n;
+        if (ev < st->nev && st->ev[ev].frame < next) next = st->ev[ev].frame;
+        if (next <= pos) break;
+        for (int i = 0; i < SYNTH_VOICES; i++)
+            if (st->v[i].active) synth_voice_render(&st->v[i], m->trk[t] + 2 * pos, next - pos, 1);
+        pos = next;
+    }
+    st->nev = 0;
+}
+
+/* A live note from the keyboard, MIDI or the piano roll. Call holding the audio device lock. */
+void synth_live_note(Mixer *m, Project *p, int t, int note, float vel, int on)
+{
+    if (!m || !p || t < 0 || t >= p->ntracks || !p->tracks[t].synth || !m->synth[t]) return;
+    if (note < 0 || note > 127) return;
+    SynthTrack *st = m->synth[t];
+    if (!on) {
+        synth_note_off(st, note, 1);
+        return;
+    }
+    SynthPatch q;
+    synth_sound_patch(&p->tracks[t].synth_sound, &q);
+    double gain = 0.5 * sclamp(p->tracks[t].synth_sound.volume, 0, 1);
+    int v = synth_start(m, p, t, note, vel, 1, &q, gain);
+    if (v >= 0) st->v[v].bend = pow(2.0, p->bend * p->fx.bend_range / 12.0);   /* the wheel bends it now */
+}
+
 static struct PlugInst *track_instrument(const Mixer *m, const Project *p, int t)
 {
     return t >= 0 && t < p->ntracks && p->tracks[t].instrument > 0 ? mixer_plugin(m, p->tracks[t].instrument - 1) : NULL;
@@ -692,6 +847,10 @@ static long automation_time(const Project *p, int t, long at, int clips, int voi
 static void add_clip(Mixer *m, const Project *p, const Clip *cl, long start, int n)
 {
     if (cl->pattern > 0) {
+        if (cl->track >= 0 && cl->track < p->ntracks && p->tracks[cl->track].synth) {
+            synth_clip_events(m, p, cl, start, n);
+            return;
+        }
         struct PlugInst *pi = track_instrument(m, p, cl->track);
         if (pi) pattern_events(pi, p, cl, start, n, m->inst_back[cl->track]);
         else add_pattern(m, p, cl, start, n);
@@ -1501,8 +1660,18 @@ void mixer_run(Mixer *m, Project *p, long start, int clips, float *out, int fram
             }
             m->inst_next[t] = clips ? start + done + n : -1;
         }
+        for (int t = 0; t < p->ntracks; t++) {   /* the track Synths: a jump or a stop releases the clip's notes */
+            if (!p->tracks[t].synth || !m->synth[t]) continue;
+            SynthTrack *st = m->synth[t];
+            st->nev = 0;
+            long here = clips ? start + done : -1;
+            if (st->next != here) synth_release_clips(st);
+            st->next = clips ? start + done + n : -1;
+        }
         if (clips) add_clips(m, p, start + done, n, voices);
         if (voices) add_voices(m, p, n);
+        for (int t = 0; t < p->ntracks; t++)
+            if (p->tracks[t].synth && (clips || voices)) synth_bank_block(m, p, t, n, voices);
         for (int t = 0; t < p->ntracks; t++) {   /* then each instrument plays into its track */
             struct PlugInst *pi = track_instrument(m, p, t);
             if (!pi) continue;

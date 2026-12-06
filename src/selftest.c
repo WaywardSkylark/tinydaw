@@ -7649,12 +7649,12 @@ int selftest(void)
         SDL_setenv("PATH", "", 1);
         int gui_none = !random_gui_program(gfound, sizeof gfound);
         status_msg[0] = 0;
-        random_gui_window();
+        if (gui_none) random_gui_window();   /* a built one beside the program would really open */
         int gui_said = strstr(status_msg, "tdaw-random-gui") != NULL;
         SDL_setenv("PATH", keep_path, 1);
         check(gui_env, "the random songs window is found in TDAW_RANDOM's folder");
-        check(gui_path, "else beside the program or on the PATH");
-        check(gui_none && gui_said, "and a missing random songs window is said in the status line");
+        check(gui_path || !gui_none, "else beside the program or on the PATH");
+        check(!gui_none || gui_said, "and a missing random songs window is said in the status line");
         snprintf(rm, sizeof rm, "rm -rf '%s' '%s'", dir, gui2dir);
         SDL_setenv("TDAW_RANDOM", "", 1);
         SDL_setenv("HOME", home, 1);

@@ -39,7 +39,7 @@ static Knob knobs[SYNTH_KNOBS];
 static int nknobs;
 static int knob_drag = -1, knob_drag_y, knob_drag_fine;
 static double knob_drag_t;
-static SDL_Rect body_area;
+static SDL_Rect body_area, synth_rect;
 int synth_simple_view;
 static int sel_genre, sel_preset, last_track = -1;
 
@@ -404,13 +404,13 @@ void synth_pane(void)
 {
     SDL_Rect pane = panel_rect();
     if (pane.w < 80 || pane.h < 80) return;
+    synth_rect = pane;
+    int press_out = lpress && !hit(pane);
     int saved, dummy = 0, inside = panel_begin(pane, &dummy, 0, &saved);
-    if (!inside) {
-        if (lpress) synth_knob_focus = -1, knob_drag = -1;
-    } else if (lpress) {
-        last_panel = RI_SYNTH;
-        if (!hit(pane)) synth_knob_focus = -1;
-    }
+    if (press_out) {
+        synth_knob_focus = -1;
+        knob_drag = -1;
+    } else if (inside && lpress) last_panel = RI_SYNTH;
     int t = sel_track >= 0 && sel_track < P.ntracks ? sel_track : 0;
     if (t != last_track) {
         last_track = t;
@@ -661,7 +661,7 @@ void synth_pane(void)
 int synth_key(SDL_Keysym k)
 {
     if (!synth_open) return 0;
-    if (synth_knob_focus < 0 && last_panel != RI_SYNTH) return 0;
+    if (synth_knob_focus < 0 && !(last_panel == RI_SYNTH && hit(synth_rect))) return 0;
     if (k.sym == SDLK_TAB) {
         int n = nknobs;
         if (n <= 0) return 0;

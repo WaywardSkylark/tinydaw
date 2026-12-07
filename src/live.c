@@ -736,8 +736,8 @@ int controller_layout_section(int x, int y, int w)
     }
     y += 34;
     text(x, y, "Name", DIM);
-    textfield((SDL_Rect){x + 44, y, w - 100, 26}, lname, sizeof lname, 0, "layout name");
-    if (button((SDL_Rect){x + w - 50, y, 50, 26}, "Rename", 0)) {
+    textfield((SDL_Rect){x + 44, y, w - 116, 26}, lname, sizeof lname, 0, "layout name");
+    if (button((SDL_Rect){x + w - 66, y, 66, 26}, "Rename", 0)) {
         if (!lname[0]) status("A layout needs a name");
         else if (layout_find(guid, lname) >= 0 && layout_find(guid, lname) != cur)
             status("This controller already has a layout called \"%s\"", lname);
@@ -809,19 +809,27 @@ static int ctrl_has_ci(const char *hay, const char *needle)
 }
 
 /* SDL knows the type and mapping; the name catches the controllers SDL maps as generic. */
-static int ctrl_style_of(SDL_GameController *ctl, const char *name)
+int ctrl_style_of(SDL_GameController *ctl, const char *name)
 {
     if (ctl) {
-#if SDL_VERSION_ATLEAST(2, 0, 12)
         SDL_GameControllerType type = SDL_GameControllerGetType(ctl);
+#if SDL_VERSION_ATLEAST(2, 0, 12)
         if (type == SDL_CONTROLLER_TYPE_XBOX360 || type == SDL_CONTROLLER_TYPE_XBOXONE) return CTRL_STYLE_XBOX;
 #endif
         char *map = SDL_GameControllerMapping(ctl);
         int nint = ctrl_has_ci(map, "nintendo") || ctrl_has_ci(map, "switch") || ctrl_has_ci(map, "joy-con");
         int xbox = ctrl_has_ci(map, "xbox") || ctrl_has_ci(map, "xinput");
+        int map_ok = map != NULL;
         SDL_free(map);
         if (nint) return CTRL_STYLE_NINTENDO;
         if (xbox) return CTRL_STYLE_XBOX;
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+        if (type == SDL_CONTROLLER_TYPE_PS3 || type == SDL_CONTROLLER_TYPE_PS4 || type == SDL_CONTROLLER_TYPE_PS5)
+            return CTRL_STYLE_UNKNOWN;         /* no PlayStation names here: other tools do that */
+#endif
+        /* A third-party pad SDL has a mapping for: its buttons sit where an Xbox pad's do, and almost
+         * all of them print the same letters, so name them that way instead of "button 3". */
+        if (map_ok) return CTRL_STYLE_XBOX;
     }
     if (ctrl_has_ci(name, "nintendo") || ctrl_has_ci(name, "switch") || ctrl_has_ci(name, "joy-con"))
         return CTRL_STYLE_NINTENDO;

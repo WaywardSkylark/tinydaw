@@ -6314,13 +6314,13 @@ int selftest(void)
         int got_added = 0, got_hit = 0;
         binds_default();
         P.pads[0] = (Pad){0, PAD_HOLD, 0.8f, 0, 0, 0, PAD_SAMPLE, 0};
-        P.pads[12] = (Pad){0, PAD_HOLD, 0.8f, 0, 0, 0, PAD_SAMPLE, 0};
+        P.pads[10] = (Pad){0, PAD_HOLD, 0.8f, 0, 0, 0, PAD_SAMPLE, 0};   /* D-pad up in the default layout */
         LOCK();
         voices_clear(&P);
         UNLOCK();
         for (int step = 0; step < 4; step++) {
             if (step == 1) SDL_JoystickSetVirtualButton(vh, 0, 1);
-            if (step == 2) SDL_JoystickSetVirtualHat(vh, 0, SDL_HAT_UP);
+            if (step == 2) SDL_JoystickSetVirtualButton(vh, SDL_CONTROLLER_BUTTON_DPAD_UP, 1);   /* this pad's D-pad is buttons */
             SDL_JoystickUpdate();
             SDL_Event e;
             while (SDL_PollEvent(&e)) {
@@ -6337,9 +6337,13 @@ int selftest(void)
         int ci = active_joy >= 0 ? active_joy : 0;
         char un[32];
         joy_label(0, un, sizeof un);
-        check(active_joy >= 0 && joy_name[ci][0] && joy_style[ci] == CTRL_STYLE_UNKNOWN &&
-                  strstr(status_msg, "unknown controller") != NULL && !strcmp(un, "button 0"),
-              "an unknown controller shows its name, is called unknown, and keeps numbered buttons");
+        check(active_joy >= 0 && joy_name[ci][0] && joy_style[ci] == CTRL_STYLE_XBOX &&
+                  strstr(status_msg, "Xbox style") != NULL && !strcmp(un, "A"),
+              "a third-party pad SDL has a mapping for shows its name and the usual button letters");
+        extern int ctrl_style_of(SDL_GameController *ctl, const char *name);
+        check(ctrl_style_of(NULL, "Some Flight Stick") == CTRL_STYLE_UNKNOWN &&
+                  ctrl_style_of(NULL, "Nintendo Switch Pro Controller") == CTRL_STYLE_NINTENDO,
+              "a controller with no mapping and no known name is unknown; a name can still place it");
         check(!strcmp(ctrl_style_name(CTRL_STYLE_XBOX), "Xbox style") &&
                   !strcmp(ctrl_style_name(CTRL_STYLE_NINTENDO), "Nintendo style") &&
                   !strcmp(ctrl_button_label(CTRL_STYLE_XBOX, SDL_CONTROLLER_BUTTON_A), "A") &&
@@ -6348,7 +6352,7 @@ int selftest(void)
                   !strcmp(ctrl_button_label(CTRL_STYLE_NINTENDO, SDL_CONTROLLER_BUTTON_LEFTSHOULDER), "L"),
               "the styles print Xbox and Nintendo button letters, and Nintendo swaps them");
         check(got_hit, "a controller button plays its pad");
-        check(voice_playing(&P, 12), "a d-pad direction plays its pad");
+        check(voice_playing(&P, 10), "a d-pad direction plays its pad (D-pad up is pad 11 in the default layout)");
         {                                       /* the right stick bends pitch */
             int k = joy_index(SDL_JoystickInstanceID(vh));
             int keep = joy_bend;

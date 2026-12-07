@@ -2037,7 +2037,17 @@ int settings_content(int x, int y, int w)
         y += 2 * font_h + 16;
         section_end(&y);
         }
+        if (section_begin(x, &y, w, "PAD BINDINGS")) {
+        y = bindings_section(x, y, w);
+        y += 6;
+        section_end(&y);
+        }
         if (section_begin(x, &y, w, "CONTROLLER")) {
+        if (active_joy >= 0)
+            text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, joy_name[active_joy], HEAD);
+        else
+            text(x, y, "No game controller connected", DIM);
+        y += font_h + 10;
         text(x, y + 6, "Pitch bend", TEXT);
         {
             int lw = text_w("Pitch bend") + 14;

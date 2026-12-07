@@ -25,6 +25,8 @@ const char *const JB_NAMES[JB_COUNT] = {"Off", "Left stick up/down", "Right stic
 int joy_bend = JB_RIGHT_Y;
 int stick_axis[MAX_JOYS][4];
 SDL_GameController *joy_ctl[MAX_JOYS];
+int joy_style[MAX_JOYS], active_joy = -1;
+char joy_guid[MAX_JOYS][33], joy_name[MAX_JOYS][96];
 RecEv recq[512];
 int nrecq;
 
@@ -84,13 +86,97 @@ void binds_save(void)
     fclose(f);
 }
 
-void joy_label(int code, char *buf, size_t n)
+const char *ctrl_style_name(int style)
+{
+    return style == CTRL_STYLE_XBOX ? "Xbox style" : style == CTRL_STYLE_NINTENDO ? "Nintendo style"
+                                                                                : "unknown controller";
+}
+
+/* The letters as the controller prints them. SDL's face-button positions are the same everywhere;
+ * Nintendo swaps the labels, not the physical places. */
+const char *ctrl_button_label(int style, int button)
+{
+    switch (button) {
+    case SDL_CONTROLLER_BUTTON_A: return style == CTRL_STYLE_NINTENDO ? "B" : "A";
+    case SDL_CONTROLLER_BUTTON_B: return style == CTRL_STYLE_NINTENDO ? "A" : "B";
+    case SDL_CONTROLLER_BUTTON_X: return style == CTRL_STYLE_NINTENDO ? "Y" : "X";
+    case SDL_CONTROLLER_BUTTON_Y: return style == CTRL_STYLE_NINTENDO ? "X" : "Y";
+    case SDL_CONTROLLER_BUTTON_BACK: return style == CTRL_STYLE_NINTENDO ? "Select" : "Back";
+    case SDL_CONTROLLER_BUTTON_START: return "Start";
+    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: return style == CTRL_STYLE_NINTENDO ? "L" : "LB";
+    case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return style == CTRL_STYLE_NINTENDO ? "R" : "RB";
+    case SDL_CONTROLLER_BUTTON_LEFTSTICK: return "L stick";
+    case SDL_CONTROLLER_BUTTON_RIGHTSTICK: return "R stick";
+    case SDL_CONTROLLER_BUTTON_DPAD_UP: return "D-pad up";
+    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return "D-pad right";
+    case SDL_CONTROLLER_BUTTON_DPAD_DOWN: return "D-pad down";
+    case SDL_CONTROLLER_BUTTON_DPAD_LEFT: return "D-pad left";
+    case SDL_CONTROLLER_BUTTON_GUIDE: return "Guide";
+    case SDL_CONTROLLER_BUTTON_MISC1: return "Misc";
+    case SDL_CONTROLLER_BUTTON_TOUCHPAD: return style == CTRL_STYLE_NINTENDO ? "Touch" : "Touchpad";
+    default: return "Button";
+    }
+}
+
+static void joy_label_raw(int code, char *buf, size_t n)
 {
     static const char *dirs[4] = {"up", "right", "down", "left"};
     if (code < 0) snprintf(buf, n, "-");
     else if (code < 100) snprintf(buf, n, "button %d", code);
     else if (code < 200) snprintf(buf, n, "hat%s %s", (code - 100) / 4 ? "2" : "", dirs[(code - 100) % 4]);
     else snprintf(buf, n, "axis %d%c", (code - 200) / 2, (code - 200) % 2 ? '-' : '+');
+}
+
+void ctrl_code_name(int code, char *buf, size_t n)
+{
+    int k = active_joy >= 0 && active_joy < njoys ? active_joy : -1;
+    if (k < 0)
+        for (int i = 0; i < njoys && k < 0; i++) if (joy_ctl[i]) k = i;
+    SDL_GameController *c = k >= 0 ? joy_ctl[k] : NULL;
+    int style = k >= 0 ? joy_style[k] : CTRL_STYLE_UNKNOWN;
+    if (!c || style == CTRL_STYLE_UNKNOWN) {
+        joy_label_raw(code, buf, n);
+        return;
+    }
+    if (code >= 0 && code < 100) {
+        for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; b++) {
+            SDL_GameControllerButtonBind q = SDL_GameControllerGetBindForButton(c, (SDL_GameControllerButton)b);
+            if (q.bindType == SDL_CONTROLLER_BINDTYPE_BUTTON && q.value.button == code) {
+                snprintf(buf, n, "%s", ctrl_button_label(style, b));
+                return;
+            }
+        }
+        if (code < SDL_CONTROLLER_BUTTON_MAX) snprintf(buf, n, "%s", ctrl_button_label(style, code));
+        else snprintf(buf, n, "Button %d", code);
+        return;
+    }
+    if (code < 200) {
+        static const char *dirs[4] = {"up", "right", "down", "left"};
+        snprintf(buf, n, "D-pad%s %s", (code - 100) / 4 ? " 2" : "", dirs[(code - 100) % 4]);
+        return;
+    }
+    int axis = (code - 200) / 2, sign = (code - 200) % 2;
+    for (int a = 0; a < SDL_CONTROLLER_AXIS_MAX; a++) {
+        SDL_GameControllerButtonBind q = SDL_GameControllerGetBindForAxis(c, (SDL_GameControllerAxis)a);
+        if (q.bindType == SDL_CONTROLLER_BINDTYPE_AXIS && q.value.axis == axis) {
+            if (a == SDL_CONTROLLER_AXIS_LEFTX || a == SDL_CONTROLLER_AXIS_LEFTY)
+                snprintf(buf, n, "L stick %s", a == SDL_CONTROLLER_AXIS_LEFTX ? (sign ? "left" : "right")
+                                                                             : (sign ? "down" : "up"));
+            else if (a == SDL_CONTROLLER_AXIS_RIGHTX || a == SDL_CONTROLLER_AXIS_RIGHTY)
+                snprintf(buf, n, "R stick %s", a == SDL_CONTROLLER_AXIS_RIGHTX ? (sign ? "left" : "right")
+                                                                              : (sign ? "down" : "up"));
+            else if (a == SDL_CONTROLLER_AXIS_TRIGGERLEFT) snprintf(buf, n, "LT");
+            else if (a == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) snprintf(buf, n, "RT");
+            else snprintf(buf, n, "Axis %d%c", axis, sign ? '-' : '+');
+            return;
+        }
+    }
+    snprintf(buf, n, "Axis %d%c", axis, sign ? '-' : '+');
+}
+
+void joy_label(int code, char *buf, size_t n)
+{
+    ctrl_code_name(code, buf, n);
 }
 
 void midi_label(int code, char *buf, size_t n)
@@ -102,12 +188,8 @@ void midi_label(int code, char *buf, size_t n)
 
 void bind_label(int pad, char *buf, size_t n)   /* short, for the pad itself */
 {
-    static const char *arrows[4] = {"up", "rt", "dn", "lt"};
-    char a[32], b[32];
-    int j = binds[pad].joy;
-    if (j < 100) snprintf(a, sizeof a, "btn %d", j);
-    else if (j < 200) snprintf(a, sizeof a, "hat %s", arrows[(j - 100) % 4]);
-    else snprintf(a, sizeof a, "ax%d%c", (j - 200) / 2, (j - 200) % 2 ? '-' : '+');
+    char a[64], b[32];
+    joy_label(binds[pad].joy, a, sizeof a);
     midi_label(binds[pad].midi, b, sizeof b);
     snprintf(buf, n, "%s  %s", binds[pad].joy >= 0 ? a : "", binds[pad].midi >= 0 ? b : "");
 }
@@ -369,6 +451,35 @@ int joy_index(SDL_JoystickID id)
     return -1;
 }
 
+static int ctrl_has_ci(const char *hay, const char *needle)
+{
+    if (!hay || !needle[0]) return 0;
+    size_t n = strlen(needle);
+    for (; *hay; hay++) if (!strncasecmp(hay, needle, n)) return 1;
+    return 0;
+}
+
+/* SDL knows the type and mapping; the name catches the controllers SDL maps as generic. */
+static int ctrl_style_of(SDL_GameController *ctl, const char *name)
+{
+    if (ctl) {
+#if SDL_VERSION_ATLEAST(2, 0, 12)
+        SDL_GameControllerType type = SDL_GameControllerGetType(ctl);
+        if (type == SDL_CONTROLLER_TYPE_XBOX360 || type == SDL_CONTROLLER_TYPE_XBOXONE) return CTRL_STYLE_XBOX;
+#endif
+        char *map = SDL_GameControllerMapping(ctl);
+        int nint = ctrl_has_ci(map, "nintendo") || ctrl_has_ci(map, "switch") || ctrl_has_ci(map, "joy-con");
+        int xbox = ctrl_has_ci(map, "xbox") || ctrl_has_ci(map, "xinput");
+        SDL_free(map);
+        if (nint) return CTRL_STYLE_NINTENDO;
+        if (xbox) return CTRL_STYLE_XBOX;
+    }
+    if (ctrl_has_ci(name, "nintendo") || ctrl_has_ci(name, "switch") || ctrl_has_ci(name, "joy-con"))
+        return CTRL_STYLE_NINTENDO;
+    if (ctrl_has_ci(name, "xbox") || ctrl_has_ci(name, "xinput")) return CTRL_STYLE_XBOX;
+    return CTRL_STYLE_UNKNOWN;
+}
+
 void joy_added(int device_index)
 {
     if (njoys >= MAX_JOYS) return;
@@ -396,14 +507,23 @@ void joy_added(int device_index)
         if (!SDL_JoystickGetAxisInitialState(j, a, &rest)) rest = 0;
         axis_rest[k][a] = rest;
     }
-    status("Controller connected: %s", SDL_JoystickName(j));
+    SDL_JoystickGUID id = SDL_JoystickGetDeviceGUID(device_index);
+    SDL_JoystickGetGUIDString(id, joy_guid[k], sizeof joy_guid[k]);
+    const char *friendly = joy_ctl[k] ? SDL_GameControllerName(joy_ctl[k]) : NULL;
+    if (!friendly) friendly = SDL_JoystickName(j);
+    snprintf(joy_name[k], sizeof joy_name[k], "%s", friendly ? friendly : "Controller");
+    joy_style[k] = ctrl_style_of(joy_ctl[k], joy_name[k]);
+    active_joy = k;
+    status("Controller connected: %s (%s)", joy_name[k], ctrl_style_name(joy_style[k]));
 }
 
 void joy_removed(SDL_JoystickID id)
 {
     int k = joy_index(id);
     if (k < 0) return;
-    status("Controller disconnected: %s", SDL_JoystickName(joys[k]));
+    char gone[96];
+    snprintf(gone, sizeof gone, "%s", joy_name[k][0] ? joy_name[k] : SDL_JoystickName(joys[k]));
+    status("Controller disconnected: %s", gone);
     if (joy_ctl[k]) SDL_GameControllerClose(joy_ctl[k]);
     SDL_JoystickClose(joys[k]);
     for (int i = k; i < njoys - 1; i++) {
@@ -411,11 +531,18 @@ void joy_removed(SDL_JoystickID id)
         joy_ctl[i] = joy_ctl[i + 1];
         memcpy(stick_axis[i], stick_axis[i + 1], sizeof stick_axis[i]);
         joy_gc[i] = joy_gc[i + 1];
+        joy_style[i] = joy_style[i + 1];
+        memcpy(joy_guid[i], joy_guid[i + 1], sizeof joy_guid[i]);
+        memcpy(joy_name[i], joy_name[i + 1], sizeof joy_name[i]);
         memcpy(axis_rest[i], axis_rest[i + 1], sizeof axis_rest[i]);
         memcpy(axis_on[i], axis_on[i + 1], sizeof axis_on[i]);
         memcpy(hat_bits[i], hat_bits[i + 1], sizeof hat_bits[i]);
     }
     njoys--;
+    if (active_joy == k) active_joy = -1;
+    else if (active_joy > k) active_joy--;
+    if (active_joy < 0)
+        for (int i = 0; i < njoys; i++) if (joy_ctl[i]) { active_joy = i; break; }
 }
 
 /* Controller events as numbered inputs: buttons 0-99, hat directions 100+, axis pushes 200+. */
@@ -896,8 +1023,8 @@ int devices_section(int x, int y, int w)
     text(x + 4, y, "The Z row and the Q row above it play 24 notes from the track's own note.", DIM);
     y += font_h + 6;
     for (int i = 0; i < njoys; i++) {
-        snprintf(buf, sizeof buf, "%s%s", SDL_JoystickName(joys[i]),
-                 joy_gc[i] ? " (gamepad)" : " (controller)");
+        snprintf(buf, sizeof buf, "%.90s  (%.30s)", joy_name[i][0] ? joy_name[i] : SDL_JoystickName(joys[i]),
+                 ctrl_style_name(joy_style[i]));
         device_row(x, y, w, buf, joy_flash[i], TRACK_COL[5]);
         y += font_h + 6;
     }
@@ -917,6 +1044,27 @@ int devices_section(int x, int y, int w)
                  midi_error());
         text_clip((SDL_Rect){x + 16, y, w - 16, font_h + 2}, x + 16, y, buf, DIM);
         y += font_h + 6;
+    }
+    return y;
+}
+
+/* The binding list in Settings: every pad, with the names on this controller. */
+int bindings_section(int x, int y, int w)
+{
+    char jb[64], kb[32], mb[32], line[180];
+    for (int i = 0; i < NPADS; i++) {
+        joy_label(binds[i].joy, jb, sizeof jb);
+        midi_label(binds[i].midi, mb, sizeof mb);
+        snprintf(kb, sizeof kb, "%s", binds[i].key >= 0 ? SDL_GetScancodeName(binds[i].key) : "-");
+        snprintf(line, sizeof line, "Pad %d", i + 1);
+        SDL_Rect r = {x, y, w, 2 * font_h + 6};
+        fill(r, i % 2 ? PANEL : tone(PANEL, 1.1f));
+        text(x + 4, y + 3, line, HEAD);
+        text_clip((SDL_Rect){x + 52, y + 3, w - 56, font_h + 2}, x + 52, y + 3, jb, TEXT);
+        snprintf(line, sizeof line, "key %s   MIDI %s", kb, mb);
+        text_clip((SDL_Rect){x + 52, y + 5 + font_h, w - 56, font_h + 2}, x + 52, y + 5 + font_h, line, DIM);
+        tip(r, "Pad %d: controller %s, key %s, MIDI %s", i + 1, jb, kb, mb);
+        y += 2 * font_h + 6;
     }
     return y;
 }
@@ -997,15 +1145,19 @@ int pads_content(int x, int y, int w)
         pad_rects[i] = r;
         Pad *pd = &P.pads[i];
         int has = pd->kind == PAD_NOTE || (pd->sample >= 0 && pd->sample < P.nsamples);
+        char bl[96];
+        bind_label(i, bl, sizeof bl);
         if (pd->kind == PAD_NOTE) {
             char nn[16];
             note_name(pd->note, nn, sizeof nn);
-            tip(r, "Pad %d: plays %s on its track's instrument. Click or press its key to play; right-click to clear", i + 1, nn);
+            tip(r, "Pad %d: plays %s on its track's instrument. Input%s%s. Click or press its key to play; right-click to clear",
+                i + 1, nn, bl[0] ? ": " : "s: none", bl);
         } else if (has)
-            tip(r, "Pad %d: %s. Click or press its key to play; right-click to copy, paste or clear", i + 1,
-                P.samples[pd->sample].name);
+            tip(r, "Pad %d: %s. Input%s%s. Click or press its key to play; right-click to copy, paste or clear", i + 1,
+                P.samples[pd->sample].name, bl[0] ? ": " : "s: none", bl);
         else
-            tip(r, "Pad %d is empty: drag a library sound onto it, or right-click to paste one", i + 1);
+            tip(r, "Pad %d is empty (input%s%s): drag a library sound onto it, or right-click to paste one", i + 1,
+                bl[0] ? ": " : "s: none", bl);
         Uint32 age = now - pad_flash[i];
         float glow = pad_flash[i] && age < 250 ? 1.0f - age / 250.0f : 0;
         Col base = has ? wash(TRACK_COL[pd->track % MAX_TRACKS], 0.34f + 0.5f * glow) : tone(PANEL2, 1 + glow);

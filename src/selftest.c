@@ -6334,6 +6334,17 @@ int selftest(void)
             if (step == 1) got_hit = voice_playing(&P, 0);
         }
         check(got_added && njoys > 0, "a plugged-in controller is picked up");
+        int ci = active_joy >= 0 ? active_joy : 0;
+        check(active_joy >= 0 && joy_name[ci][0] && joy_style[ci] == CTRL_STYLE_UNKNOWN &&
+                  strstr(status_msg, "unknown controller") != NULL,
+              "an unknown controller shows its name and is called unknown");
+        check(!strcmp(ctrl_style_name(CTRL_STYLE_XBOX), "Xbox style") &&
+                  !strcmp(ctrl_style_name(CTRL_STYLE_NINTENDO), "Nintendo style") &&
+                  !strcmp(ctrl_button_label(CTRL_STYLE_XBOX, SDL_CONTROLLER_BUTTON_A), "A") &&
+                  !strcmp(ctrl_button_label(CTRL_STYLE_NINTENDO, SDL_CONTROLLER_BUTTON_A), "B") &&
+                  !strcmp(ctrl_button_label(CTRL_STYLE_XBOX, SDL_CONTROLLER_BUTTON_LEFTSHOULDER), "LB") &&
+                  !strcmp(ctrl_button_label(CTRL_STYLE_NINTENDO, SDL_CONTROLLER_BUTTON_LEFTSHOULDER), "L"),
+              "the styles print Xbox and Nintendo button letters, and Nintendo swaps them");
         check(got_hit, "a controller button plays its pad");
         check(voice_playing(&P, 12), "a d-pad direction plays its pad");
         {                                       /* the right stick bends pitch */

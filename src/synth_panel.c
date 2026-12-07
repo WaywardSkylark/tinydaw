@@ -578,6 +578,7 @@ static int synth_track_notes(int t)
  * on the next frame. */
 static void synth_mini_draw(int x, int y, int w, int h, int t, int pop)
 {
+    (void)pop;
     SDL_Rect box = {x, y, w, h};
     synth_mini_r = box;
     fill(box, tone(PANEL, 0.9f));
@@ -595,7 +596,7 @@ static void synth_mini_draw(int x, int y, int w, int h, int t, int pop)
     synth_draw_notes_r = (SDL_Rect){0, 0, 0, 0};
     synth_open_roll_r = (SDL_Rect){x + w - 100, y + 4, 92, 24};
     if (button(synth_open_roll_r, "Open roll", 0) && c >= 0) roll_open(c);
-    int top = y + 30, rh = h - (pop ? 74 : 34);
+    int top = y + 30, rh = h - 38;
     if (rh < 20) rh = 20;
     SDL_Rect rr = {x + 8, top, w - 16, rh};
     fill(rr, tone(BG, 1.12f));
@@ -658,15 +659,15 @@ static void synth_mini_keyboard(int x, int y, int w, int t)
     }
     for (int i = 0; i < 24; i++) {
         int note = 48 + i;
-        SDL_Rect r = {x + i * kw, y, kw, 32};
+        SDL_Rect r = {x + i * kw, y, kw, 40};
         synth_mini_key_r[i] = r;
         int black = note % 12 == 1 || note % 12 == 3 || note % 12 == 6 || note % 12 == 8 || note % 12 == 10;
-        fill(r, black ? tone(PANEL3, 0.65f) : tone(PANEL2, 1.25f));
+        fill(r, black ? tone(BG, 0.7f) : TEXT);   /* read as piano keys in every theme */
         outline(r, LINE);
         if (note % 12 == 0) {
             char nn[8];
             note_name(note, nn, sizeof nn);
-            text_center((SDL_Rect){r.x, r.y + 18, r.w, 14}, nn, DIM);
+            text_center((SDL_Rect){r.x, r.y + 24, r.w, 14}, nn, black ? DIM : BG);
         }
         if (lpress && hit(r)) {
             if (synth_mini_key >= 0) {
@@ -884,6 +885,9 @@ void synth_pane(void)
     }
     int body_top = y + 6;
     int view_h = pane.y + pane.h - body_top - 4;
+    /* In the pop-out the notes and keyboard stay put under the knobs: playing must not need a scroll. */
+    int pop = pass_pop == POP_SYNTH, pinned = pop && view_h > 420;
+    if (pinned) view_h -= 196;
     if (view_h < 40) view_h = 40;
     body_area = (SDL_Rect){pane.x + 2, body_top, pane.w - 18, view_h};
     synth_content_h = 0;
@@ -937,8 +941,11 @@ void synth_pane(void)
 
     /* The mini roll lives under the sections: always open in the pop-out, foldable in the dock.
      * It reads the project's note clips and playhead; it never owns a second copy of either. */
-    int pop = pass_pop == POP_SYNTH;
     int notes_y = body_top - synth_scroll + synth_content_h + 4;
+    if (pinned) {
+        SDL_RenderSetClipRect(ren, NULL);
+        notes_y = body_top + view_h + 8;
+    }
     if (!pop) {
         SDL_Rect nh = {x, notes_y, w - 8, 26};
         fill(nh, tone(PANEL2, 1.05f));
@@ -949,12 +956,12 @@ void synth_pane(void)
         synth_content_h += 28;
     }
     if (pop || synth_notes_open) {
-        int mh = pop ? 100 : 140;
+        int mh = 140;
         synth_mini_draw(x, notes_y, w - 8, mh, t, pop);
-        synth_content_h += mh + 6;
+        if (!pinned) synth_content_h += mh + 6;
         if (pop) {
-            synth_mini_keyboard(x, notes_y + mh + 2, w - 8, t);
-            synth_content_h += 50;
+            synth_mini_keyboard(x, notes_y + mh + 4, w - 8, t);
+            if (!pinned) synth_content_h += 50;
         }
     }
     SDL_RenderSetClipRect(ren, NULL);

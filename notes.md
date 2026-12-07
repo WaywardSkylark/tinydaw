@@ -44,6 +44,35 @@ Generator's offline synth first had to become a voice a track can play live.
   machine) the heaviest is **Shimmer pad**, 46.2-56.1% of one core over runs (about 50%); the callback
   allocates, locks, logs and reads no files. The figure is the voices alone, without track effects or master.
 
+### 2026-12-07: Controllers in the drum and pads panels
+
+- **Names.** `ctrl_style_of` uses SDL's controller type, mapping and name (Xbox; Nintendo by name,
+  mapping or `switch`/`joy-con`; everything else, including PlayStation, is unknown as the user
+  asked). `ctrl_button_label` prints the letters for the style, swapping A/B and X/Y for Nintendo.
+  `ctrl_code_name` turns the raw joystick code into a button, D-pad, stick or trigger name; an
+  unknown controller falls back to the old `button 3`, `hat 1 up`, `axis 0-`. `joy_label`,
+  `bind_label`, the pad tips, Settings > Input's new **Pad bindings** list and the connected-device
+  row all use it. `joy_added` stores the friendly name, style and GUID; the status line says both.
+- **Layouts.** `CtrlLayout` is a named `NPADS` array of raw joy codes for one GUID; `LayoutActive`
+  remembers the chosen one. They are saved in `pads.conf` as `layout <guid> <name%20encoded>
+  <style> <16 codes>` and `layout_active <guid> <name>`, after the old `pad` lines. An old file
+  with only `pad` lines sets `binds_legacy_joy`: the first connection turns those exact bindings
+  into the model's first layout instead of overwriting them. Otherwise `layout_default_codes`
+  gives Xbox/Nintendo the face buttons, shoulders, Back/Start, sticks and D-pad (triggers on LT/RT
+  where SDL exposes them as axes), and unknown controllers the old numbered layout. `joy_added`
+  applies the active layout; `joy_removed` applies the next controller's; `binds_save` syncs the
+  active layout before writing. `controller_layout_section` (shared by Pads and Drums) picks,
+  duplicates, renames, resets and deletes; **Learn this pad** starts the existing learn path.
+- **Tests.** Style labels and Nintendo swaps; an unknown controller's name/style and numbered
+  labels; an old `pads.conf` keeping its bindings on connect; an Xbox controller, a Nintendo
+  controller with two different layouts, reconnecting the second and getting its layout back.
+  `./tinydaw --selftest`: 943 pass, 0 failed at the end of this phase.
+- **Weak.** A layout stores raw SDL button codes, not SDL's logical buttons: it follows the
+  controller's mapping, which is what the event path uses, but a remapped controller needs its
+  layout reset. The layout table is capped at 64; the fold/scroll is the whole panel, and the
+  binding list is 16 rows (Settings scrolls). PlayStation is deliberately unknown and numbered. The
+  default for a known model without an SDL mapping falls back to button numbers.
+
 ### 2026-12-06: The Plugins page is a list of actions
 
 - **Rows.** `plugins_content` now builds `plugins_found_i[]`/`plugins_found_r[]` as it draws the

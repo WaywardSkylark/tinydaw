@@ -602,6 +602,17 @@ sounds exactly like what you hear, including the delay and reverb dying away aft
 - **Instrument sound:** a MIDI input device (a keyboard or pad controller) plays a chosen sound at
   every pitch. On a piano keyboard, press **Stop MIDI input triggering pads** in Settings > Input so
   every key plays the instrument sound.
+- **Controllers:** tinydaw reads a game controller as an Xbox-style pad, a Nintendo-style pad or an
+  unknown controller, and prints the name and style in Settings > Input and on the status line. The
+  pads, tips and Settings > Input's binding list use the names on the pad: A, B, X, Y, LB, RB, LT,
+  RT, D-pad up, Start, Back or Select, L stick, R stick. Nintendo swaps A/B and X/Y; an unknown
+  controller keeps numbered buttons. Old pad bindings still work as they did.
+- **Layouts:** a layout is a named set of button-to-pad bindings for one controller model (its SDL
+  GUID). Pads > **Controller layout** and Drums > **Controller layout** pick one, duplicate it,
+  rename it, delete it or put it back to the model's default. The layout is applied when that
+  controller connects, and kept in the settings folder, so unplugging and plugging it back in (or
+  using two different controllers) brings each one's layout back. Select a pad, press **Learn
+  input**, then press a controller button to change that pad's binding.
 - **Recording:** press **Rec** (it starts the song, after a count-in if one is set) and play along.
   A timer runs beside the transport; when you stop, the take is on an open track (a new one if
   none is free). Pad hits become clips; MIDI keys become notes in a note clip you can edit in the

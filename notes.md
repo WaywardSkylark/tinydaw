@@ -5,7 +5,7 @@ what was decided along the way. Newest first. It's here to give context to whoev
 next. The manual (`docs/manual.md`) says how things work for users; this says why they're built the
 way they are.
 
-## 0.12.0 (unreleased)
+## 0.12.0 (released 2026-12-07)
 
 ### 2026-12-07: Pads dock, Use wording, track menu, session start, examples
 

@@ -16,7 +16,7 @@
 #define WSP_MIN_RIGHT  ((float)WS_RIGHT_MIN / WSP_REF_W)
 #define WSP_MIN_BOTTOM ((float)WS_BOTTOM_MIN / WSP_REF_H)
 #define WSP_MIN_CENTER ((float)WS_CENTER_MIN / WSP_REF_W)
-#define WSP_MAX_BOTTOM 0.35f             /* the arrangement keeps the larger part of the height */
+#define WSP_MAX_BOTTOM 0.45f             /* the arrangement keeps the larger part of the height */
 #define WSP_EPS 0.01f
 
 /* One preset: the contract's Workspace plus the centre it asks for. The centre is not part of
@@ -64,7 +64,7 @@ static const WspPreset PRESETS[WSP_COUNT] = {
             .right = {{RI_PLUGINS, 0.50f}, {RI_INSPECTOR, 0.50f}}, .nright = 2,
             .bottom = {{RI_PADS, 1.00f}}, .nbottom = 1,
             .railw = RAIL_W,
-            .splitL = 0.24f, .splitR = 0.28f, .splitB = 0.22f,
+            .splitL = 0.24f, .splitR = 0.28f, .splitB = 0.37f,
         },
     },
     /* Live: Pads on the left, Drums along the bottom, Inspector on the right, the session

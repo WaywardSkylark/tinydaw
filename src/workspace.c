@@ -202,7 +202,11 @@ static void ws_place(int pane)
     /* (the two right docks share one column, so trying WS_RIGHT covers the lower one too) */
     int order[4] = {home, WS_LEFT, WS_RIGHT, WS_BOTTOM};
     for (int k = 0; k < 4; k++)
-        if (ws_move(pane, order[k], -1)) return;   /* ws_move refuses a full dock */
+        if (ws_move(pane, order[k], -1)) {      /* ws_move refuses a full dock */
+            if (pane == RI_PADS && order[k] == WS_BOTTOM && ws.splitB < 0.30f)
+                ws.splitB = 0.37f;                /* the pads need a real dock, not the 120 px minimum */
+            return;
+        }
 }
 
 void ws_show(int pane)

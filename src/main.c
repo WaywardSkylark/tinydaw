@@ -327,6 +327,8 @@ int main(int argc, char **argv)
         P.playhead = (long)(1.5 * beat_frames());
         selected = P.nclips > 0 ? P.nclips - 1 : -1;
         if (getenv("TINYDAW_SHOT_EXPORT")) open_export();   /* screenshot the dialog */
+        if (getenv("TINYDAW_SHOT_EMPTY")) { new_project(); layout(); }   /* an empty project's start state */
+        if (getenv("TINYDAW_SHOT_PADFILL")) load_pad_preset(0);   /* filled pads for a screenshot */
         if (getenv("TINYDAW_SHOT_PADS")) {
             show_panel(RI_PADS);
             for (int i = 0; i < NPADS && i < P.nsamples; i++) P.pads[i].sample = i;

@@ -1095,6 +1095,10 @@ int selftest(void)
         show_panel(RI_PADS);
         frame();
         {
+            check(ws.splitB >= 0.30f && pad_rects[0].w > 0 &&
+                      pad_rects[15].y + pad_rects[15].h <= pads_dock_y + pads_view_h &&
+                      pad_rects[15].x + pad_rects[15].w <= pads_dock_x + pads_dock_w,
+                  "the default Pads dock is tall enough for the 4x4 grid");
             int lw0 = ws_cell[WS_LEFT].w;
             int sx = ws_split[WS_SP_LEFT].x + 1, sy = ws_cell[WS_LEFT].y + 100;
             sim_drag(sx, sy, sx + 70, sy, 0);
@@ -1108,7 +1112,7 @@ int selftest(void)
             check(ws_cell[WS_LEFT].w == WS_LEFT_MIN && ws_cell[WS_LEFT].w < lw1,
                   "the splitter stops at the left dock's minimum width");
             int bh0 = ws_cell[WS_BOTTOM].h;
-            int bx = ws_cell[WS_BOTTOM].x + 60, by = ws_split[WS_SP_BOTTOM].y + 1;
+            int bx = ws_cell[WS_BOTTOM].x + ws_cell[WS_BOTTOM].w - 60, by = ws_split[WS_SP_BOTTOM].y + 1;
             sim_drag(bx, by, bx, by - 60, 0);
             frame();
             check(ws_cell[WS_BOTTOM].h >= bh0 + 50, "dragging the bottom splitter makes the Pads dock taller");
@@ -7402,7 +7406,7 @@ int selftest(void)
                       l.bottom[0].pane == RI_DRUMS,
                   "Live is Pads | session view | Inspector, with Drums below");
             check(c.splitL >= 0.22f && c.splitR >= 0.235f && c.splitL + c.splitR <= 0.65f &&
-                      sdp.splitB >= 0.166f && sdp.splitB <= 0.35f,
+                      sdp.splitB >= 0.166f && sdp.splitB <= 0.45f,
                   "the presets keep the left, right, bottom and centre minimum sizes");
             Workspace def, comp;
             ws_default(&def);

@@ -227,9 +227,13 @@ typedef struct {
     int pad_clip[MAX_TRACKS];           /* note pads: one note clip per track */
     int pad_held[NPADS], pad_clip_of[NPADS];
 } T_take;
-enum { CM_LIB, CM_PAD, CM_INST, CM_SEC, CM_CHD, CM_CHDS, CM_SESS, CM_TRACKINST };   /* what a right-click menu is for */
+enum { CM_LIB, CM_PAD, CM_INST, CM_SEC, CM_CHD, CM_CHDS, CM_SESS, CM_TRACKINST, CM_TRACKMENU };   /* what a right-click menu is for */
 /* "Play this track with..." actions, besides a scanned plugin's index */
 enum { TI_LIBRARY = -1, TI_SYNTH = -2, TI_WINDOW = -3, TI_MORE = -4 };
+enum { TRA_INSTRUMENT = -10, TRA_RENAME = -11, TRA_DUPLICATE = -12, TRA_DELETE = -13 };
+extern int track_renaming, track_delete_pending;
+void track_rename_begin(int track);
+void track_delete_dialog(void);
 enum { PAD_PRESET_COUNT = 6 };
 /* ---- the example songs, from the examples folder next to the program */
 
@@ -539,6 +543,7 @@ extern T_take take;
 extern int rec_quantize;
 extern int pad_sel, pads_scroll, pads_content_h;
 extern SDL_Rect pad_rects[NPADS], inst_drop;
+extern int pads_view_h, pads_dock_y, pads_dock_x, pads_dock_w;
 extern const char *MODE_NAMES[PAD_MODES];
 extern const char *const PAD_PRESETS[PAD_PRESET_COUNT];
 extern int gn_sel;
@@ -962,6 +967,8 @@ int browse_cmp_mtime(const void *a, const void *b);
 void browse_projects_dir(char *buf, size_t n);
 void browse_scan(void);
 void browse_show(void);
+void browse_examples(void);
+extern SDL_Rect browse_open_r[512];
 void browse_name(const BrowseItem *b, char *buf, size_t n);
 int has_tag(const char *tags, const char *tag);
 int browse_matches(const BrowseItem *b);
@@ -1256,6 +1263,7 @@ void sess_all(int what);
 int sess_add_scene(const char *name);
 void sess_remove_scene(int s);
 int sess_from_sections(void);
+extern SDL_Rect sess_make_r, empty_example_r;
 void slot_fill_clip(int t, int s, const Clip *c, const char *name);
 void sess_drop_sound(int sample);
 int slot_clips(int t, const Slot *sl, Clip *out, int max);
@@ -1431,6 +1439,7 @@ int instrument_section(int x, int y, int w, Track *t);
 void track_instrument_label(const Track *t, char *buf, size_t n);
 void track_instrument_choose(int track, int act);
 void track_instrument_menu(int track);
+void track_menu(int track);
 int plugins_missing_message(char *buf, size_t n);   /* a song's absent plugins, and their tracks */
 void keep_sounds(int track);
 extern int set_lo, set_hi, set_step;

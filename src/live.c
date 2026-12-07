@@ -1306,7 +1306,8 @@ void rec_drain(void)
 
 /* ---- the Pads pane */
 
-int pad_sel, pads_scroll, pads_content_h;
+int pad_sel, pads_scroll, pads_content_h, pads_view_h, pads_dock_y, pads_dock_x, pads_dock_w;
+int track_delete_pending = -1;
 
 SDL_Rect pad_rects[NPADS], inst_drop;
 const char *MODE_NAMES[PAD_MODES] = {"One-shot", "Hold", "Loop"};
@@ -1440,64 +1441,99 @@ int pads_content(int x, int y, int w)
     static const char *const SUBS[] = {"Pads", "Instrument sound"};
     y = subtabs_pop(RI_PADS, x, y, w, SUBS, 2, &pads_sub);
     if (pads_sub == 0) {
-    char names[MIDI_MAX_DEVICES][64];
-    int nm = midi_ok ? midi_devices(names, MIDI_MAX_DEVICES) : 0;
-    snprintf(buf, sizeof buf, "MIDI input: keyboard%s%s%s%s   (Settings > Input)", njoys ? ", " : "",
-             njoys ? (njoys == 1 ? "1 controller" : "controllers") : "", nm ? ", " : "", nm ? "MIDI" : "");
-    text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, buf, DIM);
-    y += font_h + 10;
-    y += 6;
-    if (button((SDL_Rect){x, y, 76, 28}, pads_rec ? "● Rec" : "Rec", pads_rec)) rec_toggle();
-    snprintf(buf, sizeof buf, "pads record hits (snap %s), MIDI input records notes", SNAP_NAMES[snap_i]);
-    text_clip((SDL_Rect){x + 86, y, w - 86, 28}, x + 86, y + (28 - font_h) / 2, buf, pads_rec ? HEAD : DIM);
-    y += 34;
-    if (button((SDL_Rect){x, y, w, 26}, rec_quantize ? "Quantize recorded notes: on (to the Snap grid)"
-                                                     : "Quantize recorded notes: off (as played)", rec_quantize))
-        rec_quantize = !rec_quantize;
-    y += 36;
-
-    {                                           /* preset layouts: fill all 16 pads at once */
-        static int preset;
-        if (dropdown((SDL_Rect){x, y, w - 76, 30}, "Preset: ", PAD_PRESETS, PAD_PRESET_COUNT, &preset, 0))
-            load_pad_preset(preset);
-        if (button((SDL_Rect){x + w - 70, y, 70, 30}, "Load", 0)) load_pad_preset(preset);   /* again, e.g. after a key change */
-        y += 34;
-        snprintf(buf, sizeof buf, "Uses the key in Theory (%s %s), the Beats style (%s)", pitch_name(th_root, key_uses_flats(th_root, th_scale)),
-                 SCALES[th_scale].name, GENRES[gn_sel].name);
-        text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, buf, DIM);
-        text_clip((SDL_Rect){x, y + font_h + 2, w, font_h + 2}, x, y + font_h + 2,
-                  "and the Tones wave. Ctrl+Z puts the old pads back.", DIM);
-        y += 2 * font_h + 12;
-    }
-    if (section_begin(x, &y, w, "PADS")) {
-    if (button((SDL_Rect){x + w - 246, y, 150, 26}, "Fill from library", 0)) {
-        int s = 0, filled = 0;
-        LOCK();
-        for (int i = 0; i < NPADS && s < P.nsamples; i++)
-            if (P.pads[i].sample < 0) {
-                while (s < P.nsamples && (P.samples[s].pitched || P.samples[s].removed || P.samples[s].hidden)) s++;   /* skip clip variants */
-                if (s >= P.nsamples) break;
+    static int preset_layout;
+    int compact = w >= 520, bx = x, by = y;
+    if (compact) {                              /* one compact toolbar above the grid */
+        int rw = 48, qw = 104, lw = 48, fw = 96, cw = 56, gx = 4;
+        int presetw = w - (rw + qw + lw + fw + cw + 5 * gx);
+        if (presetw < 120) presetw = 120;
+        if (button((SDL_Rect){bx, by, rw, 28}, pads_rec ? "● Rec" : "Rec", pads_rec)) rec_toggle();
+        if (button((SDL_Rect){bx + rw + gx, by, qw, 28}, rec_quantize ? "Quantize: on" : "Quantize: off", rec_quantize))
+            rec_quantize = !rec_quantize;
+        int px = bx + rw + gx + qw + gx;
+        if (dropdown((SDL_Rect){px, by, presetw, 28}, "Preset: ", PAD_PRESETS, PAD_PRESET_COUNT, &preset_layout, 0))
+            load_pad_preset(preset_layout);
+        px += presetw + gx;
+        if (button((SDL_Rect){px, by, lw, 28}, "Load", 0)) load_pad_preset(preset_layout);
+        px += lw + gx;
+        if (button((SDL_Rect){px, by, fw, 28}, "Fill", 0)) {
+            int smp = 0, filled = 0;
+            LOCK();
+            for (int i = 0; i < NPADS && smp < P.nsamples; i++)
+                if (P.pads[i].sample < 0) {
+                    while (smp < P.nsamples && (P.samples[smp].pitched || P.samples[smp].removed || P.samples[smp].hidden)) smp++;
+                    if (smp >= P.nsamples) break;
+                    P.pads[i].kind = PAD_SAMPLE;
+                    P.pads[i].note = 0;
+                    P.pads[i].sample = smp++;
+                    filled++;
+                }
+            UNLOCK();
+            status(filled ? "Put %d library sounds on the empty pads" : "No empty pads, or the library is empty", filled);
+        }
+        px += fw + gx;
+        if (button((SDL_Rect){px, by, cw, 28}, "Clear", 0)) {
+            LOCK();
+            voices_clear(&P);
+            for (int i = 0; i < NPADS; i++) {
                 P.pads[i].kind = PAD_SAMPLE;
                 P.pads[i].note = 0;
-                P.pads[i].sample = s++;
-                filled++;
+                P.pads[i].sample = -1;
             }
-        UNLOCK();
-        status(filled ? "Put %d library sounds on the empty pads" : "No empty pads, or the library is empty", filled);
-    }
-    if (button((SDL_Rect){x + w - 90, y, 90, 26}, "Clear all", 0)) {
-        LOCK();
-        voices_clear(&P);
-        for (int i = 0; i < NPADS; i++) {
-            P.pads[i].kind = PAD_SAMPLE;
-            P.pads[i].note = 0;
-            P.pads[i].sample = -1;
+            UNLOCK();
         }
-        UNLOCK();
+        tip((SDL_Rect){bx, by, rw, 28}, "Record pad hits and MIDI notes (snap %s)", SNAP_NAMES[snap_i]);
+        tip((SDL_Rect){bx + rw + gx, by, qw, 28}, "Quantize recorded notes to the Snap grid");
+        tip((SDL_Rect){px - cw - fw - gx, by, fw, 28}, "Fill the empty pads from the library");
+        y = by + 34;
+    } else {
+        if (button((SDL_Rect){bx, by, 70, 28}, pads_rec ? "● Rec" : "Rec", pads_rec)) rec_toggle();
+        if (button((SDL_Rect){bx + 76, by, w - 76, 28}, rec_quantize ? "Quantize: on" : "Quantize: off", rec_quantize))
+            rec_quantize = !rec_quantize;
+        y = by + 32;
+        if (dropdown((SDL_Rect){bx, y, w - 54, 28}, "Preset: ", PAD_PRESETS, PAD_PRESET_COUNT, &preset_layout, 0))
+            load_pad_preset(preset_layout);
+        if (button((SDL_Rect){bx + w - 50, y, 50, 28}, "Load", 0)) load_pad_preset(preset_layout);
+        y += 32;
+        int hw = (w - 4) / 2;
+        if (button((SDL_Rect){bx, y, hw, 28}, "Fill", 0)) {
+            int smp = 0, filled = 0;
+            LOCK();
+            for (int i = 0; i < NPADS && smp < P.nsamples; i++)
+                if (P.pads[i].sample < 0) {
+                    while (smp < P.nsamples && (P.samples[smp].pitched || P.samples[smp].removed || P.samples[smp].hidden)) smp++;
+                    if (smp >= P.nsamples) break;
+                    P.pads[i].kind = PAD_SAMPLE;
+                    P.pads[i].note = 0;
+                    P.pads[i].sample = smp++;
+                    filled++;
+                }
+            UNLOCK();
+            status(filled ? "Put %d library sounds on the empty pads" : "No empty pads, or the library is empty", filled);
+        }
+        if (button((SDL_Rect){bx + hw + 4, y, w - hw - 4, 28}, "Clear", 0)) {
+            LOCK();
+            voices_clear(&P);
+            for (int i = 0; i < NPADS; i++) {
+                P.pads[i].kind = PAD_SAMPLE;
+                P.pads[i].note = 0;
+                P.pads[i].sample = -1;
+            }
+            UNLOCK();
+        }
+        y += 32;
     }
-    y += 34;
-
-    int gap = 6, pw = (w - 3 * gap) / 4, ph = 2 * font_h + 34;
+    int wide = w >= 700;
+    int sidew = wide ? 280 : 0, ggap = 10;
+    int gw = wide ? w - sidew - ggap : w;
+    int gap = 4, pw = (gw - 3 * gap) / 4;
+    int body_top = pads_dock_y + 12;
+    int avail = pads_view_h - (y - body_top) - 18;
+    int ph = (avail - 3 * gap) / 4;
+    if (ph < 38) ph = 38;
+    if (ph > 76) ph = 76;
+    int grid_top = y + 4;
+    y = grid_top;
     for (int i = 0; i < NPADS; i++) {
         SDL_Rect r = {x + (i % 4) * (pw + gap), y + (i / 4) * (ph + gap), pw, ph};
         pad_rects[i] = r;
@@ -1527,7 +1563,7 @@ int pads_content(int x, int y, int w)
         if (i == pad_sel) outline((SDL_Rect){r.x + 1, r.y + 1, r.w - 2, r.h - 2}, ACCENT);
         if (learn_pad == i && (now / 300) % 2) outline((SDL_Rect){r.x + 2, r.y + 2, r.w - 4, r.h - 4}, HEAD);
         const char *kname = binds[i].key >= 0 ? SDL_GetScancodeName(binds[i].key) : "";
-        text(r.x + 6, r.y + 4, kname, HEAD);
+        text(r.x + 6, r.y + 2, kname, HEAD);
         snprintf(b2, sizeof b2, "%d", i + 1);
         text(r.x + r.w - 6 - text_w(b2), r.y + 4, b2, DIM);
         if (pd->kind == PAD_NOTE) {
@@ -1536,9 +1572,11 @@ int pads_content(int x, int y, int w)
             track_instrument_label(&P.tracks[pd->track < P.ntracks ? pd->track : 0], who, sizeof who);
             snprintf(b2, sizeof b2, "%s · %.12s", nn, who);
         } else snprintf(b2, sizeof b2, "%s", has ? P.samples[pd->sample].name : "empty");
-        text_clip((SDL_Rect){r.x + 4, r.y, r.w - 8, r.h}, r.x + 6, r.y + 8 + font_h, b2, has ? TEXT : DIM);
+        text_clip((SDL_Rect){r.x + 4, r.y, r.w - 8, r.h}, r.x + 6,
+                  r.y + (ph < 52 ? 17 : 8 + font_h), b2, has ? TEXT : DIM);
         bind_label(i, buf, sizeof buf);
-        text_clip((SDL_Rect){r.x + 4, r.y, r.w - 8, r.h}, r.x + 6, r.y + r.h - font_h - 5, buf, DIM);
+        if (ph >= 52)
+            text_clip((SDL_Rect){r.x + 4, r.y, r.w - 8, r.h}, r.x + 6, r.y + r.h - font_h - 5, buf, DIM);
         if (hov && lpress) {                /* click: select and play */
             pad_sel = i;
             mouse_pad = i;
@@ -1551,7 +1589,13 @@ int pads_content(int x, int y, int w)
             cm_open(CM_PAD, i);
         }
     }
-    y += 4 * (ph + gap) + 8;
+    int grid_bottom = y + 4 * (ph + gap) + 8;
+    if (wide) {
+        x += gw + ggap;
+        y = grid_top;
+    } else {
+        y = grid_bottom;
+    }
 
     /* the selected pad */
     Pad *pd = &P.pads[pad_sel];
@@ -1645,8 +1689,6 @@ int pads_content(int x, int y, int w)
     text(x, y, learn_pad >= 0 ? "Press a key, button or MIDI note (Esc cancels)"
                               : "Learn input, then press a key, button or MIDI note", DIM);
     y += font_h + 18;
-    section_end(&y);
-    }
     if (section_begin(x, &y, w, "CONTROLLER LAYOUT")) {
         y = controller_layout_section(x, y, w);
         section_end(&y);
@@ -1714,6 +1756,10 @@ int pads_content(int x, int y, int w)
 void pads_pane(void)
 {
     SDL_Rect pane = {L.pane_x, L.top, L.pane_w, H - L.top - L.status};
+    pads_view_h = pane.h;
+    pads_dock_y = pane.y;
+    pads_dock_x = pane.x;
+    pads_dock_w = pane.w;
     fill(pane, PANEL);
     line(pane.x + pane.w - 1, pane.y, pane.x + pane.w - 1, pane.y + pane.h, LINE);
     int inside = hit(pane), saved_press = lpress;

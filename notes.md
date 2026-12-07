@@ -7,6 +7,24 @@ way they are.
 
 ## 0.12.0 (unreleased)
 
+### 2026-12-07: Synth playback, Generator tab, Draw notes
+
+- **A, transport.** The Synth page's old one-note `Play` became **Hear C4** (the note's name) beside
+  the **Note** field; **Play track**, **Stop** and **Loop** call the top bar's `toggle_play`/`toggle_loop`,
+  so there is one transport state. A compact row holds them in the dock; the pop-out has the same row.
+- **A, mini roll.** `synth_panel.c` draws the selected track's real note clips from `P.clips`/`P.notes`
+  and `P.playhead` in the empty lower part of the pop-out, with **Open roll** and, when the track has
+  none, **No notes on this track** plus **Draw notes**. A two-octave C3-B4 keyboard calls the existing
+  `synth_live_note` under the audio lock. The dock has a foldable **Notes** section (`synth_notes_open`)
+  and the same mini roll. No second note model or playhead exists.
+- **B, name.** Create's `Synth` tab is **Generator**; the rail's **Synth** remains the track instrument.
+  The tab array, self-test, manual and tips use the new name.
+- **C, Draw notes.** `roll_draw_notes(t)` finds a note clip at the playhead's bar, or calls
+  `new_note_clip`, then opens the roll; `history_check()` makes creation one undo step. It is on the
+  Synth's compact row and in the Plugins detail box when that instrument is on the selected track.
+- **Tests.** Play/Stop/Loop, the dock Notes row, Draw notes (new clip + one undo), the pop-out mini
+  roll/Open roll/keyboard, and the plugin detail action. `./tinydaw --selftest`: 0 failed.
+
 ### 2026-12-06: The Generator's synth becomes a live instrument
 
 Asked for: a proper traditional synthesizer panel whose knobs change the sound while notes play, so the

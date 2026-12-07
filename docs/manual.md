@@ -261,12 +261,12 @@ button on its Library tab is **Draw your music...** (F6): a melody or a new soun
 | Tab | What it makes |
 |---|---|
 | Library | The sounds you have: click to hear, drag onto a track, right-click to pin, save or edit |
-| Synth | **Presets**: the Generator's ready-made sounds. **Tones**: plain waves and simple drums |
+| Generator | **Presets**: the Generator's ready-made sounds. **Tones**: plain waves and simple drums |
 | Voice | The Singer: words sung on a tune |
 | Beats | Drum beats in 30 styles |
 | Parts | A chord part, a bassline, a melody or drum fills, written from the chord track |
 
-**Create > Synth > Presets** (the Generator) is the quickest way to a sound, with no synth knowledge needed:
+**Create > Generator > Presets** (the Generator) is the quickest way to a sound, with no synth knowledge needed:
 
 1. **What kind of music?** House, Techno, Hip-hop, Trap, Lo-fi, Drum & bass, Dubstep, Synthwave,
    Pop, R&B, Ambient or Chiptune (or Any).
@@ -318,7 +318,7 @@ The words are spoken by [eSpeak NG](https://github.com/espeak-ng/espeak-ng), a f
 program: the Windows download includes it, and on Linux it's the `espeak-ng` package. Sung lines are
 saved as words, notes and pitch curve, so they stay in a project (silent) where eSpeak NG is missing.
 
-**Create > Synth > Tones** builds a plain tone instead: choose sine, square, saw, triangle, noise, kick,
+**Create > Generator > Tones** builds a plain tone instead: choose sine, square, saw, triangle, noise, kick,
 snare or hat. Then set the note, length, volume and envelope (attack, release), and the tuning (A4,
 415–466 Hz). **Play** lets you hear it before adding it to the library.
 
@@ -339,9 +339,18 @@ for that note and length. **Simple / Full** switches between the five
 friendly controls (Brightness, Softness, Thickness, Grit, Wobble: 50% is the preset as designed) and
 the knobs; both edit the same sound, and the choice is remembered between runs.
 
-**Play** sounds the Synth at its Note for as long as you hold it. A green light on the rail's Synth
-icon says the selected track plays its Synth. OSC 1 draws its wave, FILTER its response and AMP
-ENVELOPE its shape as you turn the knobs.
+**Play track**, **Stop** and **Loop** are the song's real transport, the same state as the top bar.
+**Hear C4** (it names the patch's Note) is beside the **Note** field: hold it to hear just that note.
+The track's own note clips play through the Synth when you press **Play track**. A green light on the
+rail's Synth icon says the selected track plays its Synth. OSC 1 draws its wave, FILTER its response
+and AMP ENVELOPE its shape as you turn the knobs.
+
+The Synth's window, under the sections, has a small piano roll of the selected track's real note clips
+and the playhead, with **Open roll** to edit the clip. When the track has no notes it says **No notes
+on this track** and offers **Draw notes**. A two-octave keyboard under the roll plays the patch while
+you hold a key. In the dock the same thing is a foldable **Notes** section under a compact transport
+row. **Draw notes** on the Synth page makes a note clip at the playhead's bar (or opens the one already
+there) and opens the piano roll, as one undo step.
 
 Each knob turns by dragging up or down, takes **Shift** for fine movement, and a double-click puts it
 back to its default; the value under it is in real units (Hz, ms, %, semitones, cents, octaves). The
@@ -372,7 +381,7 @@ canvas in a window of its own, with two modes:
   first track if none is selected), which then opens in the piano roll.
 - **Waveform:** left to right is the phase of one cycle, up and down is its height. The stroke becomes
   a 128-point cycle, played with the Generator's settings (the same pitch, length, envelope and
-  volume as Create > Synth > Presets) and added to the library for a pad or the instrument sound. The
+  volume as Create > Generator > Presets) and added to the library for a pad or the instrument sound. The
   middle line is silence: draw above and below it. The cycle is saved with the song, so the sound
   survives reopening and a change of sample rate.
 
@@ -496,7 +505,9 @@ installed: `~/.clap`, `~/.vst3`, `/usr/lib/clap` and `/usr/lib/vst3` on Linux; `
   sound again** takes it back. The track header shows the name under the track (click it to open the
   plugin's own window), and the Inspector does too.
 - **The piano roll hears it:** clicking, drawing or dragging notes on a note clip plays the clip
-  track's plugin instrument or Synth, not the library sound.
+  track's plugin instrument or Synth, not the library sound. When that instrument is on the selected
+  track, its detail box has **Draw notes**: it makes a note clip at the playhead's bar (or opens the
+  clip already there) and opens the roll in one undo step.
 - **Keep as sounds:** with an instrument chosen, Mixer > Track > **Keep as sounds** renders the notes
   from a low to a high note, every chosen number of semitones and at a chosen length, through the
   instrument with its current settings, offline. It becomes **one** library entry (the first note is

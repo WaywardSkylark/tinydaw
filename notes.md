@@ -44,6 +44,33 @@ Generator's offline synth first had to become a voice a track can play live.
   machine) the heaviest is **Shimmer pad**, 46.2-56.1% of one core over runs (about 50%); the callback
   allocates, locks, logs and reads no files. The figure is the voices alone, without track effects or master.
 
+### 2026-12-06: The Plugins page is a list of actions
+
+- **Rows.** `plugins_content` now builds `plugins_found_i[]`/`plugins_found_r[]` as it draws the
+  found list, with the row's own `Use`, `Open` and `Remove` buttons. `plugins_track_ref` finds the
+  instrument or rack ref for the selected track; `plugins_use_on_track` routes an instrument through
+  `track_instrument_choose` (one undo step) and an effect through `plugins_add_effect` (new
+  `PlugRef` + rack slot, one `history_check`); `plugins_remove_from_track` removes the instrument
+  and/or rack slots for that plugin, one step. The row is marked with an accent bar and "on track"
+  when it is in use, and the detail box is a fixed height so a second click lands on the same row
+  (a double-click must not move its target).
+- **Drag.** `D_PLUGPEND`/`D_PLUG` promote after 4 px; `end_drag` accepts a drop anywhere over the
+  track headers or lanes, resolves `lane_at(my)` and calls the same use helper. The pointer label
+  and hand cursor include it.
+- **Search and filters.** `plugins_q`, `plugins_filter` and `plugins_matches` filter by name, maker or
+  format; `subtabs` draws All/Instruments/Effects. A query change sets `plugins_reveal`, which
+  scrolls the first match into the panel on the next frame. The selected detail is fixed height.
+- **Makers.** `PlugFold` keeps a closed flag per vendor; the heading is a full-width button with a
+  triangle and count, and the rows below it cost nothing while folded.
+- **Keyboard.** `plugins_key` (called from `key` before the clip arrows, only while the pointer is
+  over `plugins_pane_r`) walks `plugins_found_i[]`, scrolls the chosen row into view, and Enter uses
+  or opens it. The search field still owns the keys while it is active.
+- **Tests.** Found rows, filters, search, effect use/remove, instrument use/remove, drag onto a
+  header, arrows/click/double-click/Use button/Enter, and folding a maker. 936 checks pass.
+- **Weak.** A row's action buttons are small at a narrow dock width; the detail box reserves room
+  for the both-instrument-and-effect case even when it is not used. The row list is a redraw-time
+  snapshot, so a scan from a button and an arrow key in the same frame use the previous snapshot.
+
 ### 2026-12-06: Plugins in one step, and the roll hears them
 
 - **One step.** `track_instrument_choose` (`src/live.c`) takes either a scanned plugin index or

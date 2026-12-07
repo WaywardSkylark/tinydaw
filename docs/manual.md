@@ -471,11 +471,21 @@ to take it out. Click a number to type it, or drag it.
 installed: `~/.clap`, `~/.vst3`, `/usr/lib/clap` and `/usr/lib/vst3` on Linux; `Common Files\CLAP` and
 `Common Files\VST3` on Windows; and any folders in `CLAP_PATH` or `VST3_PATH`.
 
-- **The Plugins page (Ctrl+4)** is the home for them: every plugin found, with its name, format
-  (CLAP or VST3), vendor and whether this song uses it (its instrument sound, or a slot in a track's
-  or bus's rack). **Scan for plugins** looks again in the folders above, so one installed while
-  tinydaw runs shows up. A song's own plugins that aren't installed here are listed too, marked
-  "not installed".
+- **The Plugins page (Ctrl+4)** is the home for them: every plugin found is a row with its name,
+  format (CLAP or VST3), vendor and whether this song uses it (its instrument sound, or a slot in a
+  track's or bus's rack). **Scan for plugins** looks again in the folders above, so one installed
+  while tinydaw runs shows up. A song's own plugins that aren't installed here are listed too,
+  marked "not installed".
+- **Rows are actions:** click a row to select it and see what it is (instrument or effect, format,
+  maker) and its buttons. **Double-click** or **Use** puts an instrument on the selected track
+  (the same one undoable step as **Play selected track with**) or adds an effect to its rack. Drag
+  a row onto a track's name or lane to use it on that track. A plugin already on the selected track
+  shows a mark and **Open** (its own window) and **Remove** (takes it off that track). The status
+  line says what happened and where.
+- **Finding one:** the search box looks in names, makers and formats; **All / Instruments /
+  Effects** filter the list. Plugins are grouped under their maker; click the maker's heading to
+  fold or open the group. The arrow keys move through the rows, **Enter** uses the selected one,
+  and **Esc** clears the selection.
 - **Effects** appear in the rack's list as **Plugin: name (CLAP)** or **(VST3)**.
 - **Instrument sounds:** Mixer > Track > **Instrument sound** picks one for the track (a virtual
   instrument plugin, not your keyboard). It then plays the track's note clips instead of pitching a

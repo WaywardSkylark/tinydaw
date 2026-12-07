@@ -297,7 +297,7 @@ void wsp_chooser_draw(void)
     outline(m, ACCENT);
     text_center((SDL_Rect){m.x + 14, m.y + 12, m.w - 28, font_h + 8}, "Choose a workspace", HEAD);
     text_center((SDL_Rect){m.x + 14, m.y + 14 + font_h + 8, m.w - 28, font_h + 4},
-                "You can switch any time from the Windows menu, or with Ctrl+Alt+1..4.", DIM);
+                "You can switch any time from the menu (View), or with Ctrl+Alt+1..4.", DIM);
     int y = m.y + 18 + 2 * (font_h + 8);
     for (int i = 0; i < WSP_COUNT; i++) {
         wsp_choose_r[i] = (SDL_Rect){m.x + 20, y, m.w - 40, 34};

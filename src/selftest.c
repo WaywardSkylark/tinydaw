@@ -7141,9 +7141,10 @@ int selftest(void)
             has_follow |= strstr(l, "Follow the playhead") != NULL;
             has_show |= strstr(l, "Full-screen show") != NULL;
         }
-        check(menu_open && has_draw && has_roll && has_plugins && has_export && has_save && has_console && has_settings &&
-                  has_midi && has_slice && has_follow && has_show,
+        check(menu_open && has_draw && has_export && has_save && has_midi && has_slice && has_follow && has_show,
               "the menu is grouped by task, and every action that moved is still in it");
+        check(!has_roll && !has_plugins && !has_console && !has_settings && menu_nlabels <= 22,
+              "and it stays short: what the top bar and the rail offer is not repeated in it");
         lpress = 0;
         menu_open = 0;
         frame();

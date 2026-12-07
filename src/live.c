@@ -1618,18 +1618,17 @@ enum {
 void file_menu(void)
 {
     static const struct { const char *label, *keys; int act; int heading; } ITEMS[] = {
+        /* Kept short on purpose: what the top bar and the rail already offer (the piano roll, Plugins,
+         * Settings, the mixing console) is not repeated here, and Open... holds recent projects and examples. */
         {"PROJECT", NULL, -1, 1},
         {"New", "Ctrl+N", M_NEW, 0},
-        {"Browse projects...", "Ctrl+O", M_BROWSE, 0},
-        {"Open a recent project", NULL, M_RECENT, 0},
+        {"Open...", "Ctrl+O", M_BROWSE, 0},
         {"Open a file...", NULL, M_OPENFILE, 0},
-        {"Open an example song", NULL, M_EXAMPLES, 0},
         {"Save", "Ctrl+S", M_SAVE, 0},
         {"Save As...", "Ctrl+Shift+S", M_SAVEAS, 0},
         {"Recover unsaved work", NULL, M_RECOVER, 0},
         {"CREATE", NULL, -1, 1},
         {"Draw your music...", "F6", M_DRAW, 0},
-        {"Piano roll (selected clip or a new one)", NULL, M_ROLL, 0},
         {"Random song...", NULL, M_RANDOM, 0},
         {"Random songs window...", NULL, M_RANDOMGUI, 0},
         {"SONG", NULL, -1, 1},
@@ -1638,24 +1637,22 @@ void file_menu(void)
         {"Import a MIDI file...", NULL, M_MIDIIN, 0},
         {"Export MIDI...", NULL, M_MIDIOUT, 0},
         {"Export audio...", "Ctrl+E", M_EXPORT, 0},
-        {"LAYOUT", NULL, -1, 1},
-        {"Lock layout", "Ctrl+Shift+L", M_LOCK, 0},
-        {"Reset layout", NULL, M_RESET, 0},
-        {"WINDOWS", NULL, -1, 1},
-        {"Mixing console", NULL, M_CONSOLE, 0},
-        {"Plugins", "Ctrl+4", M_PLUGINS, 0},
+        {"VIEW", NULL, -1, 1},
         {"Full-screen show", "F11", M_SHOW, 0},
-        {"Settings", "Ctrl+,", M_SETTINGS, 0},
         {"Workspace: Compose", "Ctrl+Alt+1", M_WS_COMPOSE, 0},
         {"Workspace: Mix", "Ctrl+Alt+2", M_WS_MIX, 0},
         {"Workspace: Sound design", "Ctrl+Alt+3", M_WS_SOUND, 0},
         {"Workspace: Live", "Ctrl+Alt+4", M_WS_LIVE, 0},
+        {"Lock layout", "Ctrl+Shift+L", M_LOCK, 0},
+        {"Reset layout", NULL, M_RESET, 0},
+        {"", NULL, -1, 1},
         {"Quit", "Ctrl+Q", M_QUIT, 0},
     };
+    int recover = autosave_exists();            /* offered only when there is something to recover */
     int n = sizeof ITEMS / sizeof *ITEMS, heads = 0, rows = 0;
     int ws_cur = wsp_check_current();       /* a hand edit clears the tick before it is drawn */
     menu_nlabels = 0;
-    for (int i = 0; i < n; i++) heads += ITEMS[i].heading, rows += !ITEMS[i].heading;
+    for (int i = 0; i < n; i++) heads += ITEMS[i].heading, rows += !ITEMS[i].heading && (ITEMS[i].act != M_RECOVER || recover);
     int w = 336, mh = 20, ih, my = file_btn.y + file_btn.h + 2;
     int room = H - my - 6 - (font_h + 14) - 8 - heads * mh;   /* the room the items have */
     ih = rows ? room / rows : 24;
@@ -1668,9 +1665,10 @@ void file_menu(void)
     int y = m.y + 5, act = -1;
     SDL_Rect anchor = {m.x + m.w - 4, m.y + 4, 4, 4};
     for (int i = 0; i < n; i++) {
+        if (ITEMS[i].act == M_RECOVER && !recover) continue;
         if (ITEMS[i].heading) {
             line(m.x + 10, y + mh / 2, m.x + w - 10, y + mh / 2, LINE);
-            fill((SDL_Rect){m.x + 10, y, text_w(ITEMS[i].label) + 8, mh}, PANEL);
+            if (ITEMS[i].label[0]) fill((SDL_Rect){m.x + 10, y, text_w(ITEMS[i].label) + 8, mh}, PANEL);
             text(m.x + 14, y + (mh - font_h) / 2, ITEMS[i].label, DIM);
             y += mh;
             continue;
@@ -1682,8 +1680,7 @@ void file_menu(void)
             label = ticked;
         }
         if (menu_nlabels < 64) snprintf(menu_labels[menu_nlabels++], sizeof menu_labels[0], "%.63s", label);
-        int enabled = ITEMS[i].act != M_RECOVER || autosave_exists();
-        if (menu_item((SDL_Rect){m.x + 1, y, w - 2, ih}, label, ITEMS[i].keys, enabled)) {
+        if (menu_item((SDL_Rect){m.x + 1, y, w - 2, ih}, label, ITEMS[i].keys, 1)) {
             act = ITEMS[i].act;
             anchor = (SDL_Rect){m.x + m.w - 4, y, 4, 4};
         }

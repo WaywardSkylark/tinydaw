@@ -22,7 +22,7 @@ Everything tinydaw does, panel by panel. New here? Start with [Your first minute
 
 ## Your first minute
 
-1. **Hear an example:** ☰ > **Open an example song**, then press **Space**. It opens as a copy,
+1. **Hear an example:** ☰ > **Open...**, the **Examples** tab, then press **Space**. It opens as a copy,
    so change anything.
 2. **Start your own:** ☰ > **New**. In **Create > Beats**, pick a **Style** and press
    **Place on new row(s)**.
@@ -36,7 +36,7 @@ Hold the mouse over anything to see what it does. Settings > **Keys** lists ever
 
 ## Finding your way around
 
-- **Top bar:** the ☰ menu (grouped by task: Project, Create, Song, Windows); undo and redo; **Save**
+- **Top bar:** the ☰ menu (grouped by task: Project, Create, Song, View); undo and redo; **Save**
   and **Export**; play and loop; **Roll** for the piano roll; tempo, time signature, Snap and the
   metronome (whose arrow also has tuning A4 and tempo changes); where you are in the song; and the
   master level.
@@ -72,7 +72,7 @@ window and it docks again. Drag the bars between docks to resize them: they stop
 **Lock layout** (Ctrl+Shift+L) stops accidental drags, and **Reset layout** puts the default back. A page you close
 comes back from the rail.
 
-Four presets set the whole arrangement at once, from the ☰ menu (> Windows) or Ctrl+Alt+1..4. **Compose** is the
+Four presets set the whole arrangement at once, from the ☰ menu (> View) or Ctrl+Alt+1..4. **Compose** is the
 default: Create on the left, Theory and the Inspector on the right. **Mix** gives the mixer the wider left dock.
 **Sound design** puts Create on the left, Plugins and the Inspector on the right and Pads along the bottom. **Live**
 puts Pads on the left, the session view in the centre and Drums along the bottom. Changing the layout by hand clears
@@ -588,14 +588,14 @@ Pads play through their track's effects.
 
 ## Saving and exporting
 
-**Finding a project.** **☰ > Browse projects** (Ctrl+O) shows your projects as cards: a picture of
+**Finding a project.** **☰ > Open...** (Ctrl+O) shows your projects as cards: a picture of
 the first 16 bars (each track's clips, the sections along the top), the tempo, key, length and track
 count, when it was last changed, and its tags. **Recent** has the ones you opened or saved lately,
 **My projects** everything in Music/tinydaw (and the folders in it), newest first, and **Examples** the
 example songs. Type to search names and tags, click a tag at the top to see only projects with it, and
 click a card to open it. **Tags** on a card adds words to find it by (lo-fi, demo, finished...); they're
 kept in the project file. **Another file...** opens one from anywhere with your system's dialog, and
-**☰ > Open a recent project** lists the latest few.
+Its **Recent** tab lists the latest few, and **Examples** the example songs.
 
 Projects are small `.tdaw` files, saved in `Music/tinydaw` by default. They store how each sound was
 made rather than the audio, so they open at full quality at any sample rate. Imported audio files

@@ -7889,6 +7889,17 @@ int selftest(void)
         sim(synth_enable_r.x + synth_enable_r.w / 2, synth_enable_r.y + synth_enable_r.h / 2, 1, 0, 0, 0);
         sim(synth_enable_r.x + synth_enable_r.w / 2, synth_enable_r.y + synth_enable_r.h / 2, 0, 1, 0, 0);
         check(P.tracks[t].synth, "the top strip's button puts the Synth on the track in one step");
+        int play0 = P.playing, loop0 = P.loop;
+        sim(synth_play_r.x + synth_play_r.w / 2, synth_play_r.y + synth_play_r.h / 2, 1, 0, 0, 0);
+        sim(synth_play_r.x + synth_play_r.w / 2, synth_play_r.y + synth_play_r.h / 2, 0, 1, 0, 0);
+        check(P.playing && !play0 && synth_play_r.w > 0, "Play track starts the song's transport");
+        sim(synth_stop_r.x + synth_stop_r.w / 2, synth_stop_r.y + synth_stop_r.h / 2, 1, 0, 0, 0);
+        sim(synth_stop_r.x + synth_stop_r.w / 2, synth_stop_r.y + synth_stop_r.h / 2, 0, 1, 0, 0);
+        check(!P.playing, "Stop stops the song's transport");
+        sim(synth_loop_r.x + synth_loop_r.w / 2, synth_loop_r.y + synth_loop_r.h / 2, 1, 0, 0, 0);
+        sim(synth_loop_r.x + synth_loop_r.w / 2, synth_loop_r.y + synth_loop_r.h / 2, 0, 1, 0, 0);
+        check(P.loop != loop0, "Loop is the same loop state as the top bar");
+        P.loop = loop0;
         sim(synth_start_r.x + synth_start_r.w / 2, synth_start_r.y + synth_start_r.h / 2, 1, 0, 0, 0);
         sim(synth_start_r.x + synth_start_r.w / 2, synth_start_r.y + synth_start_r.h / 2, 0, 1, 0, 0);
         check(P.tracks[t].synth_sound.patch.wave == SW_SAW &&
@@ -7992,6 +8003,26 @@ int selftest(void)
         ws_sync();
         layout();
         frame();
+
+        /* A: the docked Notes fold and C: Draw notes creates and opens one clip in one undo step */
+        frame();
+        int c0 = P.nclips, u0 = nundo;
+        check(synth_notes_open && synth_mini_r.w > 0 && synth_draw_top_r.w > 0,
+              "the docked Synth page shows its Notes section and a Draw notes action");
+        sim(synth_draw_top_r.x + synth_draw_top_r.w / 2, synth_draw_top_r.y + synth_draw_top_r.h / 2, 1, 0, 0, 0);
+        sim(synth_draw_top_r.x + synth_draw_top_r.w / 2, synth_draw_top_r.y + synth_draw_top_r.h / 2, 0, 1, 0, 0);
+        check(P.nclips == c0 + 1 && roll_clip >= 0 && nundo == u0 + 1,
+              "Draw notes makes a note clip and opens the roll in one undo step");
+        int rc = roll_clip;
+        if (rc >= 0) note_add(P.clips[rc].pattern, 60, 0, beat_frames() / 2, 0.8f);
+        roll_close();
+        frame();
+        pane_pop_open(RI_SYNTH);
+        pane_pops_frame();
+        check(pops[POP_SYNTH].win && synth_mini_r.w > 0 && synth_mini_key_r[0].w > 0 && synth_open_roll_r.w > 0,
+              "the Synth pop-out shows the real mini roll, Open roll and the two-octave keyboard");
+        pop_close(POP_SYNTH);
+        pane_pops_frame();
         new_project();
     }
 

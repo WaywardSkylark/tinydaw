@@ -407,6 +407,30 @@ void midi_export(const char *path)
     mf_free(&f);
 }
 
+/* C: make or find a note clip on track `t` at the playhead's bar, then open the full roll on it.
+ * The creation is one history step; opening an existing clip changes nothing. */
+int roll_draw_notes(int t)
+{
+    if (t < 0 || t >= P.ntracks) t = sel_track >= 0 && sel_track < P.ntracks ? sel_track : 0;
+    if (t < 0 || t >= P.ntracks) return -1;
+    long at = bar_floor(P.playhead);
+    for (int c = 0; c < P.nclips; c++)
+        if (P.clips[c].track == t && P.clips[c].pattern > 0 && bar_floor(P.clips[c].start) == at) {
+            roll_open(c);
+            sel_only(c);
+            return c;
+        }
+    int c = new_note_clip(t, at);
+    if (c < 0) {
+        status("Couldn't make a note clip: the library is full");
+        return -1;
+    }
+    history_check();
+    status("New note clip on %s at bar %d: draw notes in the piano roll", P.tracks[t].name,
+           (int)meter_bars(&P, at) + 1);
+    return c;
+}
+
 int new_note_clip(int t, long at)        /* an empty one-bar note clip, opened in the roll */
 {
     at = bar_floor(at);

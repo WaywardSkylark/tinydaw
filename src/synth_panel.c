@@ -19,7 +19,10 @@ int synth_knob_focus = -1;
 int synth_knob_count;
 SDL_Rect synth_knob_cells[SYNTH_KNOBS];
 SDL_Rect synth_enable_r, synth_start_r, synth_keep_r, synth_simple_r, synth_full_r, synth_genre_r, synth_preset_r,
-         synth_note_r, synth_len_r, synth_keep_go_r;
+         synth_note_r, synth_len_r, synth_keep_go_r, synth_play_r, synth_stop_r, synth_loop_r, synth_hear_r,
+         synth_mini_r, synth_open_roll_r, synth_draw_notes_r, synth_draw_top_r, synth_mini_key_r[24];
+int synth_notes_open = 1;
+static int synth_mini_key = -1;
 
 enum { KV_HZ, KV_MS, KV_PCT, KV_SEMI, KV_CENTS, KV_RATIO, KV_OCT, KV_INT, KV_NUM, KV_CHOICE };
 
@@ -453,7 +456,7 @@ static void track_synth_button(Track *tr, int t, SDL_Rect r)
 /* Hold to hear the sound at its Note. shortcut: if the page closes while it is held the note rings on
  * until the track's next note-off; upgrade if anyone meets it. */
 static int play_note = -1, play_track;
-static void play_button(Track *tr, int t, SDL_Rect r)
+static void hear_button(Track *tr, int t, SDL_Rect r)
 {
     if (play_note >= 0 && !ldown) {
         LOCK();
@@ -471,8 +474,216 @@ static void play_button(Track *tr, int t, SDL_Rect r)
             UNLOCK();
         }
     }
-    button(r, "Play", play_note >= 0);
-    tip(r, "Hold to hear the sound at its Note. Notes in the track's clips, MIDI and the piano roll play it too");
+    char hn[32], nn[16];
+    int shown_note = tr->synth_sound.note;
+    if (!tr->synth && (shown_note < 12 || shown_note > 108)) shown_note = 60;
+    note_name(shown_note, nn, sizeof nn);
+    snprintf(hn, sizeof hn, "Hear %s", nn);
+    button(r, hn, play_note >= 0);
+    tip(r, "Hold to hear the patch at its Note. Notes in the track's clips, MIDI and the piano roll play it too");
+}
+
+/* The real transport for the song, the same state as the top bar: Play track starts it, Stop
+ * stops it, Loop turns the loop region on or off. */
+static void transport_row(int x, int y, int w, int t)
+{
+    int one = w >= 560;
+    int pw = 96, sw = 56, lw = 56, gap = 4;
+    if (one) {
+        synth_play_r = (SDL_Rect){x, y, pw, 26};
+        synth_stop_r = (SDL_Rect){x + pw + gap, y, sw, 26};
+        synth_loop_r = (SDL_Rect){x + pw + gap + sw + gap, y, lw, 26};
+    } else {
+        synth_play_r = (SDL_Rect){x, y, 88, 26};
+        synth_stop_r = (SDL_Rect){x + 92, y, 52, 26};
+        synth_loop_r = (SDL_Rect){x + 148, y, 52, 26};
+    }
+    if (button(synth_play_r, P.playing ? "Playing" : "Play track", P.playing)) {
+        if (!P.playing) toggle_play();
+    }
+    tip(synth_play_r, "Start the song's transport at the playhead (the top bar's Play)");
+    if (button(synth_stop_r, "Stop", P.playing)) {
+        if (P.playing) toggle_play();
+    }
+    tip(synth_stop_r, "Stop the song's transport (the top bar's Stop)");
+    if (button(synth_loop_r, "Loop", P.loop)) toggle_loop();
+    tip(synth_loop_r, "Loop the song's loop region (the top bar's Loop)");
+    if (one) {
+        int nx = synth_loop_r.x + lw + 16;
+        synth_note_r = (SDL_Rect){nx, y, 112, 26};
+        int note = P.tracks[t].synth_sound.note;
+        if (!P.tracks[t].synth_sound.seconds && (note < 12 || note > 108)) note = 60;
+        note_number(synth_note_r, "Note", &note);
+        if (note != P.tracks[t].synth_sound.note) {
+            LOCK();
+            P.tracks[t].synth_sound.note = note;
+            UNLOCK();
+        }
+        synth_hear_r = (SDL_Rect){nx + 118, y, 92, 26};
+    } else {
+        synth_note_r = (SDL_Rect){x, y + 32, 92, 26};
+        int note = P.tracks[t].synth_sound.note;
+        if (!P.tracks[t].synth_sound.seconds && (note < 12 || note > 108)) note = 60;
+        note_number(synth_note_r, "Note", &note);
+        if (note != P.tracks[t].synth_sound.note) {
+            LOCK();
+            P.tracks[t].synth_sound.note = note;
+            UNLOCK();
+        }
+        synth_hear_r = (SDL_Rect){x + 96, y + 32, 78, 26};
+    }
+    hear_button(&P.tracks[t], t, synth_hear_r);
+    if (one) {
+        synth_draw_top_r = (SDL_Rect){synth_hear_r.x + 98, y, 104, 26};
+    } else {
+        synth_draw_top_r = (SDL_Rect){x + 178, y + 32, w - 178, 26};
+    }
+    if (button(synth_draw_top_r, "Draw notes", 0)) roll_draw_notes(t);
+    tip(synth_draw_top_r, "Make or open a note clip on this track at the playhead's bar, and open the piano roll");
+}
+
+
+/* The clip the mini roll follows: the one in the roll if it belongs to this track, else the one
+ * under the playhead, else the track's first note clip. */
+static int synth_mini_clip(int t)
+{
+    if (roll_clip >= 0 && roll_clip < P.nclips && P.clips[roll_clip].track == t && P.clips[roll_clip].pattern > 0)
+        return roll_clip;
+    for (int c = 0; c < P.nclips; c++)
+        if (P.clips[c].track == t && P.clips[c].pattern > 0 &&
+            P.playhead >= P.clips[c].start && P.playhead < P.clips[c].start + P.clips[c].length)
+            return c;
+    for (int c = 0; c < P.nclips; c++)
+        if (P.clips[c].track == t && P.clips[c].pattern > 0) return c;
+    return -1;
+}
+
+static int synth_pattern_notes(int pat)
+{
+    if (pat <= 0) return 0;
+    int n = 0;
+    for (int i = 0; i < P.nnotes; i++) n += P.notes[i].pattern == pat;
+    return n;
+}
+
+static int synth_track_notes(int t)
+{
+    for (int c = 0; c < P.nclips; c++)
+        if (P.clips[c].track == t && P.clips[c].pattern > 0 && synth_pattern_notes(P.clips[c].pattern) > 0) return 1;
+    return 0;
+}
+
+/* The mini piano roll: read-only, straight from the project's clips/notes and the real playhead.
+ * It is deliberately not a second note model: edits in the full roll and the transport show here
+ * on the next frame. */
+static void synth_mini_draw(int x, int y, int w, int h, int t, int pop)
+{
+    SDL_Rect box = {x, y, w, h};
+    synth_mini_r = box;
+    fill(box, tone(PANEL, 0.9f));
+    outline(box, LINE);
+    text(x + 8, y + 5, "NOTES", DIM);
+    int c = synth_mini_clip(t);
+    int has = synth_track_notes(t);
+    if (!has) {
+        text(x + 8, y + 12 + font_h, "No notes on this track", DIM);
+        synth_open_roll_r = (SDL_Rect){0, 0, 0, 0};
+        synth_draw_notes_r = (SDL_Rect){x + 8, y + h - 36, 120, 26};
+        if (button(synth_draw_notes_r, "Draw notes", 0)) roll_draw_notes(t);
+        return;
+    }
+    synth_draw_notes_r = (SDL_Rect){0, 0, 0, 0};
+    synth_open_roll_r = (SDL_Rect){x + w - 100, y + 4, 92, 24};
+    if (button(synth_open_roll_r, "Open roll", 0) && c >= 0) roll_open(c);
+    int top = y + 30, rh = h - (pop ? 74 : 34);
+    if (rh < 20) rh = 20;
+    SDL_Rect rr = {x + 8, top, w - 16, rh};
+    fill(rr, tone(BG, 1.12f));
+    long ws = bar_floor(P.clips[c >= 0 ? c : 0].start), we = ws + 4 * bar_len_at(ws);
+    if (we <= ws) we = ws + 4 * beat_frames();
+    int lo = 127, hi = 0;
+    for (int k = 0; k < P.nclips; k++) {
+        const Clip *cl = &P.clips[k];
+        if (cl->track != t || cl->pattern <= 0 || cl->start + cl->length <= ws || cl->start >= we) continue;
+        for (int i = 0; i < P.nnotes; i++)
+            if (P.notes[i].pattern == cl->pattern) {
+                if (P.notes[i].note < lo) lo = P.notes[i].note;
+                if (P.notes[i].note > hi) hi = P.notes[i].note;
+            }
+    }
+    if (hi < lo) { lo = 48; hi = 72; }
+    lo -= 2; hi += 2;
+    if (hi - lo < 8) { lo -= 4; hi += 4; }
+    for (int b = 1; b < 4; b++) {
+        int bx = rr.x + (int)((double)(b * (we - ws) / 4) * rr.w / (we - ws));
+        line(bx, rr.y, bx, rr.y + rr.h - 1, tone(LINE, 0.8f));
+    }
+    for (int k = 0; k < P.nclips; k++) {
+        const Clip *cl = &P.clips[k];
+        if (cl->track != t || cl->pattern <= 0 || cl->start + cl->length <= ws || cl->start >= we) continue;
+        fill((SDL_Rect){rr.x + (int)((double)(cl->start - ws) * rr.w / (we - ws)), rr.y,
+                        (int)((double)cl->length * rr.w / (we - ws)) + 1, rr.h}, alpha(TRACK_COL[t], 20));
+        for (int i = 0; i < P.nnotes; i++) {
+            const Note *n = &P.notes[i];
+            if (n->pattern != cl->pattern) continue;
+            long a = cl->start + n->start - cl->offset;
+            if (a + n->length <= ws || a >= we) continue;
+            int nx = rr.x + (int)((double)(a - ws) * rr.w / (we - ws));
+            int nw2 = (int)((double)n->length * rr.w / (we - ws));
+            if (nw2 < 2) nw2 = 2;
+            int ny = rr.y + (int)((double)(hi - n->note) * (rr.h - 4) / (hi - lo));
+            int nh = (rr.h - 4) / (hi - lo + 1);
+            if (nh < 2) nh = 2;
+            fill((SDL_Rect){nx, ny, nw2, nh}, TRACK_COL[t]);
+            outline((SDL_Rect){nx, ny, nw2, nh}, tone(TRACK_COL[t], 1.3f));
+        }
+    }
+    if (P.playhead >= ws && P.playhead < we) {
+        int px = rr.x + (int)((double)(P.playhead - ws) * rr.w / (we - ws));
+        line(px, rr.y, px, rr.y + rr.h - 1, HEAD);
+        fill((SDL_Rect){px, rr.y, 2, 4}, HEAD);
+    }
+}
+
+/* Two octaves, C3-B4, hold to play through the same synth_live_note path as MIDI and the roll. */
+static void synth_mini_keyboard(int x, int y, int w, int t)
+{
+    int kw = w / 24;
+    if (kw < 6) kw = 6;
+    if (synth_mini_key >= 0 && !ldown) {
+        LOCK();
+        synth_live_note(MX, &P, t, synth_mini_key, 0, 0);
+        UNLOCK();
+        synth_mini_key = -1;
+    }
+    for (int i = 0; i < 24; i++) {
+        int note = 48 + i;
+        SDL_Rect r = {x + i * kw, y, kw, 32};
+        synth_mini_key_r[i] = r;
+        int black = note % 12 == 1 || note % 12 == 3 || note % 12 == 6 || note % 12 == 8 || note % 12 == 10;
+        fill(r, black ? tone(PANEL3, 0.65f) : tone(PANEL2, 1.25f));
+        outline(r, LINE);
+        if (note % 12 == 0) {
+            char nn[8];
+            note_name(note, nn, sizeof nn);
+            text_center((SDL_Rect){r.x, r.y + 18, r.w, 14}, nn, DIM);
+        }
+        if (lpress && hit(r)) {
+            if (synth_mini_key >= 0) {
+                LOCK();
+                synth_live_note(MX, &P, t, synth_mini_key, 0, 0);
+                UNLOCK();
+            }
+            if (!P.tracks[t].synth) status("Press \"Play this track with the Synth\" first: the keyboard plays that Synth");
+            else {
+                synth_mini_key = note;
+                LOCK();
+                synth_live_note(MX, &P, t, note, 0.8f, 1);
+                UNLOCK();
+            }
+            lpress = 0;
+        }
+    }
 }
 
 void synth_pane(void)
@@ -525,12 +736,10 @@ void synth_pane(void)
         }
         tip(synth_simple_r, "Five friendly sliders for the same sound");
         tip(synth_full_r, "Every knob of the synthesizer");
-        play_button(tr, t, (SDL_Rect){bx + 140, y, 60, 26});
         meter_draw((SDL_Rect){x + w - 124, y + 6, 120, 13}, &track_meter[t], 0);
         y += 34;
     } else {
         text_clip((SDL_Rect){x, y + 5, w - 140, font_h + 2}, x, y + 5, buf, TEXT);
-        play_button(tr, t, (SDL_Rect){x + w - 132, y, 52, 26});
         meter_draw((SDL_Rect){x + w - 74, y + 6, 70, 13}, &track_meter[t], 0);
         y += 32;
         track_synth_button(tr, t, (SDL_Rect){x, y, w, 26});
@@ -564,6 +773,8 @@ void synth_pane(void)
         tip(synth_keep_r, "Keep as a library sound: renders this patch at the note and length below");
         y += 32;
     }
+    transport_row(x, y, w, t);
+    y += w >= 560 ? 34 : 66;
 
     /* the preset picker: the Generator's presets, filtered by genre */
     {
@@ -609,29 +820,21 @@ void synth_pane(void)
                 history_check();
             }
             tip(synth_start_r, "Forget the preset: a simple saw to build a sound from");
-            int kw = text_w("Keep as a library sound") + 20, need = 112 + 6 + 130 + 6 + kw;
+            int kw = text_w("Keep as a library sound") + 20, need = 130 + 6 + kw;
             bx += 100 + 28;
             if (bx + need > x + w) {             /* no room beside the presets: the Keep group takes its own row */
                 bx = x;
                 y += 32;
             } else bx = x + w - need;            /* at the right edge, apart from the presets */
             double secs = snd->seconds;
-            int note = snd->note;
-            synth_note_r = (SDL_Rect){bx, y, 112, 26};
-            note_number(synth_note_r, "Note", &note);
-            if (note != snd->note) {
-                LOCK();
-                snd->note = note;
-                UNLOCK();
-            }
-            synth_len_r = (SDL_Rect){bx + 118, y, 130, 26};
+            synth_len_r = (SDL_Rect){bx, y, 130, 26};
             number(synth_len_r, "Length", &secs, 0.1, 30, 0.1, "%.2f s");
             if (secs != snd->seconds) {
                 LOCK();
                 snd->seconds = secs;
                 UNLOCK();
             }
-            synth_keep_r = (SDL_Rect){bx + 254, y, kw, 26};
+            synth_keep_r = (SDL_Rect){bx + 136, y, kw, 26};
             if (button(synth_keep_r, "Keep as a library sound", 0)) keep_library(snd, tr->name);
             tip(synth_keep_r, "Renders this sound at that note and length into the library, for pads and clips");
             if (synth_keep_r.x + synth_keep_r.w + 8 + 132 <= x + w)
@@ -662,23 +865,15 @@ void synth_pane(void)
             y += 32;
             if (keep_open) {
                 double secs = snd->seconds;
-                int note = snd->note;
-                int nw = (w - 12) / 3;
-                synth_note_r = (SDL_Rect){x, y, nw, 26};
-                note_number(synth_note_r, "Note", &note);
-                if (note != snd->note) {
-                    LOCK();
-                    snd->note = note;
-                    UNLOCK();
-                }
-                synth_len_r = (SDL_Rect){x + nw + 4, y, nw, 26};
+                int lw = (w - 8) / 2;
+                synth_len_r = (SDL_Rect){x, y, lw, 26};
                 number(synth_len_r, "Len", &secs, 0.1, 30, 0.1, "%.2f s");
                 if (secs != snd->seconds) {
                     LOCK();
                     snd->seconds = secs;
                     UNLOCK();
                 }
-                synth_keep_go_r = (SDL_Rect){x + 2 * (nw + 4), y, w - 2 * (nw + 4), 26};
+                synth_keep_go_r = (SDL_Rect){x + lw + 8, y, w - lw - 8, 26};
                 if (button(synth_keep_go_r, "Keep it", 0)) {
                     keep_library(snd, tr->name);
                     keep_open = 0;
@@ -738,6 +933,29 @@ void synth_pane(void)
             if (sh > row_h) row_h = sh;
         }
         synth_content_h = sy + row_h - (body_top - synth_scroll) + 8;
+    }
+
+    /* The mini roll lives under the sections: always open in the pop-out, foldable in the dock.
+     * It reads the project's note clips and playhead; it never owns a second copy of either. */
+    int pop = pass_pop == POP_SYNTH;
+    int notes_y = body_top - synth_scroll + synth_content_h + 4;
+    if (!pop) {
+        SDL_Rect nh = {x, notes_y, w - 8, 26};
+        fill(nh, tone(PANEL2, 1.05f));
+        outline(nh, LINE);
+        if (button(nh, synth_notes_open ? "Notes  v" : "Notes  >", synth_notes_open)) synth_notes_open = !synth_notes_open;
+        tip(nh, "The selected track's note clips, with the playhead; Open roll edits them");
+        notes_y += 28;
+        synth_content_h += 28;
+    }
+    if (pop || synth_notes_open) {
+        int mh = pop ? 100 : 140;
+        synth_mini_draw(x, notes_y, w - 8, mh, t, pop);
+        synth_content_h += mh + 6;
+        if (pop) {
+            synth_mini_keyboard(x, notes_y + mh + 2, w - 8, t);
+            synth_content_h += 50;
+        }
     }
     SDL_RenderSetClipRect(ren, NULL);
     if (synth_content_h > view_h) {

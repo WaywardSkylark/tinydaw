@@ -424,7 +424,7 @@ extern int plugins_found_i[512], plugins_found_n;
 extern SDL_Rect plugins_found_r[512];
 extern SDL_Rect plugins_group_r[256];
 extern int plugins_group_n;
-extern SDL_Rect plugins_pane_r;
+extern SDL_Rect plugins_pane_r, plugins_draw_notes_r;
 int plugins_use_on_track(int pi, int track);   /* one undoable step, instrument or effect */
 int plugins_add_effect(int pi, int track);
 int plugins_remove_from_track(int pi, int track);
@@ -1135,8 +1135,10 @@ void synth_panel_select_preset(int preset);
 extern int synth_knob_count;
 extern SDL_Rect synth_knob_cells[SYNTH_PANEL_KNOBS];
 extern SDL_Rect synth_enable_r, synth_start_r, synth_keep_r, synth_simple_r, synth_full_r, synth_genre_r,
-                synth_preset_r, synth_note_r, synth_len_r, synth_keep_go_r;
-extern SDL_Rect create_draw_r;   /* Create's Draw your music button (for the self-test) */
+                synth_preset_r, synth_note_r, synth_len_r, synth_keep_go_r, synth_play_r, synth_stop_r, synth_loop_r,
+                synth_hear_r, synth_mini_r, synth_open_roll_r, synth_draw_notes_r, synth_draw_top_r, synth_mini_key_r[24];
+extern int synth_notes_open;
+extern SDL_Rect create_draw_r, create_tab_r[5];   /* Create's Draw your music button (for the self-test) */
 void plugins_pane(void);
 int plugins_content(int x, int y, int w);
 extern SDL_Rect plugins_scan_r;
@@ -1189,6 +1191,7 @@ void meter_from_file(const MfFile *f);
 void midi_import(const char *path);
 void midi_export(const char *path);
 int new_note_clip(int t, long at);
+int roll_draw_notes(int t);       /* C: make/find a note clip at the playhead bar and open the roll */
 void roll_drag(void);
 void roll_drag_end(void);
 int roll_key(SDL_Keysym k);

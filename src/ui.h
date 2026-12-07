@@ -1172,6 +1172,7 @@ void roll_toggle(void);          /* the top bar's Roll: open the roll, or close 
 void roll_quiet(void);
 void roll_close(void);
 void roll_hear(int note);
+extern SDL_Rect roll_quantize_r, roll_humanize_r, roll_done_r;
 void roll_check(void);
 long roll_origin(void);
 SDL_Rect note_rect(int i);

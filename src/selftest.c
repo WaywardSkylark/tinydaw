@@ -1736,6 +1736,11 @@ int selftest(void)
         P.inst_sample = inst0;
         check(c >= 0 && P.clips[c].pattern > 0 && P.clips[c].start == at && P.clips[c].length == bar && roll_clip == c,
               "a new note clip is one bar, on the bar, and opens in the piano roll");
+        frame();
+        check(roll_quantize_r.w > 0 && roll_done_r.w > 0 &&
+                  roll_quantize_r.x + roll_quantize_r.w <= L.right && roll_done_r.x + roll_done_r.w <= L.right &&
+                  roll_quantize_r.y >= L.top && roll_quantize_r.y + roll_quantize_r.h <= L.top + (roll_quantize_r.y > L.top + 40 ? 76 : 40),
+              "the piano roll toolbar keeps Quantize and Done inside the bar");
         int pat = P.clips[c].pattern, root = P.clips[c].root;
         note_add(pat, root, 0, bf, 0.8f);
         int hi = note_add(pat, root + 12, 2 * bf, bf, 0.8f);

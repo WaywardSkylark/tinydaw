@@ -635,6 +635,8 @@ void tl_grid_fn(int x, int bar, int kind, int labelled, void *ud)
     }
 }
 
+SDL_Rect roll_quantize_r, roll_humanize_r, roll_done_r;
+
 void piano_roll(void)
 {
     Clip *c = &P.clips[roll_clip];
@@ -684,14 +686,22 @@ void piano_roll(void)
         UNLOCK();
     }
     x += 112;
+    int qrow = x + 202 > L.right - 96;           /* the toolbar wraps before Done */
+    if (qrow) {
+        fill((SDL_Rect){x0, top + 40, L.right - x0, 36}, PANEL);
+        line(x0, top + 75, L.right, top + 75, LINE);
+    }
     {                                           /* tidy the timing, or loosen it */
         int sel = nsel_count();
-        if (button((SDL_Rect){x, by, 92, bh}, "Quantize", 0)) {
+        int qx = qrow ? x0 + 12 : x, qy = qrow ? top + 46 : by;
+        roll_quantize_r = (SDL_Rect){qx, qy, 92, bh};
+        if (button(roll_quantize_r, "Quantize", 0)) {
             int q = notes_quantize(roll_pattern, roll_origin(), sel ? nsel : NULL, quant_grid(), 1.0);
             status("Quantized %d note%s to %s (Snap sets the grid)", q, q == 1 ? "" : "s",
                    snap_frames() ? SNAP_NAMES[snap_i] : "1/16");
         }
-        if (button((SDL_Rect){x + 98, by, 96, bh}, "Humanize", 0)) {
+        roll_humanize_r = (SDL_Rect){qx + 98, qy, 96, bh};
+        if (button(roll_humanize_r, "Humanize", 0)) {
             int q = notes_humanize(roll_pattern, sel ? nsel : NULL, 12);
             roll_fit_clip();
             status("Humanized %d note%s: a little looser in time and touch (again for more)", q, q == 1 ? "" : "s");
@@ -704,13 +714,14 @@ void piano_roll(void)
         snprintf(buf, sizeof buf, "Shared by %d: make unique", shared);
         if (button((SDL_Rect){x, by, text_w(buf) + 20, bh}, buf, 0)) roll_make_unique();
     }
-    if (button((SDL_Rect){L.right - 96, by, 84, bh}, "Done", 1)) {
+    roll_done_r = (SDL_Rect){L.right - 96, by, 84, bh};
+    if (button(roll_done_r, "Done", 1)) {
         roll_close();
         return;
     }
 
     /* areas: the arrange view's ruler, the fade lane above the velocity lane, then the keys */
-    roll_ruler = (SDL_Rect){L.tl_x, top + 40, L.right - L.tl_x, L.ruler};
+    roll_ruler = (SDL_Rect){L.tl_x, top + (qrow ? 76 : 40), L.right - L.tl_x, L.ruler};
     int vh = 76, fh = 64;
     roll_vel = (SDL_Rect){L.tl_x, bottom - vh, L.right - L.tl_x, vh};
     roll_fade = (SDL_Rect){L.tl_x, roll_vel.y - fh, L.right - L.tl_x, fh};

@@ -91,7 +91,7 @@ Generator's offline synth first had to become a voice a track can play live.
   `setnotes` and plays the header (first note). `Keep as sounds` sits in Mixer > Track > Instrument
   sound with Low/High/Every/Length fields.
 - **Weak.** A set's plugin WAVs live beside the song's library, not inside the `.tdaw`, so moving a
-  only-project folder elsewhere loses them (like an imported sound). A set has at most 64 notes; the
+  project folder elsewhere loses them (like an imported sound). A set has at most 64 notes; the
   UI defaults to C2-C6 every 3 semitones. The set header is the first note, so a library preview hears
   that one note. `keep_sounds` runs on the UI thread and can take a moment for a large range; there is
   no progress bar. Note pads are always held; the mode buttons are hidden for them.

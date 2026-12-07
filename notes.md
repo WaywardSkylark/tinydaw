@@ -23,6 +23,9 @@ way they are.
   note patterns, automation and the session row; delete asks first and removes clips, automation
   and the session row. All are one undo step. `project_duplicate_track`/`project_delete_track` live
   in `roll.c` beside the header code; `track_delete_pending` draws a modal.
+  **Duplicate and Delete are written but NOT on the menu** (`track_menu` shows two entries): they
+  do not yet renumber drum patterns, voices, the mixer's per-track state, plugin panels or macros,
+  and they change the project without the audio lock.
 - **G, Session.** The empty scene header has a primary **Make scenes from sections** button and a
   one-line explanation; `sess_from_sections()` still does the work.
 - **H, Examples.** An empty timeline shows **Open an example**, which opens the browser's Examples

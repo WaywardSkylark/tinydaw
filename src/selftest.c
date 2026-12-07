@@ -6699,8 +6699,8 @@ int selftest(void)
             has_del |= !strncmp(cm.label[i], "Delete track", 12);
         }
         cm.open = 0;
-        check(has_instrument && has_rename && has_dup && has_del,
-              "the track menu has its instrument, Rename, Duplicate and Delete");
+        check(has_instrument && has_rename && !has_dup && !has_del,
+              "the track menu has its instrument and Rename; Duplicate and Delete are not offered yet");
 
         int nt0 = P.ntracks, nc0 = P.nclips;
         int dup = project_duplicate_track(&P, 0);

@@ -4832,7 +4832,11 @@ void track_menu(int track)
     const char *labels[4] = {lab[0], "Rename track", "Duplicate track", "Delete track..."};
     const int acts[4] = {TRA_INSTRUMENT, TRA_RENAME, TRA_DUPLICATE, TRA_DELETE};
     const int en[4] = {1, 1, P.ntracks < MAX_TRACKS, P.ntracks > 1};
-    cm_open_list(CM_TRACKMENU, track, labels, acts, en, 4);
+    /* Duplicate and Delete stay off the menu until they renumber everything that stores a track
+     * number (drum patterns, voices, the mixer's per-track state, plugin panels, macros) under the
+     * audio lock: today they would leave those pointing at the wrong track. */
+    (void)en;
+    cm_open_list(CM_TRACKMENU, track, labels, acts, en, 2);
 }
 
 /* a track's instrument: a plugin that plays its note clips (and the keyboard, on the instrument track) */

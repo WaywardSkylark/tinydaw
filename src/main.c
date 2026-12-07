@@ -333,6 +333,8 @@ int main(int argc, char **argv)
             pad_flash[5] = SDL_GetTicks();
             pads_scroll = atoi(getenv("TINYDAW_SHOT_PADS"));
             pads_content_h = 2000;
+            ws.splitB = 0.55f;                    /* the default bottom dock is too short to show a page */
+            layout();
         }
         if (getenv("TINYDAW_SHOT_MENU")) menu_open = 1;
         if (getenv("TINYDAW_SHOT_LIGHT")) theme_apply(atoi(getenv("TINYDAW_SHOT_LIGHT")));   /* 1 light, 3-5 the others */
@@ -392,6 +394,11 @@ int main(int argc, char **argv)
         }
         if (getenv("TINYDAW_SHOT_SESSION")) {    /* scenes from sections, slots playing: 1 the session view, 2 the timeline */
             session_view = atoi(getenv("TINYDAW_SHOT_SESSION")) != 2;
+            if (!P.nsections && strcmp(getenv("TINYDAW_SHOT_SESSION"), "empty") != 0) {
+                sec_add(0, 8, "Intro");
+                sec_add(8, 8, "Verse");
+                sec_add(16, 8, "Chorus");
+            }
             if (!P.nscenes) sess_from_sections();
             P.playing = 1;
             for (int t = 0; t < P.ntracks && t < 3; t++)
@@ -651,6 +658,15 @@ int main(int argc, char **argv)
             layout();
         }
         frame();
+        if (getenv("TINYDAW_SHOT_SYNTHNOTES")) { /* a note clip on the Synth track, for the Synth page */
+            layout();
+            int c = new_note_clip(0, 0);
+            if (c >= 0) {
+                static const int mn[] = {60, 64, 67, 72, 67, 64, 62, 60};
+                for (int k = 0; k < 8; k++)
+                    note_add(P.clips[c].pattern, mn[k], k * (beat_frames() / 2), beat_frames() / 2, 0.8f);
+            }
+        }
         if (getenv("TINYDAW_SHOT_SYNTHPOP")) {   /* the Synth page in a window of its own */
             int t = 0, pr = 0;
             sel_track = t;
@@ -677,6 +693,42 @@ int main(int argc, char **argv)
                 H = sh;
                 SDL_Quit();
                 return ok ? 0 : 1;
+            }
+        }
+        if (getenv("TINYDAW_SHOT_CLEARSEL")) {
+            selected = -1;
+            sel_clear();
+        }
+        if (getenv("TINYDAW_SHOT_INSPECT")) {    /* the Inspector on a track, not a clip */
+            sel_track = atoi(getenv("TINYDAW_SHOT_INSPECT"));
+            selected = -1;
+            sel_clear();
+            show_panel(RI_INSPECTOR);
+        }
+        if (getenv("TINYDAW_SHOT_LEFTPAGE")) {   /* "index[:sub]": the page alone in a narrow left dock */
+            int pn = -1, sub = 0;
+            sscanf(getenv("TINYDAW_SHOT_LEFTPAGE"), "%d:%d", &pn, &sub);
+            if (pn >= 0 && pn < RI_COUNT) {
+                for (int d = 0; d < WS_DOCKS; d++) ws_hide_dock(d);
+                ws.left[0] = (PaneSlot){pn, 1.0f};
+                ws.nleft = 1;
+                ws.active[WS_LEFT] = pn;
+                ws.vis[WS_LEFT] = 1;
+                ws.splitL = 0.22f;
+                int *subs[RI_COUNT] = {&sounds_sub, &mixer_sub, &drum_mode, &plugins_sub, &pads_sub, &theory_tab,
+                                       &vis_sub, NULL, &settings_sub, NULL};
+                if (subs[pn]) *subs[pn] = sub;
+                layout();
+            }
+        }
+        if (getenv("TINYDAW_SHOT_TRACKMENU")) {   /* a track's right-click instrument menu */
+            int t = atoi(getenv("TINYDAW_SHOT_TRACKMENU"));
+            if (t >= 0 && t < P.ntracks) {
+                sel_track = t;
+                layout();
+                mx = L.left + 40;
+                my = track_y(t) + 18;
+                track_instrument_menu(t);
             }
         }
         if (getenv("TINYDAW_SHOT_CLICK")) {      /* "x,y": click there first (opens a list, a menu...) */

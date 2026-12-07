@@ -571,6 +571,13 @@ int main(int argc, char **argv)
             pads_scroll = 340;
             pads_content_h = 2000;
         }
+        if (getenv("TINYDAW_SHOT_PLUGSEL")) {    /* a picked row, to see its detail and buttons */
+            plug_scan("build");
+            sel_track = 0;
+            show_panel(RI_PLUGINS);
+            snprintf(plugins_q, sizeof plugins_q, "tinydaw test synth");
+            plugins_sel = plug_find("org.tinydaw.test-synth");
+        }
         if (getenv("TINYDAW_SHOT_INSTR")) {     /* "synth" or a plugin: the track header's instrument */
             const char *iv = getenv("TINYDAW_SHOT_INSTR");
             sel_track = 0;

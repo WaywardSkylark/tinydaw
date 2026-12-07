@@ -8101,6 +8101,154 @@ int selftest(void)
     }
 
     SDL_setenv("HOME", old_home, 1);
+    /* ---- Plugins page: rows you can act on, search and filters, drag, keyboard */
+    {
+        new_project();
+        frame();
+        int syn = plug_find("org.tinydaw.test-synth");
+        int gi = plug_find("org.tinydaw.test-gain");
+        show_panel(RI_PLUGINS);
+        sel_track = 0;
+        plugins_filter = 0;
+        plugins_q[0] = 0;
+        plugins_scroll = 0;
+        frame();
+        check(syn >= 0 && gi >= 0 && plugins_found_n > 0 && plugins_listed >= plugins_found_n,
+              "the Plugins page lists found plugins as rows");
+
+        plugins_filter = 1;
+        frame();
+        int all_instruments = plugins_found_n > 0;
+        for (int i = 0; i < plugins_found_n; i++) all_instruments &= plug_info(plugins_found_i[i])->instrument != 0;
+        plugins_filter = 2;
+        frame();
+        int all_effects = plugins_found_n > 0;
+        for (int i = 0; i < plugins_found_n; i++) all_effects &= plug_info(plugins_found_i[i])->effect != 0;
+        check(all_instruments && all_effects, "the Instruments and Effects filters narrow the rows");
+        plugins_filter = 0;
+        snprintf(plugins_q, sizeof plugins_q, "tinydaw test synth");
+        frame();
+        int searched = plugins_found_n == 1 && !strcmp(plug_info(plugins_found_i[0])->name, "tinydaw test synth");
+        plugins_q[0] = 0;
+        frame();
+        check(searched, "the search box narrows the rows by name");
+
+        /* an effect row's button/helper adds it to the selected track's rack */
+        int u0 = nundo;
+        int use_effect = plugins_use_on_track(gi, 0);
+        frame();
+        int rack_ok = P.tracks[0].rack.n == 1 && P.tracks[0].rack.fx[0].kind == FXR_PLUGIN &&
+                      !strcmp(P.plugs[(int)P.tracks[0].rack.fx[0].p[0]].id, plug_info(gi)->id);
+        int eff_status = strstr(status_msg, "Track 1") != NULL && strstr(status_msg, "rack") != NULL;
+        check(use_effect && rack_ok && nundo == u0 + 1 && eff_status,
+              "Use adds an effect to the selected track's rack in one step, and says where");
+        plugins_remove_from_track(gi, 0);
+        frame();
+        check(P.tracks[0].rack.n == 0, "Remove takes it off the track");
+
+        /* an instrument row's use is the same one-step assignment */
+        plugins_use_on_track(syn, 0);
+        frame();
+        int inst_ok = P.tracks[0].instrument > 0 && !strcmp(P.plugs[P.tracks[0].instrument - 1].id, plug_info(syn)->id);
+        int inst_status = strstr(status_msg, "Track 1") != NULL && strstr(status_msg, "tinydaw test synth") != NULL;
+        plugins_remove_from_track(syn, 0);
+        frame();
+        check(inst_ok && inst_status && P.tracks[0].instrument == 0,
+              "Use makes an instrument the track's instrument, says where, and Remove clears it");
+
+        /* dragging a row onto another track's header uses it there */
+        drag = (typeof(drag)){.kind = D_PLUG, .sample = syn, .sx = 1, .sy = 1};
+        mx = L.left + 20;
+        my = lane_y(1) + 6;
+        end_drag();
+        frame();
+        check(P.tracks[1].instrument > 0 && !strcmp(P.plugs[P.tracks[1].instrument - 1].id, plug_info(syn)->id),
+              "dragging a plugin row onto a track header uses it on that track");
+        track_instrument_choose(1, TI_LIBRARY);
+        drag = (typeof(drag)){.kind = D_PLUG, .sample = syn, .sx = 1, .sy = 1};
+        mx = L.tl_x + 30;
+        my = lane_y(2) + 6;
+        end_drag();
+        frame();
+        check(P.tracks[2].instrument > 0 && !strcmp(P.plugs[P.tracks[2].instrument - 1].id, plug_info(syn)->id),
+              "and onto a track's lane");
+        track_instrument_choose(2, TI_LIBRARY);
+        frame();
+
+        /* keyboard arrows move, Enter uses; a click picks the row, a double-click uses it */
+        plugins_q[0] = 0;
+        plugins_filter = 0;
+        plugins_scroll = 120;
+        snprintf(plugins_q, sizeof plugins_q, "tinydaw test synth");
+        frame();
+        int rowpos = -1;
+        for (int i = 0; i < plugins_found_n; i++) if (plugins_found_i[i] == syn) rowpos = i;
+        plugins_sel = -1;
+        SDL_Keysym k = {0};
+        k.sym = SDLK_DOWN;
+        SDL_Rect row = rowpos >= 0 ? plugins_found_r[rowpos] : (SDL_Rect){0};
+        mx = row.x + 20;
+        my = row.y + 8;
+        int moved = rowpos >= 0 && plugins_key(k) && plugins_sel == syn;
+        ldouble = 0;
+        sim(row.x + 20, row.y + 8, 1, 1, 0, 0);
+        frame();
+        int clicked = plugins_sel == syn;
+        /* redraw after the detail line moved the rows, then double-click the row */
+        rowpos = -1;
+        for (int i = 0; i < plugins_found_n; i++) if (plugins_found_i[i] == syn) rowpos = i;
+        row = rowpos >= 0 ? plugins_found_r[rowpos] : (SDL_Rect){0};
+        ldouble = 1;
+        sim(row.x + 20, row.y + 8, 1, 1, 0, 0);
+        ldouble = 0;
+        frame();
+        int used = P.tracks[0].instrument > 0 && !strcmp(P.plugs[P.tracks[0].instrument - 1].id, plug_info(syn)->id);
+        check(moved, "arrows move the Plugins page selection");
+        check(clicked, "a click picks a Plugins row");
+        check(used, "a double-click uses the picked plugin");
+
+        /* the row's Use button, then Enter, use the picked row too */
+        plugins_remove_from_track(syn, 0);
+        frame();
+        rowpos = -1;
+        for (int i = 0; i < plugins_found_n; i++) if (plugins_found_i[i] == syn) rowpos = i;
+        row = rowpos >= 0 ? plugins_found_r[rowpos] : (SDL_Rect){0};
+        sim(row.x + row.w - 28, row.y + 14, 1, 1, 0, 0);
+        frame();
+        int button_used = P.tracks[0].instrument > 0 &&
+                          !strcmp(P.plugs[P.tracks[0].instrument - 1].id, plug_info(syn)->id);
+        plugins_remove_from_track(syn, 0);
+        frame();
+        plugins_sel = syn;
+        k.sym = SDLK_RETURN;
+        int enter_used = plugins_key(k) && P.tracks[0].instrument > 0 &&
+                         !strcmp(P.plugs[P.tracks[0].instrument - 1].id, plug_info(syn)->id);
+        check(button_used && enter_used, "a row's Use button and Enter use the picked plugin");
+
+        /* a maker's heading folds their rows away and opens them again */
+        plugins_scroll = 300;
+        plugins_q[0] = 0;
+        frame();
+        int group_rows = plugins_found_n;
+        int folded = 0, opened = 0;
+        if (plugins_group_n > 0) {
+            SDL_Rect gh = plugins_group_r[0];
+            sim(gh.x + 30, gh.y + gh.h / 2, 1, 1, 0, 0);
+            frame();
+            folded = plugins_found_n < group_rows;
+            if (plugins_group_n > 0) {
+                gh = plugins_group_r[0];
+                sim(gh.x + 30, gh.y + gh.h / 2, 1, 1, 0, 0);
+                frame();
+                opened = plugins_found_n == group_rows;
+            }
+        }
+        check(folded && opened, "a maker's heading folds their plugins away and opens them again");
+        plugins_q[0] = 0;
+        new_project();
+        frame();
+    }
+
     printf("%d failed\n", failures);
     return failures ? 1 : 0;
 }

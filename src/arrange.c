@@ -979,7 +979,7 @@ int parts_tab(int x, int y, int w)
     if (pt_kind < PART_KINDS) {
         int k = pt_kind;
         if (section_begin(x, &y, w, "STYLE")) {
-        int ns = PART_NSTYLES[k], per = 3, bw = (w - (per - 1) * 4) / per;
+        int ns = PART_NSTYLES[k], per = w < 380 ? 2 : 3, bw = (w - (per - 1) * 4) / per;
         for (int i = 0; i < ns; i++)
             if (button((SDL_Rect){x + (i % per) * (bw + 4), y + (i / per) * 32, bw, 28}, PART_STYLES[k][i], pt_style[k] == i))
                 pt_style[k] = i;
@@ -1020,10 +1020,10 @@ int parts_tab(int x, int y, int w)
         static const char *const WF[] = {"Before sections", "Every 4 bars", "Every 8 bars"};
         int *sel = pt_kind < PART_KINDS ? &pt_where : &fl_where;
         const char *const *names = pt_kind < PART_KINDS ? WP : WF;
-        int bw = (w - 8) / 3;
+        int per = w < 380 ? 1 : 3, bw = (w - (per - 1) * 4) / per;   /* a narrow dock: one choice per row */
         for (int i = 0; i < 3; i++)
-            if (button((SDL_Rect){x + i * (bw + 4), y, bw, 28}, names[i], *sel == i)) *sel = i;
-        y += 38;
+            if (button((SDL_Rect){x + (i % per) * (bw + 4), y + (i / per) * 32, bw, 28}, names[i], *sel == i)) *sel = i;
+        y += ((3 + per - 1) / per) * 32 + 6;
         section_end(&y);
     }
     int bw = (w - 6) / 2;

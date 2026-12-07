@@ -1378,7 +1378,7 @@ int devices_section(int x, int y, int w)
                           : "The letter keys are shortcuts again");
     }
     y += 26 + 4;
-    text_clip((SDL_Rect){x + 4, y, w - 4, font_h + 2}, x + 4, y, "Z and Q rows play 24 notes.", DIM);
+    text_clip((SDL_Rect){x + 4, y, w - 4, font_h + 2}, x + 4, y, "Z and Q rows: 24 notes from the track's note", DIM);
     y += font_h + 6;
     for (int i = 0; i < njoys; i++) {
         snprintf(buf, sizeof buf, "%.90s  (%.30s)", joy_name[i][0] ? joy_name[i] : SDL_JoystickName(joys[i]),

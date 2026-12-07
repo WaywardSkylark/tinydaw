@@ -2033,10 +2033,8 @@ int settings_content(int x, int y, int w)
             status("MIDI input no longer triggers pads: every key plays the instrument sound");
         }
         y += 38;
-        text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, "Pad bindings are saved.", DIM);
-        text_clip((SDL_Rect){x, y + font_h + 2, w, font_h + 2}, x, y + font_h + 2,
-                  "Change them in Pads > Learn.", DIM);
-        y += 2 * font_h + 16;
+        y = wrapped(x, y, w, "Pad bindings belong to your hardware, so they're kept for every project. "
+                             "Change them in Pads > Learn input.", DIM) + 10;
         section_end(&y);
         }
         if (section_begin(x, &y, w, "PAD BINDINGS")) {

@@ -2905,10 +2905,12 @@ void track_delete_dialog(void)
     if (button((SDL_Rect){d.x + 20, by, 120, 32}, "Cancel", 0)) track_delete_pending = -1;
     if (button((SDL_Rect){d.x + w - 150, by, 130, 32}, "Delete", 0)) {
         int t = track_delete_pending;
+        char gone[32];
+        snprintf(gone, sizeof gone, "%s", P.tracks[t].name);
         track_delete_pending = -1;
         project_delete_track(&P, t);
         history_check();
-        status("Deleted \"%s\" and its clips: Ctrl+Z brings it back", P.tracks[t < P.ntracks ? t : P.ntracks - 1].name);
+        status("Deleted \"%s\" and its clips: Ctrl+Z brings it back", gone);
     }
 }
 

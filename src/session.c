@@ -739,11 +739,11 @@ void session_grid(void)
     line(L.tl_x, sh.y + sh.h - 1, L.right, sh.y + sh.h - 1, LINE);
     SDL_Rect clip_r = {gx, L.top, gw, L.bottom - L.top};
     if (!P.nscenes) {
-        sess_make_r = (SDL_Rect){gx + 8, sh.y + 5, 220, sh.h - 10};
+        sess_make_r = (SDL_Rect){gx + 8, sh.y + 5, 200, sh.h - 10};
         if (button(sess_make_r, "Make scenes from sections", 1)) sess_from_sections();
         text_clip((SDL_Rect){sess_make_r.x + sess_make_r.w + 12, sh.y, L.right - (sess_make_r.x + sess_make_r.w) - 12, sh.h},
                   sess_make_r.x + sess_make_r.w + 12, sh.y + (sh.h - font_h) / 2,
-                  "One per section.", tone(DIM, 0.8f));
+                  "One per section", tone(DIM, 0.8f));
         tip(sess_make_r, "Make one scene for each marked section, with each track looping its part");
     } else sess_make_r = (SDL_Rect){0};
     SDL_RenderSetClipRect(ren, &clip_r);

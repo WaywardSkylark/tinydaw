@@ -1112,7 +1112,8 @@ void timeline(void)
     /* cursor shape */
     if (drag.kind == D_TRIML || drag.kind == D_TRIMR || drag.kind == D_FADEIN || drag.kind == D_FADEOUT || hover_edge)
         SDL_SetCursor(cur_resize);
-    else if (drag.kind == D_MOVE || drag.kind == D_LIB || drag.kind == D_BEAT || drag.kind == D_PART) SDL_SetCursor(cur_hand);
+    else if (drag.kind == D_MOVE || drag.kind == D_LIB || drag.kind == D_BEAT || drag.kind == D_PART ||
+             drag.kind == D_PLUG) SDL_SetCursor(cur_hand);
     else SDL_SetCursor(cur_arrow);
 
     if (drag.kind != D_NONE) return;

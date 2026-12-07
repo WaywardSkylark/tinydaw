@@ -12,6 +12,9 @@ void update_drag(void)
     case D_THPEND:                      /* a Theory row: a click, or a drag once the pointer moves */
         if (abs(mx - drag.sx) + abs(my - drag.sy) > 4) drag.kind = D_TH;
         break;
+    case D_PLUGPEND:                    /* a Plugins row: a click picks it, a drag uses it on a track */
+        if (abs(mx - drag.sx) + abs(my - drag.sy) > 4) drag.kind = D_PLUG;
+        break;
     case D_MOVE: {                      /* the clip under the mouse snaps; the rest keep their places */
         if (over_library()) {           /* held over the library: it's going there, not moving */
             group_place(0, 0);
@@ -247,7 +250,11 @@ void end_drag(void)
     if (drag.kind == D_NMOVE || drag.kind == D_NLEN || drag.kind == D_NBAND || drag.kind == D_NFIN ||
         drag.kind == D_NFOUT || drag.kind == D_VEL)
         roll_drag_end();
-    if (drag.kind == D_LIB && (pads_drop(drag.sample) || drums_drop(drag.sample))) {
+    if (drag.kind == D_PLUG && my >= L.lanes_y && my < L.lanes_y + lanes_h() && mx >= L.left &&
+        mx < L.tl_x + L.tl_w) {
+        int t = lane_at(my);
+        plugins_use_on_track(drag.sample, t);
+    } else if (drag.kind == D_LIB && (pads_drop(drag.sample) || drums_drop(drag.sample))) {
         /* dropped onto a pad, the instrument slot or a drum pattern */
     } else if (drag.kind == D_LIB && session_view && hit(area)) {
         sess_drop_sound(drag.sample);           /* onto an empty slot in the session */
@@ -414,6 +421,7 @@ void key(SDL_Keysym k)
         return;
     }
     if (synth_key(k)) return;
+    if (plugins_open && !dd.open && !roll_clip && plugins_key(k)) return;
     if (roll_clip >= 0 && !dd.open && roll_key(k)) return;
     if (roll_clip < 0 && (k.sym == SDLK_RETURN || k.sym == SDLK_KP_ENTER) && selected >= 0 && selected < P.nclips &&
         P.clips[selected].pattern > 0) {

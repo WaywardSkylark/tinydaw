@@ -60,7 +60,7 @@ typedef struct { SDL_Rect r; char s[40]; } T_tlog;
 enum { D_NONE, D_LIBPEND, D_LIB, D_MOVE, D_TRIML, D_TRIMR, D_PLAYHEAD, D_LOOP, D_NUM, D_NOTE, D_TVOL, D_BEAT,
        D_FADEIN, D_FADEOUT, D_BAND, D_SCROLL, D_SCROLLH, D_AUTO, D_NMOVE, D_NLEN, D_NBAND, D_VEL, D_SLIDE, D_ED, D_FADER,
        D_DRUM, D_SEC, D_SECNEW, D_SECEND, D_BEND, D_BENDX, D_CHD, D_CHDNEW, D_CHDEND, D_CBEND, D_CBENDX, D_SLOT, D_SCENE,
-       D_PART, D_TH, D_THPEND, D_NFIN, D_NFOUT, D_DOCKTAB, D_SPLIT };
+       D_PART, D_TH, D_THPEND, D_NFIN, D_NFOUT, D_DOCKTAB, D_SPLIT, D_PLUGPEND, D_PLUG };
 /* Pop-out windows: the clip editor, the mixing console, and any page of the left column. Each has
  * its own renderer and mouse; a drag belongs to the window it started in (drag_pop, -1 = the main
  * window). A pane's window draws that pane's own code, filling the window. */
@@ -418,6 +418,17 @@ extern int headless;
 extern int theory_open, theory_tab, th_root, th_scale, th_sevenths, th_scroll, th_content_h;
 extern int plugins_scroll, plugins_content_h, plugins_sub, plugins_listed, plugins_loaded;
 extern char plugins_row0[256];   /* the first found plugin's row, for the self-test */
+extern int plugins_sel, plugins_filter;
+extern char plugins_q[64];
+extern int plugins_found_i[512], plugins_found_n;
+extern SDL_Rect plugins_found_r[512];
+extern SDL_Rect plugins_group_r[256];
+extern int plugins_group_n;
+extern SDL_Rect plugins_pane_r;
+int plugins_use_on_track(int pi, int track);   /* one undoable step, instrument or effect */
+int plugins_add_effect(int pi, int track);
+int plugins_remove_from_track(int pi, int track);
+int plugins_key(SDL_Keysym k);                 /* arrows, Enter on the Plugins page */
 extern int chd_sel;
 extern int chp_open, chp_idx;
 extern float *scratch;

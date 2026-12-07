@@ -3412,6 +3412,16 @@ static int plugin_params(int x, int y, int w, const RackFx *f, int key, int s)
 
 SDL_Rect plugins_scan_r, plugins_list_r[512];
 int plugins_nrows;
+int plugins_sel = -1, plugins_filter;                 /* the row picked on the Plugins page */
+char plugins_q[64];
+int plugins_found_i[512], plugins_found_n;
+SDL_Rect plugins_found_r[512];
+SDL_Rect plugins_group_r[256];
+int plugins_group_n;
+SDL_Rect plugins_pane_r;
+static int plugins_reveal;                    /* a new search should show its first row */
+static char plugins_seen_q[64];
+static int plugins_seen_filter = -1;
 
 /* Where ref (a Project.plugs index) is used, in plain words: "instrument sound on track 2", "rack on
  * Aux", or "" when no track or bus plays it. */
@@ -3445,18 +3455,163 @@ static void plug_found_where(const char *id, char *buf, size_t n)
     else if (!buf[0]) snprintf(buf, n, "in this song (no slot now)");
 }
 
+/* The plugin at scanned index pi on a track: its Project.plugs ref, or -1. An instrument
+ * sound wins over a rack slot when the same plugin is both. */
+static int plugins_track_ref(int pi, int track)
+{
+    const PlugInfo *pl = plug_info(pi);
+    if (!pl || track < 0 || track >= P.ntracks) return -1;
+    Track *t = &P.tracks[track];
+    if (t->instrument > 0 && t->instrument <= P.nplugs && !strcmp(P.plugs[t->instrument - 1].id, pl->id))
+        return t->instrument - 1;
+    for (int s = 0; s < t->rack.n; s++)
+        if (t->rack.fx[s].kind == FXR_PLUGIN && (int)lroundf(t->rack.fx[s].p[0]) >= 0 &&
+            (int)lroundf(t->rack.fx[s].p[0]) < P.nplugs &&
+            !strcmp(P.plugs[(int)lroundf(t->rack.fx[s].p[0])].id, pl->id))
+            return (int)lroundf(t->rack.fx[s].p[0]);
+    return -1;
+}
+
+static void plugins_open_ref(int ref)
+{
+    PlugInst *pi = ref >= 0 ? mixer_plugin(MX, ref) : NULL;
+    if (!pi) {
+        status("That plugin isn't loaded here");
+        return;
+    }
+    if (!plug_has_gui(pi)) {
+        status("%s has no window of its own: its settings are in the rack", P.plugs[ref].name);
+        return;
+    }
+    plugin_window_toggle(ref);
+}
+
+int plugins_add_effect(int pi, int track)
+{
+    const PlugInfo *pl = plug_info(pi);
+    if (!pl || !pl->effect || track < 0 || track >= P.ntracks) return 0;
+    Track *t = &P.tracks[track];
+    if (t->rack.n >= RACK_SLOTS) {
+        status("%s's rack is full (%d effects)", t->name, RACK_SLOTS);
+        return 0;
+    }
+    LOCK();
+    int ref = plugref_add(&P, pl->id, pl->name);
+    if (ref >= 0) t->rack.fx[t->rack.n++] = (RackFx){FXR_PLUGIN, 1, {(float)ref}};
+    UNLOCK();
+    if (ref < 0) {
+        status("This song has as many plugins as it can (%d)", MAX_PLUGS);
+        return 0;
+    }
+    status("Added \"%s\" to %s's rack. Ctrl+Z takes it back", pl->name, t->name);
+    history_check();
+    return 1;
+}
+
+int plugins_use_on_track(int pi, int track)
+{
+    const PlugInfo *pl = plug_info(pi);
+    if (!pl || track < 0 || track >= P.ntracks) return 0;
+    if (pl->instrument) {
+        track_instrument_choose(track, pi);       /* the same one-step assignment as the menu */
+        return 1;
+    }
+    if (pl->effect) return plugins_add_effect(pi, track);
+    status("\"%s\" is neither an instrument nor an effect", pl->name);
+    return 0;
+}
+
+int plugins_remove_from_track(int pi, int track)
+{
+    const PlugInfo *pl = plug_info(pi);
+    if (!pl || track < 0 || track >= P.ntracks) return 0;
+    Track *t = &P.tracks[track];
+    int removed = 0, inst = t->instrument > 0 ? t->instrument - 1 : -1, prev = t->synth_prev_instrument - 1;
+    LOCK();
+    if (inst >= 0 && inst < P.nplugs && !strcmp(P.plugs[inst].id, pl->id)) {
+        t->instrument = 0;
+        if (prev == inst) t->synth_prev_instrument = 0;
+        removed = 1;
+    }
+    for (int s = 0; s < t->rack.n; s++) {
+        int ref = t->rack.fx[s].kind == FXR_PLUGIN ? (int)lroundf(t->rack.fx[s].p[0]) : -1;
+        if (ref >= 0 && ref < P.nplugs && !strcmp(P.plugs[ref].id, pl->id)) {
+            memmove(&t->rack.fx[s], &t->rack.fx[s + 1], (size_t)(t->rack.n - s - 1) * sizeof(RackFx));
+            t->rack.n--;
+            s--;
+            removed = 1;
+        }
+    }
+    UNLOCK();
+    if (!removed) {
+        status("\"%s\" isn't on %s", pl->name, t->name);
+        return 0;
+    }
+    status("Took \"%s\" off %s. Ctrl+Z puts it back", pl->name, t->name);
+    history_check();
+    return 1;
+}
+
+static int plugins_contains_ci(const char *hay, const char *needle)
+{
+    if (!needle[0]) return 1;
+    size_t n = strlen(needle);
+    for (; *hay; hay++)
+        if (!strncasecmp(hay, needle, n)) return 1;
+    return 0;
+}
+
+static int plugins_matches(const PlugInfo *pi)
+{
+    if (!pi) return 0;
+    if (plugins_filter == 1 && !pi->instrument) return 0;
+    if (plugins_filter == 2 && !pi->effect) return 0;
+    if (!plugins_q[0]) return 1;
+    return plugins_contains_ci(pi->name, plugins_q) || plugins_contains_ci(pi->vendor, plugins_q) ||
+           plugins_contains_ci(PLUG_FORMAT_NAMES[pi->format], plugins_q);
+}
+
+/* A maker's fold: closed groups keep their title and count, and their rows cost nothing. */
+typedef struct { char maker[64]; int closed; } PlugFold;
+static PlugFold pfold[256];
+static int npfold;
+static int *plugins_fold_for(const char *maker)
+{
+    for (int i = 0; i < npfold; i++)
+        if (!strcmp(pfold[i].maker, maker)) return &pfold[i].closed;
+    if (npfold >= 256) return NULL;
+    snprintf(pfold[npfold].maker, sizeof pfold[0].maker, "%.63s", maker);
+    return &pfold[npfold++].closed;
+}
+
+static void plugins_kind(const PlugInfo *pi, char *buf, size_t n)
+{
+    if (pi->instrument && pi->effect) snprintf(buf, n, "instrument + effect");
+    else if (pi->instrument) snprintf(buf, n, "instrument");
+    else if (pi->effect) snprintf(buf, n, "effect");
+    else snprintf(buf, n, "plugin");
+}
+
 int plugins_content(int x, int y, int w)
 {
     char buf[300], where[200];
     int y0 = y;
     plugins_row0[0] = 0;
+    plugins_found_n = plugins_group_n = 0;
+    if (strcmp(plugins_q, plugins_seen_q) || plugins_filter != plugins_seen_filter) {
+        snprintf(plugins_seen_q, sizeof plugins_seen_q, "%s", plugins_q);
+        plugins_seen_filter = plugins_filter;
+        plugins_reveal = 1;
+    }
     text(x, y, "Plugins: CLAP and VST3, found where they are installed", HEAD);
     y += font_h + 6;
-    y = wrapped(x, y, w, "A track's instrument sound is chosen here with Play selected track with, or in "
-                "Mixer > Track; effects from a rack's + Add.", DIM) + 8;
+    y = wrapped(x, y, w, "Click a row and Use: an instrument plays the selected track, an effect joins its rack. "
+                "Play selected track with is the same choice.", DIM) + 8;
 
     plugins_scan_r = (SDL_Rect){x, y, 178, 30};
     if (button(plugins_scan_r, "Scan for plugins", 0)) {
+        plugins_sel = -1;
+        plugins_reveal = 1;
         int n = plug_scan_again();
         status(n ? "Found %d plugin%s" : "No plugins found in the usual folders", n, n == 1 ? "" : "s");
     }
@@ -3502,6 +3657,79 @@ int plugins_content(int x, int y, int w)
     text(x, y, buf, DIM);
     y += font_h + 12;
 
+    /* Search and filter, then what the picked row is and what can be done with it. */
+    {
+        static const char *const FILTERS[] = {"All", "Instruments", "Effects"};
+        int row = y, tab = plugins_filter, tabw = w < 270 ? w : 270;
+        y = subtabs(x, y, tabw, FILTERS, 3, &tab);
+        for (int i = 0; i < 3; i++) tip(subtab_rect(x, row, tabw, 3, i), "Show %s plugins", i == 0 ? "all" : FILTERS[i]);
+        if (tab != plugins_filter) {
+            plugins_filter = tab;
+            tf_end(1);
+        }
+        SDL_Rect sr;
+        if (w >= 560) {
+            sr = (SDL_Rect){x + 280, row + 2, w - 280, 28};
+            textfield(sr, plugins_q, sizeof plugins_q, 0, "search by name or maker");
+        } else {
+            sr = (SDL_Rect){x, y, w, 28};
+            textfield(sr, plugins_q, sizeof plugins_q, 0, "search by name or maker");
+            y += 36;
+        }
+        tip(sr, "Search by plugin name, maker or format");
+        if (lpress && !hit(sr)) tf_end(1);             /* clicking the list finishes a search */
+        int shown = 0;
+        for (int i = 0; i < n; i++) shown += plugins_matches(plug_info(i));
+        snprintf(buf, sizeof buf, "%d shown%s", shown, plugins_q[0] || plugins_filter ? " by that search and filter" : "");
+        text(x, y, buf, DIM);
+        y += font_h + 8;
+    }
+    plugins_sel = plugins_sel >= 0 && plugins_sel < plug_count() ? plugins_sel : -1;
+    {   /* a fixed detail box: choosing a row must not move the row under the second click of a double-click */
+        int detail_h = 3 * font_h + 52;
+        SDL_Rect box = {x, y, w, detail_h};
+        fill(box, PANEL2);
+        outline(box, plugins_sel >= 0 ? ACCENT : LINE);
+        if (plugins_sel >= 0) {
+            const PlugInfo *pi = plug_info(plugins_sel);
+            int tr = sel_track >= 0 && sel_track < P.ntracks ? sel_track : 0;
+            int on = plugins_track_ref(plugins_sel, tr);
+            char kind[48];
+            plugins_kind(pi, kind, sizeof kind);
+            text_clip((SDL_Rect){x + 8, y + 4, w - 16, font_h + 2}, x + 8, y + 4, pi->name, HEAD);
+            snprintf(buf, sizeof buf, "%s  %s  %s", PLUG_FORMAT_NAMES[pi->format], kind,
+                     pi->vendor[0] ? pi->vendor : "no maker");
+            text_clip((SDL_Rect){x + 8, y + 6 + font_h, w - 16, font_h + 2}, x + 8, y + 6 + font_h, buf, DIM);
+            int bh = 24, by = y + 10 + 2 * font_h;
+            if (on >= 0) {
+                snprintf(buf, sizeof buf, "On %s", P.tracks[tr].name);
+                text_clip((SDL_Rect){x + 8, by, w - 190, bh}, x + 8, by + 4, buf, ACCENT);
+                if (button((SDL_Rect){x + w - 126, by, 58, bh}, "Open", 0)) plugins_open_ref(on);
+                if (button((SDL_Rect){x + w - 64, by, 60, bh}, "Remove", 0))
+                    plugins_remove_from_track(plugins_sel, tr);
+                if (pi->effect && pi->instrument)
+                    if (button((SDL_Rect){x + 8, by + 28, 150, bh}, "Add as an effect", 0))
+                        plugins_add_effect(plugins_sel, tr);
+            } else {
+                int bw = (w - 20) / (pi->instrument && pi->effect ? 2 : 1);
+                if (pi->instrument)
+                    if (button((SDL_Rect){x + 8, by, bw, bh}, "Use as the track's instrument", 0))
+                        plugins_use_on_track(plugins_sel, tr);
+                if (pi->effect)
+                    if (button((SDL_Rect){x + 8 + (pi->instrument ? bw + 4 : 0), by, bw, bh},
+                               "Add to the track's rack", 0))
+                        plugins_add_effect(plugins_sel, tr);
+            }
+        } else {
+            text(x + 8, y + 6, "Pick a plugin", DIM);
+            text_clip((SDL_Rect){x + 8, y + 8 + font_h, w - 16, font_h + 2}, x + 8, y + 8 + font_h,
+                      "Click a row to see what it is.", DIM);
+            text_clip((SDL_Rect){x + 8, y + 10 + 2 * font_h, w - 16, font_h + 2}, x + 8, y + 10 + 2 * font_h,
+                      "Double-click, Use, or drag it onto a track.", DIM);
+        }
+        y += detail_h + 6;
+    }
+
     /* what the song itself uses, including a plugin this computer doesn't have */
     if (section_begin(x, &y, w, "IN THIS SONG")) {
         plugins_loaded = P.nplugs;
@@ -3536,26 +3764,132 @@ int plugins_content(int x, int y, int w)
             text(x, y, "Nothing yet. Install a CLAP or VST3 plugin, then Scan for plugins.", DIM);
             y += font_h + 12;
         }
+        char makers[256][64];
+        int nmakers = 0;
         for (int i = 0; i < n; i++) {
             const PlugInfo *pi = plug_info(i);
-            char kind[48];
-            if (pi->instrument && pi->effect) snprintf(kind, sizeof kind, "instrument + effect");
-            else if (pi->instrument) snprintf(kind, sizeof kind, "instrument");
-            else snprintf(kind, sizeof kind, "effect");
-            plug_found_where(pi->id, where, sizeof where);
-            if (i == 0) snprintf(plugins_row0, sizeof plugins_row0, "%s|%s|%s|%s", pi->name,
-                                 PLUG_FORMAT_NAMES[pi->format], pi->vendor, where);
-            SDL_Rect row = {x, y, w, 2 * font_h + 11};
-            fill(row, i % 2 ? PANEL : tone(PANEL, 1.1f));
-            snprintf(buf, sizeof buf, "%s", pi->name);
-            text_clip((SDL_Rect){x + 4, y, w - 8, font_h + 2}, x + 4, y + 3, buf, TEXT);
-            snprintf(buf, sizeof buf, "%s  %s%s%s", PLUG_FORMAT_NAMES[pi->format], kind,
-                     pi->vendor[0] ? "  " : "", pi->vendor);
-            text_clip((SDL_Rect){x + 4, y + 5 + font_h, w - 8, font_h + 2}, x + 4, y + 5 + font_h, buf, DIM);
-            text_clip((SDL_Rect){x + 4, y + 5 + font_h, w - 8, font_h + 2}, x + w - 4 - text_w(where),
-                      y + 5 + font_h, where, where[0] && strcmp(where, "not in this song") ? ACCENT : DIM);
-            y += 2 * font_h + 11;
-            if (plugins_nrows < 512) plugins_list_r[plugins_nrows++] = row;
+            if (!plugins_matches(pi)) continue;
+            const char *maker = pi->vendor[0] ? pi->vendor : "No maker";
+            int seen = 0;
+            for (int k = 0; k < nmakers && !seen; k++) seen = !strcmp(makers[k], maker);
+            if (!seen && nmakers < 256) snprintf(makers[nmakers++], sizeof makers[0], "%s", maker);
+        }
+        if (!nmakers) {
+            text(x, y, "No plugin matches that search and filter.", DIM);
+            y += font_h + 12;
+        }
+        for (int m = 0; m < nmakers; m++) {
+            int count = 0;
+            for (int i = 0; i < n; i++) {
+                const PlugInfo *pi = plug_info(i);
+                if (plugins_matches(pi) && !strcmp(pi->vendor[0] ? pi->vendor : "No maker", makers[m])) count++;
+            }
+            int *fold = plugins_fold_for(makers[m]);
+            int open = !fold || !*fold;
+            SDL_Rect hd = {x, y, w, font_h + 10};
+            if (plugins_group_n < 256) plugins_group_r[plugins_group_n++] = hd;
+            fill(hd, PANEL3);
+            int tx = x + 16;
+            if (fold) {
+                int cx = x + 7, cy = y + 5 + font_h / 2;
+                if (open) {
+                    line(cx - 4, cy - 2, cx + 4, cy - 2, HEAD);
+                    line(cx - 3, cy - 1, cx + 3, cy - 1, HEAD);
+                    line(cx - 2, cy, cx + 2, cy, HEAD);
+                    line(cx - 1, cy + 1, cx + 1, cy + 1, HEAD);
+                } else {
+                    line(cx - 2, cy - 4, cx - 2, cy + 4, HEAD);
+                    line(cx - 1, cy - 3, cx - 1, cy + 3, HEAD);
+                    line(cx, cy - 2, cx, cy + 2, HEAD);
+                    line(cx + 1, cy - 1, cx + 1, cy + 1, HEAD);
+                }
+            }
+            snprintf(buf, sizeof buf, "%.60s  (%d)", makers[m], count);
+            text_clip((SDL_Rect){tx, y + 3, w - (tx - x) - 6, font_h + 4}, tx, y + 3, buf, HEAD);
+            if (hit(hd) && lpress && drag.kind == D_NONE) {
+                if (fold) *fold = !*fold;
+                lpress = 0;
+            }
+            tip(hd, "Maker: %s. Click to fold or open all their plugins", makers[m]);
+            y += font_h + 12;
+            if (!open) continue;
+            for (int i = 0; i < n; i++) {
+                const PlugInfo *pi = plug_info(i);
+                if (!plugins_matches(pi) || strcmp(pi->vendor[0] ? pi->vendor : "No maker", makers[m])) continue;
+                int tr = sel_track >= 0 && sel_track < P.ntracks ? sel_track : 0;
+                int on = plugins_track_ref(i, tr);
+                char kind[48];
+                plugins_kind(pi, kind, sizeof kind);
+                plug_found_where(pi->id, where, sizeof where);
+                if (!plugins_found_n && !plugins_row0[0])
+                    snprintf(plugins_row0, sizeof plugins_row0, "%s|%s|%s|%s", pi->name,
+                             PLUG_FORMAT_NAMES[pi->format], pi->vendor, where);
+                SDL_Rect row = {x, y, w, 2 * font_h + 13};
+                fill(row, plugins_sel == i ? tone(ACCENT, 0.28f) : (m + i) % 2 ? PANEL : tone(PANEL, 1.1f));
+                if (on >= 0) fill((SDL_Rect){x, y, 3, row.h}, ACCENT);
+                if (plugins_found_n < 512) {
+                    plugins_found_i[plugins_found_n] = i;
+                    plugins_found_r[plugins_found_n] = row;
+                    plugins_found_n++;
+                }
+                if (plugins_nrows < 512) plugins_list_r[plugins_nrows++] = row;
+                int bh = 22, by = y + 3;
+                SDL_Rect use = {0}, op = {0}, rem = {0};
+                if (on >= 0) {
+                    rem = (SDL_Rect){x + w - 60, by, 56, bh};
+                    op = (SDL_Rect){x + w - 114, by, 50, bh};
+                } else {
+                    use = (SDL_Rect){x + w - 52, by, 48, bh};
+                }
+                snprintf(buf, sizeof buf, "%s", pi->name);
+                text_clip((SDL_Rect){x + 8, y + 3, w - (on >= 0 ? 124 : 64), font_h + 2}, x + 8, y + 3, buf, TEXT);
+                snprintf(buf, sizeof buf, "%s  %s%s%s%s", PLUG_FORMAT_NAMES[pi->format], kind,
+                         pi->vendor[0] ? "  " : "", pi->vendor,
+                         on >= 0 ? "  ·  on track" : "");
+                text_clip((SDL_Rect){x + 8, y + 5 + font_h, w - 8, font_h + 2}, x + 8, y + 5 + font_h, buf,
+                          on >= 0 ? ACCENT : DIM);
+                if (on >= 0) {
+                    if (button(op, "Open", 0)) {
+                        plugins_sel = i;
+                        plugins_open_ref(on);
+                    }
+                    if (button(rem, "Remove", 0)) {
+                        plugins_sel = i;
+                        plugins_remove_from_track(i, tr);
+                    }
+                    tip(op, "Open %s's own window", pi->name);
+                    tip(rem, "Take %s off %s", pi->name, P.tracks[tr].name);
+                } else {
+                    if (button(use, "Use", 0)) {
+                        plugins_sel = i;
+                        plugins_use_on_track(i, tr);
+                    }
+                    tip(use, "Use %s on %s: an instrument becomes its instrument, an effect goes in its rack",
+                        pi->name, P.tracks[tr].name);
+                }
+                if (!hit(use) && !hit(op) && !hit(rem))
+                    tip(row, "%s, %s, %s. Click to pick it; double-click to use it; drag it onto a track",
+                        pi->name, kind, pi->vendor[0] ? pi->vendor : "no maker");
+                if (hit(row) && lpress && drag.kind == D_NONE && !hit(use) && !hit(op) && !hit(rem)) {
+                    plugins_sel = i;
+                    if (ldouble) {
+                        if (on >= 0) plugins_open_ref(on);
+                        else plugins_use_on_track(i, tr);
+                    } else {
+                        drag = (typeof(drag)){.kind = D_PLUGPEND, .sample = i, .sx = mx, .sy = my};
+                    }
+                    lpress = 0;
+                }
+                y += 2 * font_h + 13;
+            }
+        }
+        if (plugins_reveal && plugins_found_n) {
+            SDL_Rect pr = plugins_pane_r;
+            int top = pr.y + 40, bot = pr.y + pr.h - 8;
+            if (plugins_found_r[0].y < top) plugins_scroll -= top - plugins_found_r[0].y;
+            else if (plugins_found_r[0].y + plugins_found_r[0].h > bot)
+                plugins_scroll += plugins_found_r[0].y + plugins_found_r[0].h - bot;
+            plugins_reveal = 0;
         }
         if (plug_blocked_count()) {
             snprintf(buf, sizeof buf, "%d file%s crashed or hung while scanned, so they're left out:",
@@ -3572,9 +3906,10 @@ int plugins_content(int x, int y, int w)
 
     /* what to do with what's here */
     if (section_begin(x, &y, w, "USING THEM")) {
-        y = wrapped(x, y, w, "Instrument sound: Mixer > Track > Instrument sound (the sound, not your keyboard).",
+        y = wrapped(x, y, w, "Instrument sound: pick a row and Use (or Mixer > Track > Instrument sound). "
+                    "It plays the track's notes, not your keyboard.", DIM) + 4;
+        y = wrapped(x, y, w, "Effect: pick a row and Use, or drag it onto a track; it goes at the end of its rack.",
                     DIM) + 4;
-        y = wrapped(x, y, w, "Effect: Mixer > Track > + Add an effect, at the end of the rack.", DIM) + 4;
         y = wrapped(x, y, w, "MIDI input (your keyboard) is picked in Settings > Input.", DIM) + 8;
         section_end(&y);
     }
@@ -3582,11 +3917,47 @@ int plugins_content(int x, int y, int w)
     return y;
 }
 
+/* Arrow keys walk the found rows, Enter uses the picked one, as in the library and other lists. */
+int plugins_key(SDL_Keysym k)
+{
+    if (!plugins_open || plugins_found_n <= 0 || !hit(plugins_pane_r)) return 0;
+    int pos = -1, n = plugins_found_n;
+    for (int i = 0; i < n; i++)
+        if (plugins_found_i[i] == plugins_sel) pos = i;
+    if (k.sym == SDLK_UP || k.sym == SDLK_DOWN) {
+        if (pos < 0) pos = k.sym == SDLK_UP ? n - 1 : 0;
+        else pos += k.sym == SDLK_UP ? -1 : 1;
+        pos = pos < 0 ? 0 : pos >= n ? n - 1 : pos;
+        plugins_sel = plugins_found_i[pos];
+        SDL_Rect pr = plugins_pane_r;
+        SDL_Rect rr = plugins_found_r[pos];
+        int top = pr.y + 40, bottom = pr.y + pr.h - 30;
+        if (rr.y < top) plugins_scroll -= top - rr.y;
+        else if (rr.y + rr.h > bottom) plugins_scroll += rr.y + rr.h - bottom;
+        return 1;
+    }
+    if (k.sym == SDLK_RETURN || k.sym == SDLK_KP_ENTER) {
+        if (plugins_sel < 0 || plugins_sel >= plug_count()) return 1;
+        int tr = sel_track >= 0 && sel_track < P.ntracks ? sel_track : 0;
+        int on = plugins_track_ref(plugins_sel, tr);
+        if (on >= 0) plugins_open_ref(on);
+        else plugins_use_on_track(plugins_sel, tr);
+        return 1;
+    }
+    if (k.sym == SDLK_ESCAPE && plugins_sel >= 0) {
+        plugins_sel = -1;
+        return 1;
+    }
+    return 0;
+}
+
 void plugins_pane(void)
 {
     SDL_Rect pane = panel_rect();
     int saved, inside = panel_begin(pane, &plugins_scroll, plugins_content_h, &saved);
     plugins_nrows = 0;
+    plugins_found_n = 0;
+    plugins_pane_r = pane;
     int x = pane.x + 14, w = pane.w - 28, y0 = pane.y + 10 - plugins_scroll;
     int y = plugins_content(x, y0, w - 14);
     plugins_content_h = y - y0 + 10;

@@ -719,7 +719,7 @@ void frame(void)
         lpress = rpress = wheel_x = wheel_y = 0;
         show_draw();
     } else {
-        top_bar();
+            top_bar();
         roll_check();
         ws_center_tabs();
         if (roll_clip >= 0) {
@@ -782,7 +782,7 @@ void frame(void)
         input_event(SRC_MOUSE, mouse_pad, 0, 0, -1);
         mouse_pad = -1;
     }
-    if (drag.kind == D_LIB || drag.kind == D_BEAT || drag.kind == D_PART || drag.kind == D_TH) {   /* label following the pointer */
+    if (drag.kind == D_LIB || drag.kind == D_BEAT || drag.kind == D_PART || drag.kind == D_TH || drag.kind == D_PLUG) {   /* label following the pointer */
         static const char *const PART_LABEL[] = {"Chord part", "Bassline", "Melody", "Fills"};
         char beat_label[96];
         if (drag.kind == D_TH)
@@ -795,7 +795,9 @@ void frame(void)
             snprintf(beat_label, sizeof beat_label, "%s beat", GENRES[drag.sample].name);
         else
             beat_label[0] = 0;   /* a library sample: its index is not a genre (38 of 30 read past GENRES and crashed) */
-        const char *name = drag.kind == D_LIB ? P.samples[drag.sample].name : beat_label;
+        const char *name = drag.kind == D_LIB ? P.samples[drag.sample].name
+                         : drag.kind == D_PLUG && drag.sample >= 0 && drag.sample < plug_count() ? plug_info(drag.sample)->name
+                         : beat_label;
         SDL_Rect r = {mx + 14, my + 10, text_w(name) + 12, font_h + 6};
         fill(r, alpha(PANEL3, 230));
         text(r.x + 6, r.y + 3, name, TEXT);

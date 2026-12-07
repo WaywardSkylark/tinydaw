@@ -261,6 +261,19 @@ void pan_box(SDL_Rect r, const char *label, int t)
     fcommit(&tr->pan, d);
 }
 
+/* The dB value sits inside the fader in a narrow dock, on its own dark patch so the
+ * fader line does not run through it. Wide rows keep the value beside the fader. */
+static void levels_db(int x, int fw, int y, const char *buf, int narrow)
+{
+    if (!narrow) {
+        text(x + fw + 8, y + 3, buf, TEXT);
+        return;
+    }
+    int tw = text_w(buf);
+    fill((SDL_Rect){x + 5, y + 1, tw + 6, 16}, PANEL);
+    text(x + 8, y + 3, buf, TEXT);
+}
+
 /* The Levels tab: a row a track (fader, meter, pan, mute, solo), then the buses and the master. */
 int levels_tab(int x, int y, int w)
 {
@@ -291,7 +304,7 @@ int levels_tab(int x, int y, int w)
         float v = fader(lv_fader[t], t, 0);
         meter_draw((SDL_Rect){fx0, y + 23, fw, 6}, &track_meter[t], 0);
         db_text(v, buf, sizeof buf);
-        text(fx0 + fw + 8, y + 3, buf, TEXT);
+        levels_db(fx0, fw, y, buf, narrow);
         if (panw) pan_box((SDL_Rect){fx0 + fw + 8, y + 20, panw, 14}, "", t);
         y += 40;
     }
@@ -315,7 +328,7 @@ int levels_tab(int x, int y, int w)
         float bv = fader((SDL_Rect){fx0, y + 2, fw, 18}, -2 - b, 0);
         meter_draw((SDL_Rect){fx0, y + 23, fw, 6}, &bus_meter[b], 0);
         db_text(bv, buf, sizeof buf);
-        text(fx0 + fw + 8, y + 3, buf, TEXT);
+        levels_db(fx0, fw, y, buf, narrow);
         y += 40;
     }
     if (P.nbuses) mix_controls |= 1u << MIXCTL_LEVELS_BUSES;
@@ -326,7 +339,7 @@ int levels_tab(int x, int y, int w)
     meter_draw((SDL_Rect){fx0, y + 23, fw, 3}, &master_meter[0], 0);
     meter_draw((SDL_Rect){fx0, y + 27, fw, 3}, &master_meter[1], 0);
     db_text(v, buf, sizeof buf);
-    text(fx0 + fw + 8, y + 3, buf, TEXT);
+    levels_db(fx0, fw, y, buf, narrow);
     mix_controls |= 1u << MIXCTL_LEVELS_MASTER;
     y += 42;
     y = loudness_readout(x, y, w);

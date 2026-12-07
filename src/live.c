@@ -5271,15 +5271,17 @@ int track_page(int x, int y, int w)
     }
     static const char *FNAMES[FILT_TYPES] = {"Off", "Low-pass", "High-pass", "Band-pass"};
     text(x, y + 6, "Filter", DIM);
-    int fw = (w - 60 - 12) / 4;
+    int fcols = w < 420 ? 2 : 4;                /* two rows in a narrow dock, so no label overlaps */
+    int fw = (w - 60 - (fcols - 1) * 4) / fcols;
     for (int k = 0; k < FILT_TYPES; k++)
-        if (button((SDL_Rect){x + 60 + k * (fw + 4), y, fw, 26}, FNAMES[k], t->filter == k)) {
+        if (button((SDL_Rect){x + 60 + (k % fcols) * (fw + 4), y + (k / fcols) * 30, fw, 26}, FNAMES[k],
+                   t->filter == k)) {
             LOCK();
             t->filter = k;
             UNLOCK();
         }
     mix_controls |= 1u << MIXCTL_TRACK_FILTER;
-    y += rh;
+    y += ((FILT_TYPES + fcols - 1) / fcols - 1) * 30 + rh;
     double *cp = fproxy(&t->cutoff);
     static double cpos;                         /* cutoff is dragged on a log scale */
     if (!(drag.kind == D_NUM && drag.num == &cpos)) cpos = log(*cp / 20.0) / log(1000.0);

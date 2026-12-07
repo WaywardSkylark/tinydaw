@@ -1448,6 +1448,35 @@ const char *const PAD_PRESETS[PAD_PRESET_COUNT] = {"Drum kit", "Drums + chords",
 
 int gn_sel;
 
+static int pads_fill_empty(void)
+{
+    int smp = 0, filled = 0;
+    LOCK();
+    for (int i = 0; i < NPADS && smp < P.nsamples; i++)
+        if (P.pads[i].sample < 0) {
+            while (smp < P.nsamples && (P.samples[smp].pitched || P.samples[smp].removed || P.samples[smp].hidden)) smp++;
+            if (smp >= P.nsamples) break;
+            P.pads[i].kind = PAD_SAMPLE;
+            P.pads[i].note = 0;
+            P.pads[i].sample = smp++;
+            filled++;
+        }
+    UNLOCK();
+    return filled;
+}
+
+static void pads_clear_all(void)
+{
+    LOCK();
+    voices_clear(&P);
+    for (int i = 0; i < NPADS; i++) {
+        P.pads[i].kind = PAD_SAMPLE;
+        P.pads[i].note = 0;
+        P.pads[i].sample = -1;
+    }
+    UNLOCK();
+}
+
 int pads_content(int x, int y, int w)
 {
     char buf[160], b2[160];
@@ -1472,31 +1501,11 @@ int pads_content(int x, int y, int w)
         if (button((SDL_Rect){px, by, lw, 28}, "Load", 0)) load_pad_preset(preset_layout);
         px += lw + gx;
         if (button((SDL_Rect){px, by, fw, 28}, "Fill", 0)) {
-            int smp = 0, filled = 0;
-            LOCK();
-            for (int i = 0; i < NPADS && smp < P.nsamples; i++)
-                if (P.pads[i].sample < 0) {
-                    while (smp < P.nsamples && (P.samples[smp].pitched || P.samples[smp].removed || P.samples[smp].hidden)) smp++;
-                    if (smp >= P.nsamples) break;
-                    P.pads[i].kind = PAD_SAMPLE;
-                    P.pads[i].note = 0;
-                    P.pads[i].sample = smp++;
-                    filled++;
-                }
-            UNLOCK();
+            int filled = pads_fill_empty();
             status(filled ? "Put %d library sounds on the empty pads" : "No empty pads, or the library is empty", filled);
         }
         px += fw + gx;
-        if (button((SDL_Rect){px, by, cw, 28}, "Clear", 0)) {
-            LOCK();
-            voices_clear(&P);
-            for (int i = 0; i < NPADS; i++) {
-                P.pads[i].kind = PAD_SAMPLE;
-                P.pads[i].note = 0;
-                P.pads[i].sample = -1;
-            }
-            UNLOCK();
-        }
+        if (button((SDL_Rect){px, by, cw, 28}, "Clear", 0)) pads_clear_all();
         tip((SDL_Rect){bx, by, rw, 28}, "Record pad hits and MIDI notes (snap %s)", SNAP_NAMES[snap_i]);
         tip((SDL_Rect){bx + rw + gx, by, qw, 28}, "Quantize recorded notes to the Snap grid");
         tip((SDL_Rect){px - cw - fw - gx, by, fw, 28}, "Fill the empty pads from the library");
@@ -1512,30 +1521,10 @@ int pads_content(int x, int y, int w)
         y += 32;
         int hw = (w - 4) / 2;
         if (button((SDL_Rect){bx, y, hw, 28}, "Fill", 0)) {
-            int smp = 0, filled = 0;
-            LOCK();
-            for (int i = 0; i < NPADS && smp < P.nsamples; i++)
-                if (P.pads[i].sample < 0) {
-                    while (smp < P.nsamples && (P.samples[smp].pitched || P.samples[smp].removed || P.samples[smp].hidden)) smp++;
-                    if (smp >= P.nsamples) break;
-                    P.pads[i].kind = PAD_SAMPLE;
-                    P.pads[i].note = 0;
-                    P.pads[i].sample = smp++;
-                    filled++;
-                }
-            UNLOCK();
+            int filled = pads_fill_empty();
             status(filled ? "Put %d library sounds on the empty pads" : "No empty pads, or the library is empty", filled);
         }
-        if (button((SDL_Rect){bx + hw + 4, y, w - hw - 4, 28}, "Clear", 0)) {
-            LOCK();
-            voices_clear(&P);
-            for (int i = 0; i < NPADS; i++) {
-                P.pads[i].kind = PAD_SAMPLE;
-                P.pads[i].note = 0;
-                P.pads[i].sample = -1;
-            }
-            UNLOCK();
-        }
+        if (button((SDL_Rect){bx + hw + 4, y, w - hw - 4, 28}, "Clear", 0)) pads_clear_all();
         y += 32;
     }
     int wide = w >= 700;

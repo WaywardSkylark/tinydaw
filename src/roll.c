@@ -635,6 +635,8 @@ void project_delete_track(Project *p, int t)
     for (int sc = 0; sc < p->nscenes; sc++) {
         for (int row = t; row < p->ntracks - 1; row++) p->slots[row][sc] = p->slots[row + 1][sc];
         memset(&p->slots[p->ntracks - 1][sc], 0, sizeof(Slot));
+        for (int row = 0; row < p->ntracks - 1; row++)
+            if (p->slots[row][sc].kind == SLOT_CLIP) p->slots[row][sc].clip.track = row;
     }
     track_shift_ints(p->sess_play, MAX_TRACKS, t, SESS_TIMELINE);
     track_shift_ints(p->sess_q, MAX_TRACKS, t, SESS_NONE);

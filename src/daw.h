@@ -708,6 +708,7 @@ int project_has_tails(const Project *p);        /* any delay or reverb in use */
  * audio device locked: it starts or releases a voice in the live mixer's bank. */
 void synth_live_note(Mixer *m, Project *p, int track, int note, float vel, int on);
 void synth_track_silence(Mixer *m, Project *p, int track);   /* release everything it is playing */
+void mixer_track_delete(Mixer *m, int track);   /* drop one track's per-track state, under the lock */
 int mixer_synth_active(const Mixer *m, int track);   /* voices sounding on a track's Synth (tests) */
 void track_synth_on(Project *p, int track);   /* use the Synth for this track (a plain saw if new) */
 void track_synth_off(Project *p, int track);  /* back to its library sound or plugin instrument */

@@ -642,10 +642,12 @@ void cm_draw(void)
                 return;
             case TRA_RENAME: track_rename_begin(cm.idx); break;
             case TRA_DUPLICATE: {
+                int had_plugin = P.tracks[cm.idx].instrument > 0;
                 int n = project_duplicate_track(&P, cm.idx);
                 if (n >= 0) {
                     history_check();
-                    status("Duplicated the track: Ctrl+Z takes the copy away");
+                    status(had_plugin ? "Duplicated the track; the copy uses the library sound, since plugin instruments are not shared"
+                                      : "Duplicated the track: Ctrl+Z takes the copy away");
                 } else status("The song has as many tracks as it can (%d)", MAX_TRACKS);
                 break;
             }

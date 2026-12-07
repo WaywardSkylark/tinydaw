@@ -131,7 +131,7 @@ sections with the same name share a colour.
 | Tuning | **A4** beside BPM (415–466 Hz, e.g. 432). New sounds use it |
 | Metronome | **Click** in the top bar, or M. Its arrow sets the sound, 8th/16th ticks, accent and a 1-2 bar count-in |
 | Add a track | **+** next to TRACKS (up to 64). Each track has mute, solo and volume. When there are more than fit, the wheel over the track names (or Shift+wheel over the lanes) scrolls them |
-| Track menu | Right-click a track header: the ticked **Instrument** opens the instrument list (the current one is ticked), and **Rename track** edits the name in place (undoable) |
+| Track menu | Right-click a track header: the ticked **Instrument** opens the instrument list (the current one is ticked); **Rename track** edits the name in place; **Duplicate track** copies its clips, notes, automation and session row; **Delete track...** asks first. All are undoable. A duplicate starts on the library sound when the original uses a plugin instrument, since plugin instances are not shared |
 | Bring in audio | Drop WAV, FLAC, OGG or MP3 files on the window |
 
 ## Chords and keys

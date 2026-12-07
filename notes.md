@@ -23,15 +23,23 @@ way they are.
   note patterns, automation and the session row; delete asks first and removes clips, automation
   and the session row. All are one undo step. `project_duplicate_track`/`project_delete_track` live
   in `roll.c` beside the header code; `track_delete_pending` draws a modal.
-  **Duplicate and Delete are written but NOT on the menu** (`track_menu` shows two entries): they
-  do not yet renumber drum patterns, voices, the mixer's per-track state, plugin panels or macros,
-  and they change the project without the audio lock.
+  Duplicate and Delete are both on the menu and run under the audio lock after silencing the
+  track's live voices, Synth and plugin notes. Delete shifts every track-numbered field (clips,
+  notes' clip ownership, automation, drum patterns, session rows/queue/log, pad targets, mixer
+  per-track filters/compressors/racks/pdc/Synths, UI selection and the sidechain). A duplicate gets
+  independent note and drum patterns; a plugin instrument is not copied, so the copy uses its
+  library sound. The house-example test deletes track 2, checks later tracks keep their own data,
+  and checks undo saves and exports byte-for-byte.
 - **G, Session.** The empty scene header has a primary **Make scenes from sections** button and a
   one-line explanation; `sess_from_sections()` still does the work.
 - **H, Examples.** An empty timeline shows **Open an example**, which opens the browser's Examples
   tab; every project card has a visible **Open** button. No hamburger entries were added.
+- **Pads duplication.** Fill and Clear are each one function (`pads_fill_empty`, `pads_clear_all`),
+  shared by the compact and narrow toolbars.
 - **Tests.** The Pads grid fits its dock; the menu labels/tick, duplicate/delete/undo, Rename, the
-  session button and the Examples button/card are covered. `./tinydaw --selftest`: 0 failed.
+  house-example track-2 deletion (later clips, drums, automation, Synth patch and pad targets;
+  byte-for-byte save and export after undo), the session button and the Examples button/card are
+  covered. `./tinydaw --selftest`: 0 failed.
 
 ### 2026-12-07: Synth playback, Generator tab, Draw notes
 

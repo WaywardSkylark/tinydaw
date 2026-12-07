@@ -415,6 +415,21 @@ unsigned live_rr;                /* round-robin count for live hits */
 static int pad_note_track[NPADS];
 static unsigned char pad_note_down[NPADS];
 
+/* A track is gone: forget the live notes and pad targets that pointed at it. Called under the
+ * audio lock, before the project arrays move. */
+void live_track_removed(int t)
+{
+    for (int i = 0; i < SDL_NUM_SCANCODES; i++) {
+        if (!synth_key_down[i] && !synth_key_track[i]) continue;
+        if (synth_key_track[i] == t) synth_key_down[i] = 0, synth_key_track[i] = -1;
+        else if (synth_key_track[i] > t) synth_key_track[i]--;
+    }
+    for (int i = 0; i < NPADS; i++) {
+        if (pad_note_track[i] == t) pad_note_track[i] = -1, pad_note_down[i] = 0;
+        else if (pad_note_track[i] > t) pad_note_track[i]--;
+    }
+}
+
 void pad_hit(int pad, int vel, int down)
 {
     Pad *pd = &P.pads[pad];
@@ -4832,11 +4847,7 @@ void track_menu(int track)
     const char *labels[4] = {lab[0], "Rename track", "Duplicate track", "Delete track..."};
     const int acts[4] = {TRA_INSTRUMENT, TRA_RENAME, TRA_DUPLICATE, TRA_DELETE};
     const int en[4] = {1, 1, P.ntracks < MAX_TRACKS, P.ntracks > 1};
-    /* Duplicate and Delete stay off the menu until they renumber everything that stores a track
-     * number (drum patterns, voices, the mixer's per-track state, plugin panels, macros) under the
-     * audio lock: today they would leave those pointing at the wrong track. */
-    (void)en;
-    cm_open_list(CM_TRACKMENU, track, labels, acts, en, 2);
+    cm_open_list(CM_TRACKMENU, track, labels, acts, en, 4);
 }
 
 /* a track's instrument: a plugin that plays its note clips (and the keyboard, on the instrument track) */

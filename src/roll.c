@@ -449,14 +449,49 @@ int roll_draw_notes(int t)
     return c;
 }
 
+/* ---- tracks: duplicate and delete, safely under the audio lock ---- */
+
+static void track_shift_ints(int *a, int n, int t, int fill)
+{
+    if (t < 0 || t >= n) return;
+    if (t + 1 < n) memmove(a + t, a + t + 1, (size_t)(n - t - 1) * sizeof *a);
+    a[n - 1] = fill;
+}
+
+static void track_shift_longs(long *a, int n, int t, long fill)
+{
+    if (t < 0 || t >= n) return;
+    if (t + 1 < n) memmove(a + t, a + t + 1, (size_t)(n - t - 1) * sizeof *a);
+    a[n - 1] = fill;
+}
+
+static void track_silence_plugins(Project *p, int t)
+{
+    if (!p || t < 0 || t >= p->ntracks) return;
+    Track *tr = &p->tracks[t];
+    if (tr->instrument > 0) {
+        PlugInst *pi = mixer_plugin(MX, tr->instrument - 1);
+        if (pi) plug_notes_release(pi);
+    }
+    for (int s = 0; s < tr->rack.n; s++)
+        if (tr->rack.fx[s].on && tr->rack.fx[s].kind == FXR_PLUGIN) {
+            PlugInst *pi = mixer_plugin(MX, (int)tr->rack.fx[s].p[0]);
+            if (pi) plug_notes_release(pi);
+        }
+}
+
 /* F: a track's clips, automation and session row, copied. Note patterns are copied so editing
- * the duplicate does not edit the original; audio clips can share their sample. */
+ * the duplicate does not edit the original; audio clips can share their sample. A plugin
+ * instrument is not shared: the copy starts on its library sound. */
 int project_duplicate_track(Project *p, int t)
 {
     if (!p || t < 0 || t >= p->ntracks || p->ntracks >= MAX_TRACKS) return -1;
     int n = p->ntracks;
+    LOCK();
     Track cp = p->tracks[t];
     snprintf(cp.name, sizeof cp.name, "%.26s copy", p->tracks[t].name);
+    cp.instrument = 0;                          /* a plugin instrument belongs to one track */
+    cp.synth_prev_instrument = 0;
     p->tracks[n] = cp;
     for (int c = 0; c < p->nclips; c++) {
         if (p->clips[c].track != t) continue;
@@ -473,6 +508,21 @@ int project_duplicate_track(Project *p, int t)
                     p->notes[p->nnotes].pattern = np;
                     p->nnotes++;
                 }
+        } else if (cl.pattern < 0) {            /* its drum pattern is the copy's own, too */
+            int oldid = -cl.pattern, slot = -1;
+            for (int k = 0; k < p->ndrums; k++)
+                if (p->drums[k].id == oldid) slot = k;
+            if (slot >= 0) {
+                int newid = 1;
+                for (int k = 0; k < p->ndrums; k++) if (p->drums[k].id >= newid) newid = p->drums[k].id + 1;
+                if (p->ndrums < MAX_DRUMS) {
+                    p->drums[p->ndrums] = p->drums[slot];
+                    p->drums[p->ndrums].id = newid;
+                    p->drums[p->ndrums].track = n;
+                    p->ndrums++;
+                    cl.pattern = -newid;
+                }
+            }
         }
         p->clips[p->nclips++] = cl;
     }
@@ -484,32 +534,90 @@ int project_duplicate_track(Project *p, int t)
     }
     for (int sc = 0; sc < p->nscenes; sc++) {
         p->slots[n][sc] = p->slots[t][sc];
-        if (p->slots[n][sc].kind == SLOT_CLIP) p->slots[n][sc].clip.track = n;
+        if (p->slots[n][sc].kind == SLOT_CLIP) {
+            p->slots[n][sc].clip.track = n;
+        }
     }
     p->sess_play[n] = p->sess_play[t];
     p->sess_q[n] = p->sess_q[t];
+    p->sess_at[n] = p->sess_at[t];
+    p->sess_q_at[n] = p->sess_q_at[t];
+    p->sess_q_wrap[n] = p->sess_q_wrap[t];
     p->ntracks++;
     track_arm[n] = track_arm[t];
     auto_open[n] = auto_open[t];
     auto_param[n] = auto_param[t];
     track_meter[n] = track_meter[t];
+    blob_size[n] = blob_size[t];
     if (p->inst_track == t) p->inst_track = n;
-    for (int i = 0; i < NPADS; i++) if (p->pads[i].track == t) p->pads[i].track = n;
+    UNLOCK();
     return n;
 }
 
-/* F: remove one track and everything placed on it; undo is the normal whole-state step. */
+/* F: remove one track and everything placed on it; undo is the normal whole-state step. Every
+ * place that stores a track number is shifted (or reset) under the audio lock. */
 void project_delete_track(Project *p, int t)
 {
-    if (!p || t < 0 || t >= p->ntracks) return;
-    int w = 0;
+    if (!p || t < 0 || t >= p->ntracks || p->ntracks <= 1) return;
+    if (tf.buf) tf_end(1);
+    int roll_here = roll_clip >= 0 && roll_clip < p->nclips && p->clips[roll_clip].track == t;
+    if (roll_here) roll_close();
+    LOCK();
+    track_silence_plugins(p, t);
+    synth_track_silence(MX, p, t);
+    voices_clear(p);
+    live_track_removed(t);
+    synth_track_removed(t);
+    mic_track_removed(t);
+    if (fl_track == t) fl_track = -1;
+    else if (fl_track > t) fl_track--;
+    if (pt_force_track == t) pt_force_track = -1;
+    else if (pt_force_track > t) pt_force_track--;
+    if (roll_synth_track == t) roll_synth_track = -1;
+    else if (roll_synth_track > t) roll_synth_track--;
+    if (roll_plugin_track == t) roll_plugin_track = -1;
+    else if (roll_plugin_track > t) roll_plugin_track--;
+    mixer_track_delete(MX, t);
+    for (int i = 0; i < NPADS; i++) {
+        if (held_pad[i].on && held_pad[i].track == t) held_pad[i].on = 0;
+        else if (held_pad[i].on && held_pad[i].track > t) held_pad[i].track--;
+    }
+    take.on = 0;
+    take.track = -1;
+    take.note_clip = -1;
+    for (int i = 0; i < MAX_TRACKS; i++) take.pad_clip[i] = -1;
+    for (int i = 0; i < NPADS; i++) take.pad_held[i] = take.pad_clip_of[i] = -1;
+    for (int i = 0; i < 128; i++) take.held[i] = -1;
+
+    /* clips and the clip selections */
+    int oldsel = selected, oldroll = roll_clip, w = 0;
+    memset(csel, 0, sizeof csel);
+    selected = -1;
     for (int c = 0; c < p->nclips; c++) {
-        if (p->clips[c].track == t) continue;
+        if (p->clips[c].track == t) {
+            if (c == oldroll) roll_clip = -1;
+            continue;
+        }
         Clip cl = p->clips[c];
         if (cl.track > t) cl.track--;
+        if (c == oldsel) selected = w;
+        if (c == oldroll) roll_clip = w;
+        csel[w] = csel[c];
         p->clips[w++] = cl;
     }
     p->nclips = w;
+    if (selected < 0) memset(csel, 0, sizeof csel);
+
+    /* notes that belonged to a clip that has gone */
+    w = 0;
+    for (int i = 0; i < p->nnotes; i++) {
+        int used = 0;
+        for (int c = 0; c < p->nclips && !used; c++) used = p->clips[c].pattern == p->notes[i].pattern;
+        if (used) p->notes[w++] = p->notes[i];
+    }
+    p->nnotes = w;
+    memset(nsel, 0, sizeof nsel);
+
     w = 0;
     for (int a = 0; a < p->nautos; a++) {
         if (p->autos[a].track == t) continue;
@@ -518,31 +626,65 @@ void project_delete_track(Project *p, int t)
         p->autos[w++] = ap;
     }
     p->nautos = w;
+
+    for (int d = 0; d < p->ndrums; d++) {
+        if (p->drums[d].track == t) p->drums[d].track = 0;
+        else if (p->drums[d].track > t) p->drums[d].track--;
+    }
+
     for (int sc = 0; sc < p->nscenes; sc++) {
         for (int row = t; row < p->ntracks - 1; row++) p->slots[row][sc] = p->slots[row + 1][sc];
         memset(&p->slots[p->ntracks - 1][sc], 0, sizeof(Slot));
     }
-    memmove(&p->sess_play[t], &p->sess_play[t + 1], (size_t)(p->ntracks - t - 1) * sizeof(int));
-    memmove(&p->sess_q[t], &p->sess_q[t + 1], (size_t)(p->ntracks - t - 1) * sizeof(int));
-    p->sess_play[p->ntracks - 1] = SESS_TIMELINE;
-    p->sess_q[p->ntracks - 1] = SESS_NONE;
+    track_shift_ints(p->sess_play, MAX_TRACKS, t, SESS_TIMELINE);
+    track_shift_ints(p->sess_q, MAX_TRACKS, t, SESS_NONE);
+    track_shift_longs(p->sess_at, MAX_TRACKS, t, 0);
+    track_shift_longs(p->sess_q_at, MAX_TRACKS, t, 0);
+    track_shift_ints(p->sess_q_wrap, MAX_TRACKS, t, 0);
+
     memmove(&p->tracks[t], &p->tracks[t + 1], (size_t)(p->ntracks - t - 1) * sizeof(Track));
     p->ntracks--;
-    memmove(&track_arm[t], &track_arm[t + 1], (size_t)(p->ntracks - t) * sizeof(track_arm[0]));
-    memmove(&auto_open[t], &auto_open[t + 1], (size_t)(p->ntracks - t) * sizeof(auto_open[0]));
-    memmove(&auto_param[t], &auto_param[t + 1], (size_t)(p->ntracks - t) * sizeof(auto_param[0]));
-    memmove(&track_meter[t], &track_meter[t + 1], (size_t)(p->ntracks - t) * sizeof(track_meter[0]));
+    memset(&p->tracks[p->ntracks], 0, sizeof p->tracks[0]);
+
+    memmove(&track_arm[t], &track_arm[t + 1], (size_t)(p->ntracks - t) * sizeof track_arm[0]);
     track_arm[p->ntracks] = 0;
-    auto_open[p->ntracks] = 0;
-    auto_param[p->ntracks] = 0;
+    track_shift_ints(auto_open, MAX_TRACKS, t, 0);
+    track_shift_ints(auto_param, MAX_TRACKS, t, 0);
+    memmove(&track_meter[t], &track_meter[t + 1], (size_t)(p->ntracks - t) * sizeof track_meter[0]);
+    memset(&track_meter[p->ntracks], 0, sizeof track_meter[0]);
+    memmove(&blob_size[t], &blob_size[t + 1], (size_t)(p->ntracks - t) * sizeof blob_size[0]);
+    blob_size[p->ntracks] = 0;
+
+    for (int i = 0; i < sess_nlog; ) {
+        if (sess_log[i].track == t) {
+            memmove(&sess_log[i], &sess_log[i + 1], (size_t)(sess_nlog - i - 1) * sizeof sess_log[0]);
+            sess_nlog--;
+        } else {
+            if (sess_log[i].track > t) sess_log[i].track--;
+            i++;
+        }
+    }
+    for (int i = 0; i < MAX_TRACKS; i++) sess_open_seg[i] = -1;
+    track_shift_ints(sess_seen, MAX_TRACKS, t, SESS_TIMELINE);
+    if (sess_menu_t == t) sess_menu_t = -1;
+    else if (sess_menu_t > t) sess_menu_t--;
+    if (p->fx.sc_source == t) p->fx.sc_source = -1;
+    else if (p->fx.sc_source > t) p->fx.sc_source--;
     if (p->inst_track > t) p->inst_track--;
     else if (p->inst_track == t) p->inst_track = 0;
     for (int i = 0; i < NPADS; i++) {
         if (p->pads[i].track == t) p->pads[i].track = 0;
         else if (p->pads[i].track > t) p->pads[i].track--;
     }
+    if (track_renaming == t) track_renaming = -1;
+    else if (track_renaming > t) track_renaming--;
+    if (sel_track == t) sel_track = t < p->ntracks ? t : p->ntracks - 1;
+    else if (sel_track > t) sel_track--;
     if (sel_track >= p->ntracks) sel_track = p->ntracks - 1;
     if (sel_track < 0) sel_track = 0;
+    memset(g_track, 0, sizeof g_track);
+    memset(band_base, 0, sizeof band_base);
+    UNLOCK();
 }
 
 int new_note_clip(int t, long at)        /* an empty one-bar note clip, opened in the roll */

@@ -761,6 +761,59 @@ void synth_track_silence(Mixer *m, Project *p, int track)
             synth_voice_note_off(&m->synth[track]->v[i]);
 }
 
+/* A track is gone: take its per-track mixer state out of the arrays, so the tracks above it keep
+ * their filters, compressors, racks, delay compensation and Synth voices. The main thread, holding
+ * the audio lock. */
+void mixer_track_delete(Mixer *m, int track)
+{
+    if (!m || track < 0 || track >= MAX_TRACKS) return;
+    synth_track_silence(m, NULL, track);
+    SynthTrack *synth = m->synth[track];
+    float *pdc = m->pdc[track];
+    for (int s = 0; s < RACK_SLOTS; s++) {
+        rack_state_free(m->rst[track][s]);
+        m->rst[track][s] = NULL;
+    }
+    for (int row = track; row < MAX_TRACKS - 1; row++) {
+        memcpy(m->trk[row], m->trk[row + 1], sizeof m->trk[row]);
+        memcpy(m->ic1[row], m->ic1[row + 1], sizeof m->ic1[row]);
+        memcpy(m->ic2[row], m->ic2[row + 1], sizeof m->ic2[row]);
+        memcpy(m->eq[row], m->eq[row + 1], sizeof m->eq[row]);
+        memcpy(m->eq_set[row], m->eq_set[row + 1], sizeof m->eq_set[row]);
+        m->eq_ready[row] = m->eq_ready[row + 1];
+        m->gl[row] = m->gl[row + 1];
+        m->gr[row] = m->gr[row + 1];
+        m->g_ready[row] = m->g_ready[row + 1];
+        memcpy(m->peak[row], m->peak[row + 1], sizeof m->peak[row]);
+        m->tcomp_env[row] = m->tcomp_env[row + 1];
+        m->tcomp_gr[row] = m->tcomp_gr[row + 1];
+        memcpy(m->rst[row], m->rst[row + 1], sizeof m->rst[row]);
+        m->inst_next[row] = m->inst_next[row + 1];
+        m->inst_back[row] = m->inst_back[row + 1];
+        m->pdc[row] = m->pdc[row + 1];
+        m->pdc_pos[row] = m->pdc_pos[row + 1];
+        m->synth[row] = m->synth[row + 1];
+    }
+    m->synth[MAX_TRACKS - 1] = synth;
+    memset(synth, 0, sizeof *synth);
+    m->pdc[MAX_TRACKS - 1] = pdc;
+    if (pdc && m->pdc_cap > 0) memset(pdc, 0, sizeof(float) * 2 * (size_t)m->pdc_cap);
+    m->pdc_pos[MAX_TRACKS - 1] = 0;
+    memset(m->trk[MAX_TRACKS - 1], 0, sizeof m->trk[MAX_TRACKS - 1]);
+    memset(m->ic1[MAX_TRACKS - 1], 0, sizeof m->ic1[MAX_TRACKS - 1]);
+    memset(m->ic2[MAX_TRACKS - 1], 0, sizeof m->ic2[MAX_TRACKS - 1]);
+    memset(m->eq[MAX_TRACKS - 1], 0, sizeof m->eq[MAX_TRACKS - 1]);
+    memset(m->eq_set[MAX_TRACKS - 1], 0, sizeof m->eq_set[MAX_TRACKS - 1]);
+    m->eq_ready[MAX_TRACKS - 1] = 0;
+    m->gl[MAX_TRACKS - 1] = m->gr[MAX_TRACKS - 1] = 0;
+    m->g_ready[MAX_TRACKS - 1] = 0;
+    memset(m->peak[MAX_TRACKS - 1], 0, sizeof m->peak[MAX_TRACKS - 1]);
+    m->tcomp_env[MAX_TRACKS - 1] = m->tcomp_gr[MAX_TRACKS - 1] = 0;
+    memset(m->rst[MAX_TRACKS - 1], 0, sizeof m->rst[MAX_TRACKS - 1]);
+    m->inst_next[MAX_TRACKS - 1] = -1;
+    m->inst_back[MAX_TRACKS - 1] = 0;
+}
+
 int mixer_synth_active(const Mixer *m, int track)
 {
     if (!m || track < 0 || track >= MAX_TRACKS || !m->synth[track]) return 0;

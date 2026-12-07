@@ -456,6 +456,14 @@ static void track_synth_button(Track *tr, int t, SDL_Rect r)
 /* Hold to hear the sound at its Note. shortcut: if the page closes while it is held the note rings on
  * until the track's next note-off; upgrade if anyone meets it. */
 static int play_note = -1, play_track;
+
+void synth_track_removed(int t)
+{
+    if (last_track == t) last_track = -1;
+    else if (last_track > t) last_track--;
+    if (play_track == t) play_note = play_track = -1;
+    else if (play_track > t) play_track--;
+}
 static void hear_button(Track *tr, int t, SDL_Rect r)
 {
     if (play_note >= 0 && !ldown) {

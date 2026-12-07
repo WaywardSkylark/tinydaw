@@ -50,6 +50,21 @@ void ed_sim(int x, int y, int press, int release)
 }
 
 /* the drawing canvas's mouse, for the self-test: one canvas frame */
+static int files_equal(const char *a, const char *b)
+{
+    FILE *fa = fopen(a, "rb"), *fb = fopen(b, "rb");
+    if (!fa || !fb) { if (fa) fclose(fa); if (fb) fclose(fb); return 0; }
+    int same = 1;
+    for (;;) {
+        unsigned char ba[4096], bb[4096];
+        size_t na = fread(ba, 1, sizeof ba, fa), nb = fread(bb, 1, sizeof bb, fb);
+        if (na != nb || memcmp(ba, bb, na)) { same = 0; break; }
+        if (na < sizeof ba) break;
+    }
+    fclose(fa); fclose(fb);
+    return same;
+}
+
 static void cv_sim(int x, int y, int press, int release)
 {
     PopIn *in = &pops[POP_CANVAS].in;
@@ -6722,14 +6737,15 @@ int selftest(void)
             has_del |= !strncmp(cm.label[i], "Delete track", 12);
         }
         cm.open = 0;
-        check(has_instrument && has_rename && !has_dup && !has_del,
-              "the track menu has its instrument and Rename; Duplicate and Delete are not offered yet");
+        check(has_instrument && has_rename && has_dup && has_del,
+              "the track menu has its instrument, Rename, Duplicate and Delete");
 
         int nt0 = P.ntracks, nc0 = P.nclips;
         int dup = project_duplicate_track(&P, 0);
         history_check();
-        check(dup == nt0 && P.ntracks == nt0 + 1 && strstr(P.tracks[dup].name, "copy") != NULL,
-              "Duplicate adds an independent track");
+        check(dup == nt0 && P.ntracks == nt0 + 1 && strstr(P.tracks[dup].name, "copy") != NULL &&
+                  P.tracks[dup].instrument == 0,
+              "Duplicate adds an independent track on its library sound, not a shared plugin");
         undo_redo(0);
         frame();
         check(P.ntracks == nt0 && P.nclips == nc0, "undone: the duplicate and its clips are gone again");
@@ -6742,6 +6758,82 @@ int selftest(void)
         undo_redo(0);
         frame();
         check(P.ntracks == nt1, "and Ctrl+Z brings it back");
+
+        /* House example: delete track 2 with a drum pattern, a plugin-less Synth and automation
+         * on the later tracks; the later tracks must keep their own data. */
+        examples_scan();
+        int hp = -1;
+        for (int i = 0; i < nexamples; i++)
+            if (strstr(example_path[i], "house-late-train")) hp = i;
+        if (hp >= 0 && project_load(&P, example_path[hp], msg, sizeof msg) == 0) {
+            history_reset();
+            track_synth_on(&P, 1);
+            P.tracks[1].instrument = 0;
+            int pat = pattern_new_id(&P);
+            Clip nc = {.sample = 0, .track = 1, .start = 0, .length = SR / 2, .pattern = pat, .root = 60};
+            P.clips[P.nclips++] = nc;
+            P.notes[P.nnotes++] = (Note){pat, 64, 0, SR / 4, 1.0f, 0, 0};
+            DrumPat *dp = drum_new(2, "Delete test");
+            if (dp) {
+                Clip dc = {.sample = 0, .track = 2, .start = 0, .length = SR / 2, .pattern = -dp->id};
+                P.clips[P.nclips++] = dc;
+            }
+            track_synth_on(&P, 4);
+            P.tracks[4].synth_sound.volume = 0.73f;
+            P.autos[P.nautos++] = (AutoPoint){.track = 4, .param = AUTO_VOLUME, .at = 0, .v = 0.4f};
+            P.autos[P.nautos++] = (AutoPoint){.track = 5, .param = AUTO_CUTOFF, .at = 0, .v = 0.6f};
+            auto_open[4] = 1;
+            auto_param[4] = AUTO_VOLUME;
+            P.pads[0].track = 4;
+            P.pads[1].track = 5;
+            int later_clips[64] = {0}, later_drums[64] = {0}, later_autos[64] = {0};
+            for (int c = 0; c < P.nclips; c++) if (P.clips[c].track > 2) later_clips[P.clips[c].track]++;
+            for (int d = 0; d < P.ndrums; d++) if (P.drums[d].track > 2) later_drums[P.drums[d].track]++;
+            for (int a = 0; a < P.nautos; a++) if (P.autos[a].track > 2) later_autos[P.autos[a].track]++;
+            history_check();
+            const char *bp = "/tmp/tinydaw-track-delete-before.tdaw";
+            const char *ap = "/tmp/tinydaw-track-delete-after.tdaw";
+            int saved_before = project_save(&P, bp, msg, sizeof msg) == 0;
+            ExportOptions eo;
+            export_defaults(&eo);
+            eo.format = EXP_WAV;
+            eo.loop_only = 1;
+            int ex_before = project_export(&P, &eo, "/tmp/tinydaw-track-delete-before", msg, sizeof msg) == 0;
+            int old_nt = P.ntracks;
+            int old2_clips = 0;
+            for (int c = 0; c < P.nclips; c++) old2_clips += P.clips[c].track == 2;
+            project_delete_track(&P, 2);
+            history_check();
+            int tracks_ok = P.ntracks == old_nt - 1 && !strcmp(P.tracks[2].name, "Stabs") &&
+                            !strcmp(P.tracks[3].name, "Pad") && P.tracks[1].synth &&
+                            P.tracks[3].synth && fabs((double)P.tracks[3].synth_sound.volume - 0.73) < 1e-5;
+            int later_ok = 1;
+            for (int old = 3; old < old_nt; old++) {
+                int now = old - 1, c = 0, d = 0, a = 0;
+                for (int i = 0; i < P.nclips; i++) c += P.clips[i].track == now;
+                for (int i = 0; i < P.ndrums; i++) d += P.drums[i].track == now;
+                for (int i = 0; i < P.nautos; i++) a += P.autos[i].track == now;
+                later_ok &= c == later_clips[old] && d == later_drums[old] && a == later_autos[old];
+            }
+            int clips_ok = 1, pads_ok = P.pads[0].track == 3 && P.pads[1].track == 4;
+            for (int c = 0; c < P.nclips; c++) clips_ok &= P.clips[c].track >= 0 && P.clips[c].track < P.ntracks;
+            int drums_ok = 1;
+            for (int d = 0; d < P.ndrums; d++) drums_ok &= P.drums[d].track >= 0 && P.drums[d].track < P.ntracks;
+            check(saved_before && ex_before && tracks_ok && later_ok && clips_ok && pads_ok && drums_ok &&
+                      old2_clips > 0,
+                  "Delete of house track 2 shifts later clips, Synth, automation, drums and pads");
+            undo_redo(0);
+            int saved_after = project_save(&P, ap, msg, sizeof msg) == 0;
+            int ex_after = project_export(&P, &eo, "/tmp/tinydaw-track-delete-after", msg, sizeof msg) == 0;
+            check(saved_after && files_equal(bp, ap), "Undo restores the project file byte-for-byte");
+            check(ex_after && files_equal("/tmp/tinydaw-track-delete-before.wav",
+                                          "/tmp/tinydaw-track-delete-after.wav"),
+                  "Export after delete and undo is byte-identical");
+            remove(bp); remove(ap);
+            remove("/tmp/tinydaw-track-delete-before.wav");
+            remove("/tmp/tinydaw-track-delete-after.wav");
+            new_project();
+        }
 
         track_rename_begin(0);
         snprintf(P.tracks[0].name, sizeof P.tracks[0].name, "Renamed track");

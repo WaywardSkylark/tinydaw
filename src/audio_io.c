@@ -281,6 +281,18 @@ void input_update(void)
     cap_r = w;
 }
 
+void mic_track_removed(int t)
+{
+    if (!mic.on) {
+        if (mic.track > t) mic.track--;
+        return;
+    }
+    if (mic.track == t) {
+        mic.on = 0;
+        mic.track = -1;
+    } else if (mic.track > t) mic.track--;
+}
+
 void mic_take_start(void)
 {
     int t = armed_track();

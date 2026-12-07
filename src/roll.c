@@ -1001,21 +1001,23 @@ void track_headers(void)
         if (panel_shown(RI_MIXER) && t == sel_track) fill((SDL_Rect){L.left + 4, y, L.head - 4, L.lane_h - 1}, tone(PANEL3, 1.1f));
         text_clip((SDL_Rect){L.left + 8, y, L.lane_h >= 63 ? L.head - 102 : L.head - 128, L.lane_h}, L.left + 12,
                   by + (bh - font_h) / 2, tr->name, TEXT);
-        char ilab[96];
-        track_instrument_label(tr, ilab, sizeof ilab);
-        if (L.lane_h >= 63) {                   /* the plugin or Synth that plays it, where there is room */
-            SDL_Rect ir = {L.left + 12, by + bh + 3, L.head - 118, font_h + 2};
-            text_clip(ir, ir.x, ir.y, ilab, tr->synth ? ACCENT : tr->instrument > 0 ? TEXT : DIM);
-            tip(ir, "%s. Click to open %s; right-click to play this track with a plugin, the Synth or its sound",
-                ilab, tr->synth || tr->instrument > 0 ? "it" : "the instrument list");
+        if (track_has_fx(tr) && L.lane_h >= 56) text(L.left + 12, by + bh + 3, "fx", ACCENT);
+        if (L.lane_h >= 63 && (tr->synth || tr->instrument > 0)) {   /* the plugin or Synth that plays it */
+            char ilab[96], full[96];
+            track_instrument_label(tr, full, sizeof full);
+            snprintf(ilab, sizeof ilab, "%s", full);
+            int fxw = track_has_fx(tr) ? text_w("fx ") : 0;
+            SDL_Rect ir = {L.left + 12 + fxw, by + bh + 3, L.head - 56 - fxw, font_h + 2};   /* up to the record button */
+            for (size_t n = strlen(ilab); n > 3 && text_w(ilab) > ir.w; n--)   /* too long: cut it and say so */
+                snprintf(ilab + n - 3, 4, "...");
+            text_clip(ir, ir.x, ir.y, ilab, tr->synth ? ACCENT : TEXT);
+            tip(ir, "%s plays this track. Click to open it; right-click the name to choose another instrument", full);
             if (hit(ir) && lpress) {
                 lpress = 0;
                 sel_track = t;
-                if (tr->synth || tr->instrument > 0) track_instrument_choose(t, TI_WINDOW);
-                else track_instrument_menu(t);
+                track_instrument_choose(t, TI_WINDOW);
             }
         }
-        if (track_has_fx(tr) && L.lane_h >= 56 && L.lane_h < 63) text(L.left + 12, by + bh + 3, "fx", ACCENT);
         SDL_Rect name_r = {L.left + 4, y, L.head - 92, L.lane_h - 16};
         if (drag.kind == D_NONE && rpress && hit(name_r)) {      /* play it with another instrument */
             rpress = 0;

@@ -478,7 +478,7 @@ installed: `~/.clap`, `~/.vst3`, `/usr/lib/clap` and `/usr/lib/vst3` on Linux; `
   marked "not installed".
 - **Rows are actions:** click a row to select it and see what it is (instrument or effect, format,
   maker) and its buttons. **Double-click** or **Use** puts an instrument on the selected track
-  (the same one undoable step as **Play selected track with**) or adds an effect to its rack. Drag
+  (the same one undoable step as **Track plays**) or adds an effect to its rack. Drag
   a row onto a track's name or lane to use it on that track. A plugin already on the selected track
   shows a mark and **Open** (its own window) and **Remove** (takes it off that track). The status
   line says what happened and where.
@@ -490,7 +490,7 @@ installed: `~/.clap`, `~/.vst3`, `/usr/lib/clap` and `/usr/lib/vst3` on Linux; `
 - **Instrument sounds:** Mixer > Track > **Instrument sound** picks one for the track (a virtual
   instrument plugin, not your keyboard). It then plays the track's note clips instead of pitching a
   sound, and your MIDI input when it's the instrument track.
-- **In one step, from anywhere:** the Plugins page's **Play selected track with** list, a track's
+- **In one step, from anywhere:** the Plugins page's **Track plays** list, a track's
   right-click menu, and the **Instrument sound** row in the Inspector all offer **Library sound**,
   **Synth**, and every instrument plugin found. Choosing one is one undoable step; **Use the library
   sound again** takes it back. The track header shows the name under the track (click it to open the

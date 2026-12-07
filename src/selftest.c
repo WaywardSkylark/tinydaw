@@ -7873,6 +7873,23 @@ int selftest(void)
         new_project();
     }
 
+    /* ---- a sample pad's Pitch still pitches it (the set lookup must not swallow it) */
+    {
+        new_project();
+        double pstep = 0;
+        int pc4 = 60, ps = chord_sample(&pc4, 1, "C4", 4);
+        if (ps >= 0) {
+            LOCK();
+            P.pads[0] = (Pad){ps, PAD_ONESHOT, 0.8f, 12, 0, 0, PAD_SAMPLE, 0};
+            pad_hit(0, 100, 1);
+            for (int v = 0; v < MAX_VOICES; v++)
+                if (P.voices[v].active && P.voices[v].pad == 0) pstep = P.voices[v].step;
+            voice_stop(&P, 0, -1);
+            UNLOCK();
+        }
+        check(ps >= 0 && fabs(pstep - 2.0) < 1e-9, "a sample pad pitched up an octave plays at twice the speed");
+    }
+
     /* ---- note pads: a pad can play a note on a track's Synth or plugin, and records it */
     {
     {   /* a pad can play a note on the track's Synth */
@@ -8101,6 +8118,13 @@ int selftest(void)
     }
 
     SDL_setenv("HOME", old_home, 1);
+#ifndef _WIN32
+    {   /* the borrowed home goes with the run, so /tmp doesn't collect one per test run */
+        char rmh[1100];
+        snprintf(rmh, sizeof rmh, "rm -rf '%s'", test_home);
+        if (strstr(test_home, "tinydaw-selftest-home-") && system(rmh) != 0) fprintf(stderr, "couldn't remove %s\n", test_home);
+    }
+#endif
     /* ---- Plugins page: rows you can act on, search and filters, drag, keyboard */
     {
         new_project();

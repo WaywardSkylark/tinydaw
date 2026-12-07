@@ -156,7 +156,7 @@ void pad_hit(int pad, int vel, int down)
     if (pd->sample < 0 || pd->sample >= P.nsamples) return;
     int target = 60 + pd->pitch, root = 0, sbase = pd->sample;
     if (sbase >= 0 && sbase < P.nsamples && P.samples[sbase].set) sbase = sample_for_note(&P, sbase, target, &root);
-    else root = target;
+    else root = 60;                             /* a plain sound: the pad's Pitch is semitones from as recorded */
     int smp = sample_pick(&P, sbase, vel / 127.0f, live_rr++);   /* its layer for this velocity */
     float gain = pd->volume * (float)vel / 127.0f;
     double step = pow(2.0, (target - root) / 12.0);
@@ -3603,12 +3603,13 @@ int plugins_content(int x, int y, int w)
         plugins_seen_filter = plugins_filter;
         plugins_reveal = 1;
     }
-    text(x, y, "Plugins: CLAP and VST3, found where they are installed", HEAD);
+    text(x, y, "Plugins", HEAD);
     y += font_h + 6;
-    y = wrapped(x, y, w, "Click a row and Use: an instrument plays the selected track, an effect joins its rack. "
-                "Play selected track with is the same choice.", DIM) + 8;
+    y = wrapped(x, y, w - 8, "Click a plugin and press Use, or drag it onto a track: an instrument plays the track, "
+                "an effect joins its rack.", DIM) + 8;
 
-    plugins_scan_r = (SDL_Rect){x, y, 178, 30};
+    int half = (w - 8 - 6) / 2;                 /* two buttons that share the width, so neither is cut */
+    plugins_scan_r = (SDL_Rect){x, y, half, 30};
     if (button(plugins_scan_r, "Scan for plugins", 0)) {
         plugins_sel = -1;
         plugins_reveal = 1;
@@ -3617,7 +3618,7 @@ int plugins_content(int x, int y, int w)
     }
     tip(plugins_scan_r, "Look again in ~/.clap, ~/.vst3, /usr/lib/clap, /usr/lib/vst3, and any folders in "
                         "CLAP_PATH or VST3_PATH");
-    if (button((SDL_Rect){x + 184, y, 150, 30}, "How to install", 0))
+    if (button((SDL_Rect){x + half + 6, y, half, 30}, "How to install", 0))
         status("Put .clap files in ~/.clap, or .vst3 bundles in ~/.vst3 (or add a folder to CLAP_PATH / VST3_PATH), "
                "then Scan for plugins");
     y += 40;
@@ -3640,7 +3641,7 @@ int plugins_content(int x, int y, int w)
             if (P.tracks[t].instrument > 0 && acts[i] >= 0 && acts[i] < plug_count() &&
                 !strcmp(plug_info(acts[i])->id, P.plugs[P.tracks[t].instrument - 1].id)) pick = i;
         if (P.tracks[t].synth) pick = 1;
-        if (dropdown((SDL_Rect){x, y, w - 8, 28}, "Play selected track with: ", names, nn, &pick, 0))
+        if (dropdown((SDL_Rect){x, y, w - 8, 28}, "Track plays: ", names, nn, &pick, 0))
             track_instrument_choose(t, acts[pick]);
         y += 36;
     }
@@ -3649,13 +3650,8 @@ int plugins_content(int x, int y, int w)
         ni += plug_info(i)->instrument != 0;
         ne += plug_info(i)->effect != 0;
     }
-    snprintf(buf, sizeof buf, "%d plugin%s found: %d instrument%s and %d effect%s", n, n == 1 ? "" : "s", ni,
-             ni == 1 ? "" : "s", ne, ne == 1 ? "" : "s");
-    text(x, y, buf, n ? TEXT : DIM);
-    y += font_h + 6;
-    snprintf(buf, sizeof buf, "This song loads %d: its instrument sounds and effect racks.", P.nplugs);
-    text(x, y, buf, DIM);
-    y += font_h + 12;
+    snprintf(buf, sizeof buf, "%d found: %d instrument%s, %d effect%s", n, ni, ni == 1 ? "" : "s", ne, ne == 1 ? "" : "s");
+    y = wrapped(x, y, w - 8, buf, n ? TEXT : DIM) + 8;
 
     /* Search and filter, then what the picked row is and what can be done with it. */
     {
@@ -3722,10 +3718,8 @@ int plugins_content(int x, int y, int w)
             }
         } else {
             text(x + 8, y + 6, "Pick a plugin", DIM);
-            text_clip((SDL_Rect){x + 8, y + 8 + font_h, w - 16, font_h + 2}, x + 8, y + 8 + font_h,
-                      "Click a row to see what it is.", DIM);
-            text_clip((SDL_Rect){x + 8, y + 10 + 2 * font_h, w - 16, font_h + 2}, x + 8, y + 10 + 2 * font_h,
-                      "Double-click, Use, or drag it onto a track.", DIM);
+            wrapped(x + 8, y + 8 + font_h, w - 16, "Click one to see what it is. Double-click it, press Use, or drag it "
+                    "onto a track.", DIM);
         }
         y += detail_h + 6;
     }
@@ -3734,8 +3728,7 @@ int plugins_content(int x, int y, int w)
     if (section_begin(x, &y, w, "IN THIS SONG")) {
         plugins_loaded = P.nplugs;
         if (!P.nplugs) {
-            text(x, y, "None yet. Choose Play selected track with above, or add an effect from a rack's + Add.", DIM);
-            y += font_h + 12;
+            y = wrapped(x, y, w - 8, "None yet: use a plugin from the list below.", DIM) + 8;
         }
         for (int i = 0; i < P.nplugs; i++) {
             int fi = plug_find(P.plugs[i].id);
@@ -3784,8 +3777,10 @@ int plugins_content(int x, int y, int w)
                 const PlugInfo *pi = plug_info(i);
                 if (plugins_matches(pi) && !strcmp(pi->vendor[0] ? pi->vendor : "No maker", makers[m])) count++;
             }
+            int known = npfold;
             int *fold = plugins_fold_for(makers[m]);
-            int open = !fold || !*fold;
+            if (fold && npfold > known && count > 12) *fold = 1;   /* a long list starts folded */
+            int open = !fold || !*fold || plugins_q[0];           /* a search shows what it found */
             SDL_Rect hd = {x, y, w, font_h + 10};
             if (plugins_group_n < 256) plugins_group_r[plugins_group_n++] = hd;
             fill(hd, PANEL3);
@@ -4031,7 +4026,10 @@ void keep_sounds(int track)
     user_dir("music", dir, sizeof dir);
     snprintf(name, sizeof name, "%s", tr->name);
     snprintf(base, sizeof base, "%.40s", tr->name);
-    char setdir[900];
+    for (char *c = base; *c; c++)               /* it becomes part of a file name: nothing that could leave the folder */
+        if (!isalnum((unsigned char)*c) && *c != '-' && *c != '_') *c = '_';
+    int unsaved = 0;
+    char setdir[900] = "";
     if (!is_synth) {
         snprintf(setdir, sizeof setdir, "%s/tinydaw/Sets", dir);
         make_dirs(setdir);
@@ -4066,6 +4064,7 @@ void keep_sounds(int track)
             snprintf(path, sizeof path, "%s/%.20s-%s-%u.wav", setdir, base, nn, (unsigned)(SDL_GetTicks() + i));
             if (sample_write_wav(&P.samples[si], path, err, sizeof err) == 0)
                 snprintf(P.samples[si].path, sizeof P.samples[si].path, "%s", path);
+            else unsaved++;
 
             mnote[made] = notes[i];
             idx[made++] = si;
@@ -4092,7 +4091,8 @@ void keep_sounds(int track)
     lib_flash = head;
     lib_flash_at = SDL_GetTicks();
     history_check();
-    status("Kept \"%s\" in the library: %d notes, nearest note picked and pitched", P.samples[head].name, made);
+    if (unsaved) status("Kept %d notes, but %d couldn't be saved in %s: the set lasts until you close the song", made, unsaved, setdir);
+    else status("Kept \"%s\" in the library: %d notes", P.samples[head].name, made);
 }
 
 /* ---- a track's instrument in one step: a scanned plugin, the Synth, or its library sound ---- */

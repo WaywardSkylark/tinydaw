@@ -915,6 +915,7 @@ void joy_label(int code, char *buf, size_t n);
 void midi_label(int code, char *buf, size_t n);
 void bind_label(int pad, char *buf, size_t n);
 int bindings_section(int x, int y, int w);
+int controller_layout_section(int x, int y, int w);
 void rec_push_vel(int pad, int note, int down, int vel);
 void rec_push(int pad, int note, int down);
 void pad_hit(int pad, int vel, int down);

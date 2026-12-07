@@ -571,6 +571,32 @@ int main(int argc, char **argv)
             pads_scroll = 340;
             pads_content_h = 2000;
         }
+        if (getenv("TINYDAW_SHOT_CTRL")) {       /* a virtual gamepad, for the controller layout screens */
+            SDL_VirtualJoystickDesc vd = {0};
+            vd.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
+            vd.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
+            vd.naxes = 4; vd.nbuttons = 12; vd.nhats = 1;
+            vd.vendor_id = 0x1111; vd.product_id = 0x2222;
+            vd.button_mask = 0xffff; vd.axis_mask = 0x0f;
+            vd.name = "Xbox Controller";
+            int vi = SDL_JoystickAttachVirtualEx(&vd);
+            if (vi >= 0) joy_added(vi);
+            if (!strcmp(getenv("TINYDAW_SHOT_CTRL"), "drums")) {
+                show_panel(RI_DRUMS);
+                drums_scroll = 620;
+                drums_content_h = 3000;
+            } else if (!strcmp(getenv("TINYDAW_SHOT_CTRL"), "settings")) {
+                show_panel(RI_SETTINGS);
+                settings_sub = 2;
+                settings_scroll = 260;
+                settings_content_h = 3000;
+            } else {
+                show_panel(RI_PADS);
+                pads_sub = 0;
+                pads_scroll = 880;
+                pads_content_h = 3000;
+            }
+        }
         if (getenv("TINYDAW_SHOT_PLUGSEL")) {    /* a picked row, to see its detail and buttons */
             plug_scan("build");
             sel_track = 0;

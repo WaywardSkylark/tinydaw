@@ -41,6 +41,188 @@ void binds_default(void)
         binds[i] = (Bind){keys[i], i < 12 ? i : 100 + (i - 12), 36 + i};   /* buttons, then hat 1 directions */
 }
 
+/* ---- controller layouts: a named set of button-to-pad bindings for one controller model ---- */
+#define MAX_LAYOUTS 64
+typedef struct {
+    char guid[33], name[64];
+    int style;
+    int code[NPADS];
+} CtrlLayout;
+static CtrlLayout layouts[MAX_LAYOUTS];
+static int nlayouts;
+typedef struct { char guid[33], name[64]; } LayoutActive;
+static LayoutActive lactive[MAX_LAYOUTS];
+static int nlactive;
+static int binds_legacy_joy;                 /* an old file's pad lines, with no layouts in it yet */
+
+static void layout_enc(const char *in, char *out, size_t n)
+{
+    size_t k = 0;
+    for (const unsigned char *p = (const unsigned char *)in; *p && k + 4 < n; p++) {
+        if (isalnum(*p) || *p == '-' || *p == '_' || *p == '.') out[k++] = (char)*p;
+        else k += (size_t)snprintf(out + k, n - k, "%%%02X", *p);
+    }
+    out[k] = 0;
+}
+
+static void layout_dec(const char *in, char *out, size_t n)
+{
+    size_t k = 0;
+    while (*in && k + 1 < n) {
+        if (in[0] == '%' && isxdigit((unsigned char)in[1]) && isxdigit((unsigned char)in[2])) {
+            char hex[3] = {in[1], in[2], 0};
+            out[k++] = (char)strtol(hex, NULL, 16);
+            in += 3;
+        } else out[k++] = *in++;
+    }
+    out[k] = 0;
+}
+
+static int layout_find(const char *guid, const char *name)
+{
+    for (int i = 0; i < nlayouts; i++)
+        if (!strcmp(layouts[i].guid, guid) && !strcmp(layouts[i].name, name)) return i;
+    return -1;
+}
+
+static int layout_first(const char *guid)
+{
+    for (int i = 0; i < nlayouts; i++) if (!strcmp(layouts[i].guid, guid)) return i;
+    return -1;
+}
+
+static const char *layout_active_name(const char *guid)
+{
+    for (int i = 0; i < nlactive; i++) if (!strcmp(lactive[i].guid, guid)) return lactive[i].name;
+    return NULL;
+}
+
+static void layout_set_active(const char *guid, const char *name)
+{
+    int i;
+    for (i = 0; i < nlactive; i++) if (!strcmp(lactive[i].guid, guid)) break;
+    if (i >= nlactive) {
+        if (nlactive >= MAX_LAYOUTS) return;
+        snprintf(lactive[i].guid, sizeof lactive[i].guid, "%s", guid);
+        nlactive++;
+    }
+    snprintf(lactive[i].name, sizeof lactive[i].name, "%s", name);
+}
+
+static int layout_active_index(const char *guid)
+{
+    const char *an = layout_active_name(guid);
+    int i = an ? layout_find(guid, an) : -1;
+    if (i < 0) {
+        i = layout_first(guid);
+        if (i >= 0) layout_set_active(guid, layouts[i].name);
+    }
+    return i;
+}
+
+static int ctrl_raw_axis(SDL_GameController *c, int axis)
+{
+    if (!c) return -1;
+    SDL_GameControllerButtonBind b = SDL_GameControllerGetBindForAxis(c, (SDL_GameControllerAxis)axis);
+    return b.bindType == SDL_CONTROLLER_BINDTYPE_AXIS ? b.value.axis : -1;
+}
+
+static int ctrl_raw_button(SDL_GameController *c, int button)
+{
+    if (!c) return button;
+    SDL_GameControllerButtonBind b = SDL_GameControllerGetBindForButton(c, (SDL_GameControllerButton)button);
+    if (b.bindType == SDL_CONTROLLER_BINDTYPE_BUTTON) return b.value.button;
+    if (b.bindType == SDL_CONTROLLER_BINDTYPE_HAT) {
+        int d = b.value.hat.hat_mask & SDL_HAT_UP ? 0 : b.value.hat.hat_mask & SDL_HAT_RIGHT ? 1
+              : b.value.hat.hat_mask & SDL_HAT_DOWN ? 2 : 3;
+        return 100 + b.value.hat.hat * 4 + d;
+    }
+    if (b.bindType == SDL_CONTROLLER_BINDTYPE_AXIS) return 200 + b.value.axis * 2;
+    return button;
+}
+
+static void layout_default_codes(int style, SDL_GameController *c, int *code)
+{
+    for (int i = 0; i < NPADS; i++) code[i] = -1;
+    if (style == CTRL_STYLE_UNKNOWN) {
+        for (int i = 0; i < NPADS; i++) code[i] = i < 12 ? i : 100 + (i - 12);
+        return;
+    }
+    static const struct { int button, pad; } MAP[] = {
+        {SDL_CONTROLLER_BUTTON_A, 0}, {SDL_CONTROLLER_BUTTON_B, 1}, {SDL_CONTROLLER_BUTTON_X, 2},
+        {SDL_CONTROLLER_BUTTON_Y, 3}, {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, 4},
+        {SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, 5}, {SDL_CONTROLLER_BUTTON_BACK, 6},
+        {SDL_CONTROLLER_BUTTON_START, 7}, {SDL_CONTROLLER_BUTTON_LEFTSTICK, 8},
+        {SDL_CONTROLLER_BUTTON_RIGHTSTICK, 9}, {SDL_CONTROLLER_BUTTON_DPAD_UP, 10},
+        {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, 11}, {SDL_CONTROLLER_BUTTON_DPAD_DOWN, 12},
+        {SDL_CONTROLLER_BUTTON_DPAD_LEFT, 13},
+    };
+    for (size_t i = 0; i < sizeof MAP / sizeof *MAP; i++) {
+        int raw = ctrl_raw_button(c, MAP[i].button);
+        code[MAP[i].pad] = raw;
+    }
+    int lt = ctrl_raw_axis(c, SDL_CONTROLLER_AXIS_TRIGGERLEFT);
+    int rt = ctrl_raw_axis(c, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
+    if (lt >= 0) code[14] = 200 + lt * 2;
+    if (rt >= 0) code[15] = 200 + rt * 2;
+}
+
+static int layout_add(const char *guid, const char *name, int style, const int *code)
+{
+    int i = layout_find(guid, name);
+    if (i < 0) {
+        if (nlayouts >= MAX_LAYOUTS) return -1;
+        i = nlayouts++;
+        memset(&layouts[i], 0, sizeof layouts[i]);
+        snprintf(layouts[i].guid, sizeof layouts[i].guid, "%.32s", guid);
+        snprintf(layouts[i].name, sizeof layouts[i].name, "%.63s", name);
+    }
+    layouts[i].style = style;
+    for (int p = 0; p < NPADS; p++) layouts[i].code[p] = code[p];
+    return i;
+}
+
+static int layout_apply(int i)
+{
+    if (i < 0 || i >= nlayouts) return 0;
+    CtrlLayout *L = &layouts[i];
+    for (int p = 0; p < NPADS; p++) binds[p].joy = L->code[p];
+    layout_set_active(L->guid, L->name);
+    return 1;
+}
+
+static void layout_sync_active(void)
+{
+    if (active_joy < 0 || active_joy >= njoys) return;
+    int i = layout_active_index(joy_guid[active_joy]);
+    if (i < 0) return;
+    for (int p = 0; p < NPADS; p++) layouts[i].code[p] = binds[p].joy;
+}
+
+static void layout_load_line(char *line)
+{
+    char guid[64], enc[256];
+    int at = 0;
+    if (sscanf(line, "layout %63s %255s %n", guid, enc, &at) >= 2) {
+        char name[64];
+        int style = CTRL_STYLE_UNKNOWN, code[NPADS];
+        layout_dec(enc, name, sizeof name);
+        const char *q = line + at;
+        int ok = sscanf(q, "%d%n", &style, &at) == 1;
+        q += at;
+        for (int p = 0; ok && p < NPADS; p++) {
+            int used = 0;
+            ok = sscanf(q, " %d%n", &code[p], &used) == 1;
+            q += used;
+        }
+        if (ok) layout_add(guid, name, style, code);
+    } else if (sscanf(line, "layout_active %63s %255s", guid, enc) == 2) {
+        char name[64];
+        layout_dec(enc, name, sizeof name);
+        layout_set_active(guid, name);
+    }
+}
+
 const char *binds_file(void)
 {
     static char path[1024];
@@ -56,21 +238,28 @@ const char *binds_file(void)
 void binds_load(void)
 {
     binds_default();
+    nlayouts = nlactive = 0;
+    binds_legacy_joy = 0;
     FILE *f = fopen(binds_file(), "r");
     if (!f) return;
-    char line[256];
+    int any_joy = 0;
+    char line[512];
     while (fgets(line, sizeof line, f)) {
         int i, k, j, m, v;
-        if (sscanf(line, "pad %d key %d joy %d midi %d", &i, &k, &j, &m) == 4 && i >= 0 && i < NPADS)
+        if (sscanf(line, "pad %d key %d joy %d midi %d", &i, &k, &j, &m) == 4 && i >= 0 && i < NPADS) {
             binds[i] = (Bind){k, j, m};
-        else if (sscanf(line, "joy_bend %d", &v) == 1 && v >= 0 && v < JB_COUNT)
+            if (j >= 0) any_joy = 1;
+        } else if (sscanf(line, "joy_bend %d", &v) == 1 && v >= 0 && v < JB_COUNT)
             joy_bend = v;
         else if (sscanf(line, "instrument_midi %d", &v) == 1)
             inst_midi = v != 0;
         else if (sscanf(line, "synth_keys %d", &v) == 1)
             synth_keys = v != 0;
+        else if (!strncmp(line, "layout ", 7) || !strncmp(line, "layout_active ", 14))
+            layout_load_line(line);
     }
     fclose(f);
+    binds_legacy_joy = any_joy && nlayouts == 0;
 }
 
 void binds_save(void)
@@ -83,6 +272,19 @@ void binds_save(void)
     fprintf(f, "instrument_midi %d\n", inst_midi);
     fprintf(f, "synth_keys %d\n", synth_keys);
     fprintf(f, "joy_bend %d\n", joy_bend);
+    layout_sync_active();
+    for (int i = 0; i < nlayouts; i++) {
+        char enc[256];
+        layout_enc(layouts[i].name, enc, sizeof enc);
+        fprintf(f, "layout %s %s %d", layouts[i].guid, enc, layouts[i].style);
+        for (int p = 0; p < NPADS; p++) fprintf(f, " %d", layouts[i].code[p]);
+        fprintf(f, "\n");
+    }
+    for (int i = 0; i < nlactive; i++) {
+        char enc[256];
+        layout_enc(lactive[i].name, enc, sizeof enc);
+        fprintf(f, "layout_active %s %s\n", lactive[i].guid, enc);
+    }
     fclose(f);
 }
 
@@ -134,7 +336,13 @@ void ctrl_code_name(int code, char *buf, size_t n)
         for (int i = 0; i < njoys && k < 0; i++) if (joy_ctl[i]) k = i;
     SDL_GameController *c = k >= 0 ? joy_ctl[k] : NULL;
     int style = k >= 0 ? joy_style[k] : CTRL_STYLE_UNKNOWN;
-    if (!c || style == CTRL_STYLE_UNKNOWN) {
+    if (!c) {
+        if (style != CTRL_STYLE_UNKNOWN && code >= 0 && code < SDL_CONTROLLER_BUTTON_MAX)
+            snprintf(buf, n, "%s", ctrl_button_label(style, code));
+        else joy_label_raw(code, buf, n);
+        return;
+    }
+    if (style == CTRL_STYLE_UNKNOWN) {
         joy_label_raw(code, buf, n);
         return;
     }
@@ -451,6 +659,147 @@ int joy_index(SDL_JoystickID id)
     return -1;
 }
 
+/* Called on connect (and when the active pad changes): apply this model's active layout, or make
+ * the sensible default. An old pads.conf (pad lines, no layouts) keeps exactly what it had. */
+static void layout_on_connect(int k)
+{
+    if (k < 0 || k >= njoys || !joy_guid[k][0]) return;
+    int style = joy_style[k];
+    int i = layout_active_index(joy_guid[k]);
+    if (i < 0) {
+        int code[NPADS];
+        if (binds_legacy_joy) {
+            for (int p = 0; p < NPADS; p++) code[p] = binds[p].joy;
+            binds_legacy_joy = 0;
+        } else layout_default_codes(style, joy_ctl[k], code);
+        i = layout_add(joy_guid[k], "Default", style, code);
+        if (i < 0) return;
+    }
+    layout_apply(i);
+    binds_save();
+}
+
+static int layout_count_for(const char *guid)
+{
+    int n = 0;
+    for (int i = 0; i < nlayouts; i++) if (!strcmp(layouts[i].guid, guid)) n++;
+    return n;
+}
+
+static int layout_nth(const char *guid, int n)
+{
+    for (int i = 0; i < nlayouts; i++)
+        if (!strcmp(layouts[i].guid, guid) && n-- == 0) return i;
+    return -1;
+}
+
+/* The layout controls, shared by Pads, Drums and Settings. Caller draws the section heading. */
+int controller_layout_section(int x, int y, int w)
+{
+    if (active_joy < 0 || active_joy >= njoys) {
+        text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, "Plug in a game controller to set its pad layout.", DIM);
+        return y + font_h + 10;
+    }
+    const char *guid = joy_guid[active_joy];
+    int n = layout_count_for(guid);
+    int cur = layout_active_index(guid);
+    static char lname[64];
+    static int shown = -1;
+    if (shown != cur && tf.buf != lname) {
+        snprintf(lname, sizeof lname, "%s", cur >= 0 ? layouts[cur].name : "Default");
+        shown = cur;
+    }
+    char buf[220];
+    snprintf(buf, sizeof buf, "%.80s  (%.30s)", joy_name[active_joy], ctrl_style_name(joy_style[active_joy]));
+    text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, buf, HEAD);
+    y += font_h + 6;
+    if (n <= 0) {
+        text(x, y, "No layout yet: it appears when the controller connects.", DIM);
+        return y + font_h + 8;
+    }
+    static const char *names[MAX_LAYOUTS];
+    static char enc[MAX_LAYOUTS][64];
+    int pick = 0;
+    for (int i = 0; i < n; i++) {
+        int li = layout_nth(guid, i);
+        snprintf(enc[i], sizeof enc[i], "%s", layouts[li].name);
+        names[i] = enc[i];
+        if (li == cur) pick = i;
+    }
+    if (dropdown((SDL_Rect){x, y, w, 28}, "Layout: ", names, n, &pick, 0)) {
+        int li = layout_nth(guid, pick);
+        if (li >= 0) {
+            layout_apply(li);
+            binds_save();
+            status("Layout \"%s\" for %s", layouts[li].name, joy_name[active_joy]);
+        }
+    }
+    y += 34;
+    text(x, y, "Name", DIM);
+    textfield((SDL_Rect){x + 44, y, w - 100, 26}, lname, sizeof lname, 0, "layout name");
+    if (button((SDL_Rect){x + w - 50, y, 50, 26}, "Rename", 0)) {
+        if (!lname[0]) status("A layout needs a name");
+        else if (layout_find(guid, lname) >= 0 && layout_find(guid, lname) != cur)
+            status("This controller already has a layout called \"%s\"", lname);
+        else if (cur >= 0) {
+            char old[64];
+            snprintf(old, sizeof old, "%s", layouts[cur].name);
+            snprintf(layouts[cur].name, sizeof layouts[cur].name, "%.63s", lname);
+            layout_set_active(guid, layouts[cur].name);
+            binds_save();
+            status("Renamed \"%s\" to \"%s\"", old, layouts[cur].name);
+        }
+    }
+    y += 32;
+    int bw = (w - 12) / 3;
+    if (button2((SDL_Rect){x, y, bw, 26}, "Duplicate", 0, cur >= 0)) {
+        char copy[64];
+        snprintf(copy, sizeof copy, "Copy");
+        for (int k = 2; layout_find(guid, copy) >= 0 && k < 99; k++) snprintf(copy, sizeof copy, "Copy %d", k);
+        int li = cur >= 0 ? layout_add(guid, copy, layouts[cur].style, layouts[cur].code) : -1;
+        if (li >= 0) {
+            layout_apply(li);
+            binds_save();
+            status("Duplicated the layout as \"%s\"", copy);
+        }
+    }
+    if (button2((SDL_Rect){x + bw + 6, y, bw, 26}, "Reset", 0, cur >= 0)) {
+        int style = joy_style[active_joy];
+        layout_default_codes(style, joy_ctl[active_joy], layouts[cur].code);
+        layouts[cur].style = style;
+        layout_apply(cur);
+        binds_save();
+        status("\"%s\" is back to the default for %s", layouts[cur].name, ctrl_style_name(style));
+    }
+    if (button2((SDL_Rect){x + 2 * (bw + 6), y, bw, 26}, "Delete", 0, n > 1)) {
+        int which = cur;
+        if (which >= 0) {
+            char gone[64];
+            snprintf(gone, sizeof gone, "%s", layouts[which].name);
+            memmove(&layouts[which], &layouts[which + 1], (size_t)(nlayouts - which - 1) * sizeof layouts[0]);
+            nlayouts--;
+            int first = layout_first(guid);
+            if (first >= 0) {
+                layout_apply(first);
+                binds_save();
+                status("Deleted \"%s\"; %s now uses \"%s\"", gone, joy_name[active_joy], layouts[first].name);
+            }
+        }
+    }
+    y += 34;
+    tip((SDL_Rect){x, y, w, 26}, "The buttons are kept per controller model, in the settings folder. "
+                                  "Existing pads.conf bindings still load; the first layout is made from them");
+    y = wrapped(x, y, w, "Select a pad in Pads, then Learn input, and press a button.", DIM) + 4;
+    if (button((SDL_Rect){x, y, 150, 26}, "Learn this pad", 0)) {
+        learn_pad = pad_sel;
+        status("Press a controller button to bind pad %d%s", pad_sel + 1,
+               pad_sel < 0 ? "" : " - change pads in Pads");
+    }
+    tip((SDL_Rect){x, y, 150, 26}, "Bind the selected pad to the next controller button you press");
+    y += 34;
+    return y;
+}
+
 static int ctrl_has_ci(const char *hay, const char *needle)
 {
     if (!hay || !needle[0]) return 0;
@@ -514,6 +863,7 @@ void joy_added(int device_index)
     snprintf(joy_name[k], sizeof joy_name[k], "%s", friendly ? friendly : "Controller");
     joy_style[k] = ctrl_style_of(joy_ctl[k], joy_name[k]);
     active_joy = k;
+    layout_on_connect(k);
     status("Controller connected: %s (%s)", joy_name[k], ctrl_style_name(joy_style[k]));
 }
 
@@ -543,6 +893,7 @@ void joy_removed(SDL_JoystickID id)
     else if (active_joy > k) active_joy--;
     if (active_joy < 0)
         for (int i = 0; i < njoys; i++) if (joy_ctl[i]) { active_joy = i; break; }
+    if (active_joy >= 0) layout_on_connect(active_joy);
 }
 
 /* Controller events as numbered inputs: buttons 0-99, hat directions 100+, axis pushes 200+. */
@@ -1288,6 +1639,10 @@ int pads_content(int x, int y, int w)
                               : "Learn input, then press a key, button or MIDI note", DIM);
     y += font_h + 18;
     section_end(&y);
+    }
+    if (section_begin(x, &y, w, "CONTROLLER LAYOUT")) {
+        y = controller_layout_section(x, y, w);
+        section_end(&y);
     }
     } else {
     /* the instrument sound: the sound, not the MIDI input */

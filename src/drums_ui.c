@@ -535,6 +535,10 @@ int drums_content(int x, int y, int w)
     }
     section_end(&y);
     }
+    if (section_begin(x, &y, w, "CONTROLLER LAYOUT")) {
+        y = controller_layout_section(x, y, w);
+        section_end(&y);
+    }
     return y;
 }
 

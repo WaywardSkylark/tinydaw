@@ -6372,6 +6372,79 @@ int selftest(void)
         check(0, "SDL virtual joystick for the controller test");
     }
 
+    /* layouts per controller model: names, the old file, reconnects and two controllers */
+    {
+        while (njoys > 0) {
+            SDL_JoystickID id = SDL_JoystickInstanceID(joys[njoys - 1]);
+            if (id >= 0) joy_removed(id);
+            else njoys--;
+        }
+        remove(binds_file());
+        binds_load();
+        FILE *cf = fopen(binds_file(), "w");
+        if (cf) {
+            fprintf(cf, "pad 0 key 1 joy 3 midi 36\n");
+            fclose(cf);
+        }
+        binds_load();
+        int old_kept = binds[0].key == 1 && binds[0].joy == 3 && binds[0].midi == 36;
+
+        SDL_VirtualJoystickDesc da = {0}, db = {0};
+        da.version = db.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
+        da.type = db.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
+        da.naxes = db.naxes = 4;
+        da.nbuttons = db.nbuttons = 12;
+        da.nhats = db.nhats = 1;
+        da.vendor_id = 0x1111; da.product_id = 0x2222;
+        db.vendor_id = 0x3333; db.product_id = 0x4444;
+        da.name = "Xbox Controller";
+        db.name = "Nintendo Switch Pro Controller";
+        da.button_mask = db.button_mask = 0xffff;
+        da.axis_mask = db.axis_mask = 0x0f;
+        int ai = SDL_JoystickAttachVirtualEx(&da);
+        SDL_Joystick *ha = ai >= 0 ? SDL_JoystickOpen(ai) : NULL;
+        if (ai >= 0) joy_added(ai);
+        int xstyle = active_joy >= 0 && joy_style[active_joy] == CTRL_STYLE_XBOX;
+        char an[64];
+        joy_label(0, an, sizeof an);
+        int old_still = binds[0].key == 1 && binds[0].joy == 3 && binds[0].midi == 36;
+        check(old_kept && old_still, "an old pads.conf keeps its bindings when a controller connects");
+        check(xstyle && !strcmp(an, "A") && strstr(status_msg, "Xbox style"),
+              "an Xbox controller is named and its A button prints as A");
+
+        binds[0].joy = 7;
+        binds_save();
+        int bi = SDL_JoystickAttachVirtualEx(&db);
+        SDL_Joystick *hb = bi >= 0 ? SDL_JoystickOpen(bi) : NULL;
+        if (bi >= 0) joy_added(bi);
+        int nstyle = active_joy >= 0 && joy_style[active_joy] == CTRL_STYLE_NINTENDO;
+        joy_label(0, an, sizeof an);
+        int nb = binds[0].joy;
+        binds[0].joy = 9;
+        binds_save();
+        SDL_JoystickID idb = hb ? SDL_JoystickInstanceID(hb) : -1;
+        if (hb) { SDL_JoystickClose(hb); hb = NULL; }
+        if (idb >= 0) joy_removed(idb);
+        int a_back = active_joy >= 0 && joy_style[active_joy] == CTRL_STYLE_XBOX && binds[0].joy == 7;
+        if (bi >= 0) SDL_JoystickDetachVirtual(bi);
+        int bi2 = SDL_JoystickAttachVirtualEx(&db);
+        if (bi2 >= 0) joy_added(bi2);
+        int b_back = active_joy >= 0 && joy_style[active_joy] == CTRL_STYLE_NINTENDO && binds[0].joy == 9;
+        check(nstyle && !strcmp(an, "B") && nb != 7 && a_back && b_back,
+              "Nintendo swaps A and B, each controller keeps its own layout, and reconnecting brings it back");
+        if (active_joy >= 0) joy_removed(SDL_JoystickInstanceID(joys[active_joy]));
+        if (bi2 >= 0) SDL_JoystickDetachVirtual(bi2);
+        if (ha) { SDL_JoystickClose(ha); ha = NULL; }
+        if (ai >= 0) SDL_JoystickDetachVirtual(ai);
+        while (njoys > 0) {
+            SDL_JoystickID id = SDL_JoystickInstanceID(joys[njoys - 1]);
+            if (id >= 0) joy_removed(id);
+            else njoys--;
+        }
+        binds_default();
+        remove(binds_file());
+    }
+
     /* ---- Limits: songs far past the old caps (2048 clips, 8192 notes, 256 sounds, 16 tracks) */
     {
         Project *T = malloc(sizeof *T);

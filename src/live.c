@@ -697,8 +697,7 @@ static int layout_nth(const char *guid, int n)
 int controller_layout_section(int x, int y, int w)
 {
     if (active_joy < 0 || active_joy >= njoys) {
-        text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, "Plug in a game controller to set its pad layout.", DIM);
-        return y + font_h + 10;
+        return wrapped(x, y, w, "Plug in a game controller to set its pad layout.", DIM) + 6;
     }
     const char *guid = joy_guid[active_joy];
     int n = layout_count_for(guid);

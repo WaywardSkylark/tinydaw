@@ -53,6 +53,9 @@ int chord_sample(const int *notes, int n, const char *label, double beats)
 const double TH_LENS[4] = {1, 2, 4, 8};
 
 const char *const TH_LEN_NAMES[4] = {"1 beat", "2 beats", "1 bar", "2 bars"};
+SDL_Rect th_scale_btn[16], th_len_btn[4];
+int th_adds_extra, th_scale_cols;
+SDL_Rect th_prog_r[16], th_interval_r[13];
 
 void library_added(int s, int existed)
 {
@@ -311,11 +314,23 @@ int adds_as(int x, int y, int w)
     if (!(dd.open && dd.sel == &wi))
         for (int i = 0; i < 4; i++)
             if (PITCHED[i] == g.wave) wi = i;
-    if (dropdown((SDL_Rect){x, y, 128, 26}, "Sound: ", PNAMES, 4, &wi, 1)) G.wave = PITCHED[wi];
+    th_adds_extra = w < 380 ? 32 : 0;
+    if (dropdown((SDL_Rect){x, y, w < 380 ? w : 128, 26}, "Sound: ", PNAMES, 4, &wi, 1)) G.wave = PITCHED[wi];
     (void)buf;
+    if (w < 380) {                              /* four durations need their own row */
+        y += 32;
+        int lw = (w - 3 * 4) / 4;
+        for (int i = 0; i < 4; i++) {
+            th_len_btn[i] = (SDL_Rect){x + i * (lw + 4), y, lw, 26};
+            if (button(th_len_btn[i], TH_LEN_NAMES[i], th_len == i)) th_len = i;
+        }
+        return y + 38;
+    }
     int lw = (w - 136 - 12) / 4;
-    for (int i = 0; i < 4; i++)
-        if (button((SDL_Rect){x + 136 + i * (lw + 4), y, lw, 26}, TH_LEN_NAMES[i], th_len == i)) th_len = i;
+    for (int i = 0; i < 4; i++) {
+        th_len_btn[i] = (SDL_Rect){x + 136 + i * (lw + 4), y, lw, 26};
+        if (button(th_len_btn[i], TH_LEN_NAMES[i], th_len == i)) th_len = i;
+    }
     return y + 38;
 }
 
@@ -378,7 +393,7 @@ void key_signature_text(int parent, int flats, char *buf, size_t n)
     int sig = key_signature(parent);
     if (parent == 6 && flats) sig = -6;
     if (sig == 0) {
-        snprintf(buf, n, "Key signature: no sharps or flats");
+        snprintf(buf, n, "Key signature: none");
         return;
     }
     const char *order = sig > 0 ? "FCGDAEB" : "BEADGCF";
@@ -396,9 +411,19 @@ int tab_keys(int x, int y, int w)
         if (button((SDL_Rect){x + i * (bw + 3), y, bw, 26}, pitch_name(i, key_uses_flats(i, th_scale)), th_root == i))
             th_root = i;
     y += 34;
-    int sw = (w - 3 * 4) / 4;
+    int cols = 4, maxw = 0;
+    th_scale_cols = 0;
     for (int i = 0; i < NSCALES; i++) {
-        SDL_Rect br = {x + (i % 4) * (sw + 4), y + (i / 4) * 30, sw, 26};
+        int tw = text_w(SCALES[i].name) + 12;
+        if (tw > maxw) maxw = tw;
+    }
+    while (cols > 1 && (w - (cols - 1) * 4) / cols < maxw) cols--;
+    th_scale_cols = cols;
+    int sw = (w - (cols - 1) * 4) / cols;
+    for (int i = 0; i < NSCALES; i++) {
+        SDL_Rect br = {x + (i % cols) * (sw + 4), y + (i / cols) * 30,
+                       i % cols == cols - 1 ? w - (i % cols) * (sw + 4) : sw, 26};
+        th_scale_btn[i] = br;
         int press = hit(br) && lpress && drag.kind == D_NONE;
         if (button(br, SCALES[i].name, th_scale == i)) th_scale = i;
         if (press) {                            /* the scale's notes, as a note set */
@@ -409,7 +434,7 @@ int tab_keys(int x, int y, int w)
             th_drag_begin(sn, snn, kn, -1, -1, -1, TH_LENS[th_len]);
         }
     }
-    y += ((NSCALES + 3) / 4) * 30 + 10;
+    y += ((NSCALES + cols - 1) / cols) * 30 + 10;
 
     const Scale *sc = &SCALES[th_scale];
     int flats = key_uses_flats(th_root, th_scale);
@@ -449,7 +474,7 @@ int tab_keys(int x, int y, int w)
     text(x, y, buf, TEXT);
     y += font_h + 4;
     key_signature_text(scale_parent_major(th_root, th_scale), flats, buf, sizeof buf);
-    text(x, y, buf, TEXT);
+    text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, buf, TEXT);
     y += font_h + 14;
 
     if (sc->n == 7) {
@@ -505,6 +530,7 @@ int tab_keys(int x, int y, int w)
     y += 34;
     for (int i = 0; i < NPROGRESSIONS; i++) {
         const Progression *pr = &PROGRESSIONS[i];
+        th_prog_r[i] = (SDL_Rect){x, y, w - 154, 2 * font_h + 4};
         int pf = prog_flats(pr);
         len = 0;
         buf[0] = 0;
@@ -629,7 +655,7 @@ int tab_circle(int x, int y, int w)
     text(x, y, buf, HEAD);
     y += font_h + 6;
     key_signature_text(parent, flats, buf, sizeof buf);
-    text(x, y, buf, TEXT);
+    text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, buf, TEXT);
     y += font_h + 4;
     char iv_name[8], v_name[8];
     note_above(parent, pf, 3, 5, iv_name, sizeof iv_name);    /* spelled from the key: Gb -> Cb */
@@ -694,6 +720,7 @@ int tab_intervals(int x, int y, int w)
     for (int k = 0; k <= 12; k++) {
         const Interval *iv = &INTERVALS[k];
         SDL_Rect r = {x, y - 2, w - 30, font_h + 6};
+        th_interval_r[k] = r;
         int inotes[2] = {60 + th_root, 60 + th_root + k};
         if (plus_button((SDL_Rect){x + w - 26, y - 2, 26, font_h + 6})) {
             char lb[32], n0[8], n1[8];

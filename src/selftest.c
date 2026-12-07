@@ -391,8 +391,12 @@ int selftest(void)
         roll_clip = -1;
         frame();
         SDL_Rect tb2 = pane_body_of(RI_THEORY);
-        int x = tb2.x + 14, w = tb2.w - 28, yA = tb2.y + 10 + font_h + 84;   /* below the tabs and adds-as */
+        int x = tb2.x + 14, w = tb2.w - 28, yA = tb2.y + 10 + font_h + 84 + th_adds_extra;
         int yAr = yA + 34;                       /* Reference has a second row of tabs */
+        check(th_scale_btn[0].x >= tb2.x && th_scale_btn[0].x + th_scale_btn[0].w <= tb2.x + tb2.w &&
+                  th_scale_btn[NSCALES - 1].y + th_scale_btn[NSCALES - 1].h <= tb2.y + tb2.h &&
+                  th_len_btn[3].x + th_len_btn[3].w <= tb2.x + tb2.w,
+              "the Theory scale and duration buttons stay inside the pane");
         SDL_Rect chord_row = {x, yA + 2 * font_h + 16 - 2, w - 30, font_h + 6};    /* the first chord (C major) */
         sim_drag(chord_row.x + 40, chord_row.y + chord_row.h / 2, pad_rects[0].x + pad_rects[0].w / 2,
                  pad_rects[0].y + pad_rects[0].h / 2, 0);
@@ -413,7 +417,9 @@ int selftest(void)
         theory_tab = 3;                          /* Reference > Intervals */
         th_scroll = 0;
         frame();
-        SDL_Rect iv_row = {x, yAr + 2 * font_h + 16 - 2 + 7 * (font_h + 7), w - 30, font_h + 6};
+        th_scroll = th_interval_r[7].y - (tb2.y + 100);
+        frame();
+        SDL_Rect iv_row = th_interval_r[7];
         clips0 = P.nclips;
         long b1 = meter_bar_frame(&P, 1);
         sim_drag(iv_row.x + 40, iv_row.y + iv_row.h / 2, (int)frame_to_x(b1) + 8, lane_y(0), 0);
@@ -426,12 +432,11 @@ int selftest(void)
         theory_tab = 0;                          /* Keys: a scale button, and a progression row */
         th_scroll = 0;
         frame();
-        int prog_y0 = yA + 7 * font_h + 298 + font_h + 7;    /* the first progression's row */
-        th_scroll = prog_y0 - (tb2.y + 100);                 /* bring it into the dock's body */
+        th_scroll = th_prog_r[0].y - (tb2.y + 100);          /* bring the first progression into the dock's body */
         frame();
-        int prog_y = tb2.y + 100;
+        SDL_Rect pr = th_prog_r[0];
         long b0 = meter_bar_frame(&P, 0);
-        sim_drag(x + 40, prog_y, (int)frame_to_x(b0) + 20, strip.y + strip.h / 2, 0);
+        sim_drag(pr.x + 40, pr.y + pr.h / 2, (int)frame_to_x(b0) + 20, strip.y + strip.h / 2, 0);
         int c4 = chord_at(&P, meter_beats(&P, b0) + 0.01), c8 = chord_at(&P, meter_beats(&P, b0) + 4.01);
         check(c4 >= 0 && c8 >= 0 && P.chords[c4].root == 0 && P.chords[c8].root == 5,
               "dropping a progression on the chord strip puts one chord a bar from the bar under the pointer");

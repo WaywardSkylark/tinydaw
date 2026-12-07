@@ -1323,6 +1323,8 @@ GenParams chord_params(double beats);
 void preview_notes(const int *notes, int n, double beats);
 int chord_sample(const int *notes, int n, const char *label, double beats);
 void library_added(int s, int existed);
+extern SDL_Rect th_scale_btn[16], th_len_btn[4], th_prog_r[16], th_interval_r[13];
+extern int th_adds_extra, th_scale_cols;
 int add_to_library(const int *notes, int n, const char *label);
 void th_drag_begin(const int *notes, int n, const char *label, int root, int type, int prog, double beats);
 void theory_drop(void);

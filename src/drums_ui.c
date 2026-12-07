@@ -564,7 +564,7 @@ void set_pad(int k, int sample, int mode, float vol, int pitch, int track)
     if (sample < 0 || k < 0 || k >= NPADS) return;
     LOCK();
     voice_stop(&P, k, -1);
-    P.pads[k] = (Pad){sample, mode, vol, pitch, track < P.ntracks ? track : P.ntracks - 1, 0};
+    P.pads[k] = (Pad){sample, mode, vol, pitch, track < P.ntracks ? track : P.ntracks - 1, 0, PAD_SAMPLE, 0};
     UNLOCK();
 }
 

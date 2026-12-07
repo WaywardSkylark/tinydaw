@@ -7,7 +7,8 @@
 SDL_Rect roll_grid, roll_keys, roll_vel, roll_fade, roll_ruler;
 
 int roll_voice = -1;             /* the note being heard while clicking or dragging */
-static int roll_synth_track = -1;  /* the track whose Synth is hearing it, or -1 for a sample voice */
+static int roll_synth_track = -1;  /* the track whose Synth is hearing it, or -1 */
+static int roll_plugin_track = -1; /* the track whose plugin instrument is hearing it, or -1 */
 T_norig norig[MAX_NOTES];
 unsigned char nband_base[MAX_NOTES];
 
@@ -57,11 +58,16 @@ void roll_quiet(void)
 {
     if (roll_voice < 0) return;
     LOCK();
-    if (roll_synth_track >= 0) synth_live_note(MX, &P, roll_synth_track, roll_voice, 0, 0);
+    if (roll_plugin_track >= 0) {
+        int ref = roll_plugin_track < P.ntracks ? P.tracks[roll_plugin_track].instrument - 1 : -1;
+        PlugInst *pi = ref >= 0 ? mixer_plugin(MX, ref) : NULL;
+        if (pi) plug_note_ui(pi, roll_voice, 0, 0);
+    } else if (roll_synth_track >= 0) synth_live_note(MX, &P, roll_synth_track, roll_voice, 0, 0);
     else voice_stop(&P, -1, 1000 + roll_voice);
     UNLOCK();
     roll_voice = -1;
     roll_synth_track = -1;
+    roll_plugin_track = -1;
 }
 
 void roll_close(void)
@@ -87,8 +93,22 @@ void roll_hear(int note)                 /* plays a note through the clip's soun
         roll_synth_track = t;
         return;
     }
+    {                                     /* an instrument plugin on the track owns the notes */
+        int ref = P.tracks[t].instrument - 1;
+        PlugInst *pi = ref >= 0 ? mixer_plugin(MX, ref) : NULL;
+        if (pi) {
+            LOCK();
+            plug_note_ui(pi, note, 0.9f, 1);
+            UNLOCK();
+            roll_voice = note;
+            roll_plugin_track = t;
+            return;
+        }
+    }
+    int root = c->root, sbase = c->sample;
+    if (sbase >= 0 && sbase < P.nsamples && P.samples[sbase].set) sbase = sample_for_note(&P, sbase, note, &root);
     LOCK();
-    int v = voice_start(&P, c->sample, pow(2.0, (note - c->root) / 12.0), 0.8f, 0, -1, 1000 + note);
+    int v = voice_start(&P, sample_pick(&P, sbase, 0.8f, live_rr++), pow(2.0, (note - root) / 12.0), 0.8f, 0, -1, 1000 + note);
     if (v >= 0) P.voices[v].track = c->track;
     UNLOCK();
     roll_voice = note;
@@ -981,8 +1001,26 @@ void track_headers(void)
         if (panel_shown(RI_MIXER) && t == sel_track) fill((SDL_Rect){L.left + 4, y, L.head - 4, L.lane_h - 1}, tone(PANEL3, 1.1f));
         text_clip((SDL_Rect){L.left + 8, y, L.lane_h >= 63 ? L.head - 102 : L.head - 128, L.lane_h}, L.left + 12,
                   by + (bh - font_h) / 2, tr->name, TEXT);
-        if (track_has_fx(tr) && L.lane_h >= 56) text(L.left + 12, by + bh + 3, "fx", ACCENT);
+        char ilab[96];
+        track_instrument_label(tr, ilab, sizeof ilab);
+        if (L.lane_h >= 63) {                   /* the plugin or Synth that plays it, where there is room */
+            SDL_Rect ir = {L.left + 12, by + bh + 3, L.head - 118, font_h + 2};
+            text_clip(ir, ir.x, ir.y, ilab, tr->synth ? ACCENT : tr->instrument > 0 ? TEXT : DIM);
+            tip(ir, "%s. Click to open %s; right-click to play this track with a plugin, the Synth or its sound",
+                ilab, tr->synth || tr->instrument > 0 ? "it" : "the instrument list");
+            if (hit(ir) && lpress) {
+                lpress = 0;
+                sel_track = t;
+                if (tr->synth || tr->instrument > 0) track_instrument_choose(t, TI_WINDOW);
+                else track_instrument_menu(t);
+            }
+        }
+        if (track_has_fx(tr) && L.lane_h >= 56 && L.lane_h < 63) text(L.left + 12, by + bh + 3, "fx", ACCENT);
         SDL_Rect name_r = {L.left + 4, y, L.head - 92, L.lane_h - 16};
+        if (drag.kind == D_NONE && rpress && hit(name_r)) {      /* play it with another instrument */
+            rpress = 0;
+            track_instrument_menu(t);
+        }
         if (drag.kind == D_NONE && hit(name_r) && lpress) {      /* pick it for the Mixer pane */
             sel_track = t;
             if (panel_shown(RI_MIXER)) mixer_sub = MIXPAGE_TRACK;

@@ -634,6 +634,9 @@ void synth_pane(void)
             synth_keep_r = (SDL_Rect){bx + 254, y, kw, 26};
             if (button(synth_keep_r, "Keep as a library sound", 0)) keep_library(snd, tr->name);
             tip(synth_keep_r, "Renders this sound at that note and length into the library, for pads and clips");
+            if (synth_keep_r.x + synth_keep_r.w + 8 + 132 <= x + w)
+                if (button((SDL_Rect){synth_keep_r.x + synth_keep_r.w + 8, y, 132, 26}, "Keep as sounds", 0))
+                    keep_sounds(t);
             y += 32;
         } else {                             /* one flat list: "Genre: Preset" */
             static const char *flat[128];

@@ -96,8 +96,7 @@ static int insp_selection_kind(const MixTarget *t)
  * Mixer's dropdown, and the Inspector must not become a second place that owns that choice. */
 static void insp_instrument_value(const Track *t, char *buf, size_t n)
 {
-    if (t->instrument > 0 && t->instrument <= P.nplugs) snprintf(buf, n, "%s", P.plugs[t->instrument - 1].name);
-    else snprintf(buf, n, "None: note clips play a sound");
+    track_instrument_label(t, buf, n);
 }
 
 static void insp_midi_value(char *buf, size_t n)
@@ -201,7 +200,13 @@ static int insp_track_fields(int x, int y, int w, int ti)
     inspector_info.instrument_row = ++inspector_info.rows;
     snprintf(inspector_info.instrument_label, sizeof inspector_info.instrument_label, "Instrument sound");
     insp_instrument_value(t, val, sizeof val);
-    y = insp_row(x, y, w, "Instrument sound", val, t->instrument > 0 ? TEXT : DIM);
+    SDL_Rect irow = {x, y, w, 2 * font_h + 18};
+    y = insp_row(x, y, w, "Instrument sound", val, t->synth || t->instrument > 0 ? TEXT : DIM);
+    tip(irow, "Click to play this track with the Synth or an instrument plugin, or to use the library sound again");
+    if (hit(irow) && lpress) {
+        lpress = 0;
+        track_instrument_menu(ti);
+    }
 
     inspector_info.midi_row = ++inspector_info.rows;
     snprintf(inspector_info.midi_label, sizeof inspector_info.midi_label, "MIDI input");

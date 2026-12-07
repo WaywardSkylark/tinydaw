@@ -450,6 +450,7 @@ void auto_apply(const Project *p, int track, long at, Track *out)
 
 int sample_root(const Sample *s)
 {
+    if (s->set && s->nset > 0) return s->setnote[0];
     if (s->synth) return s->syn.note;
     if (s->drawn) return s->gen.note;
     if (s->generated && !s->is_beat) return s->nchord ? s->chord[0] : s->gen.note;
@@ -514,12 +515,15 @@ static void add_pattern(Mixer *m, const Project *p, const Clip *cl, long start, 
     for (int k = 0; k < p->nnotes; k++) {
         const Note *nt = &p->notes[k];
         if (nt->pattern != cl->pattern) continue;
-        const Sample *s = &p->samples[sample_pick(p, cl->sample, nt->vel, (unsigned)(nt->start / 997 + nt->note * 7))];
+        int sidx = cl->sample, root = cl->root;
+        if (sidx >= 0 && sidx < p->nsamples && p->samples[sidx].set)
+            sidx = sample_for_note(p, sidx, nt->note, &root);
+        const Sample *s = &p->samples[sample_pick(p, sidx, nt->vel, (unsigned)(nt->start / 997 + nt->note * 7))];
         if (!s->data || s->frames < 2) continue;
         long ns = origin + nt->start, ne = ns + nt->length;
         long a = ca > ns ? ca : ns, b = cb < ne + rel_f ? cb : ne + rel_f;
         if (a >= b) continue;
-        double step = pow(2.0, (nt->note - cl->root) / 12.0);
+        double step = pow(2.0, (nt->note - root) / 12.0);
         long last = ns + (long)((s->frames - 1) / step);     /* where the sound runs out */
         if (b > last && !bm) b = last;
         double w0 = bm ? bend_warp(bm, (double)(ns - origin)) : 0;

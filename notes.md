@@ -44,6 +44,58 @@ Generator's offline synth first had to become a voice a track can play live.
   machine) the heaviest is **Shimmer pad**, 46.2-56.1% of one core over runs (about 50%); the callback
   allocates, locks, logs and reads no files. The figure is the voices alone, without track effects or master.
 
+### 2026-12-06: Plugins in one step, and the roll hears them
+
+- **One step.** `track_instrument_choose` (`src/live.c`) takes either a scanned plugin index or
+  `TI_LIBRARY`/`TI_SYNTH`/`TI_WINDOW`, sets `Track.instrument`/`Track.synth` under the audio lock, and
+  calls `history_check` once. Two scanned plugins are never deduped: `plugref_add` appends, and the
+  track stores `index + 1`, as before. The same list is drawn by the Plugins page dropdown, the
+  track-header right-click (`track_instrument_menu` → `CM_TRACKINST`, dispatched in `panels.c`) and the
+  Inspector's Instrument sound row (the row stays clickable and keeps the `instrument_row`/
+  `midi_row` adjacency the tests pin). The header prints `track_instrument_label` under the name where
+  the lane is tall enough; clicking it opens the plugin window or the Synth page.
+- **The roll.** `roll_hear` still prefers the clip track's Synth; if the track has a plugin instrument
+  it queues `plug_note_ui` there and `roll_quiet` queues the matching note-off. It falls back to the
+  clip's sample only when neither is running. The queue is lock-free; the `PlugInst *` is looked up
+  again for the off, never cached, because the mixer can replace it.
+- **Tests.** Choosing a plugin (one undo step), the menu's Synth/back entries, choosing the Synth and
+  clearing to the library sound, and a piano-roll click on a plugin track rendering the plugin's tone.
+- **Weak.** A context menu holds ten items: with more instruments than fit it offers "More instruments
+  in Plugins..." and leaves the full list to the Plugins page. The track header only shows the name in
+  tall enough lanes (one-row lanes keep the name only). The Inspector row is a menu trigger, not a
+  dropdown in place.
+
+### 2026-12-06: Note pads, missing plugins, and sounds as sets
+
+- **Note pads.** `Pad.kind`/`Pad.note` are appended after `pan`; the `pad` line writes them at the end
+  and the loader accepts the old six/seven-field line as a sample pad (defaults zero). A note pad
+  ignores the sample fields and the One-shot/Hold/Loop mode: it plays while held. `pad_hit` sends
+  `synth_live_note` or `plug_note_ui` for the pad's track, remembers the track for the release, and
+  records through `rec_push`; `rec_drain` has a note-pad branch that keeps one note clip per track
+  (`take.pad_clip[]`) and `take_notes_finish` quantizes them like the instrument take. The Pads page
+  has "Play a note on a track's instrument instead" / "Use a library sample instead", a Note picker,
+  and the existing Track picker; note tiles show "A4 · Synth" and are never treated as empty.
+- **Missing plugins.** `plugins_missing_message` scans once, names each absent `PlugRef` and the tracks
+  that use it, and `open_project` puts that on the status line. Playback already fell through to
+  `add_pattern` when `track_instrument` returns NULL; the test now pins that a saved song with a
+  missing plugin plays its library sound (the old manual's "stays silent" was wrong). The reference
+  and its saved state stay in the song, so installing it later brings it back.
+- **Sets.** A set is one visible header `Sample` plus hidden member samples. The header has
+  `set/nset/setnote[64]/setchild[64]`; child 0 is -1 (the header itself), the rest are
+  `Sample` indices. `sample_for_note` picks the nearest key; `add_pattern`, `inst_note`, `pad_hit`
+  and `roll_hear` use it and pitch from the picked note instead of the clip/instrument root. The
+  plugin path renders each note offline with `render_track_note` (a temp project, `render_range`,
+  track effects and release tail), writes a WAV in `Music/tinydaw/Sets`, and `sample_add`s it with the
+  path. The Synth path uses `render_synth` with the note and length+release, so members are recipes.
+  Saved as the normal `sample ...`/`path`/`synth` lines plus `setnotes n note child ...`; 0.11 ignores
+  `setnotes` and plays the header (first note). `Keep as sounds` sits in Mixer > Track > Instrument
+  sound with Low/High/Every/Length fields.
+- **Weak.** A set's plugin WAVs live beside the song's library, not inside the `.tdaw`, so moving a
+  only-project folder elsewhere loses them (like an imported sound). A set has at most 64 notes; the
+  UI defaults to C2-C6 every 3 semitones. The set header is the first note, so a library preview hears
+  that one note. `keep_sounds` runs on the UI thread and can take a moment for a large range; there is
+  no progress bar. Note pads are always held; the mode buttons are hidden for them.
+
 ### 2026-12-06: The Synth page
 
 - **Where.** `src/synth_panel.c`, `RI_SYNTH` (between Visual and Settings), drawn as a dock body. It

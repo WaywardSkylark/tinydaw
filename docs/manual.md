@@ -480,6 +480,21 @@ installed: `~/.clap`, `~/.vst3`, `/usr/lib/clap` and `/usr/lib/vst3` on Linux; `
 - **Instrument sounds:** Mixer > Track > **Instrument sound** picks one for the track (a virtual
   instrument plugin, not your keyboard). It then plays the track's note clips instead of pitching a
   sound, and your MIDI input when it's the instrument track.
+- **In one step, from anywhere:** the Plugins page's **Play selected track with** list, a track's
+  right-click menu, and the **Instrument sound** row in the Inspector all offer **Library sound**,
+  **Synth**, and every instrument plugin found. Choosing one is one undoable step; **Use the library
+  sound again** takes it back. The track header shows the name under the track (click it to open the
+  plugin's own window), and the Inspector does too.
+- **The piano roll hears it:** clicking, drawing or dragging notes on a note clip plays the clip
+  track's plugin instrument or Synth, not the library sound.
+- **Keep as sounds:** with an instrument chosen, Mixer > Track > **Keep as sounds** renders the notes
+  from a low to a high note, every chosen number of semitones and at a chosen length, through the
+  instrument with its current settings, offline. It becomes **one** library entry (the first note is
+  the entry; the rest are hidden), and the instrument sound and pads play it by picking the nearest
+  sampled note and pitching from it, so the plugin is not needed. A plugin's notes are kept as WAV
+  files in Music/tinydaw/Sets; the Synth's are kept as recipes. Old builds open the first note (the
+  set line is unknown to them). **Keep as sounds** is also on the Synth page, so it works for the
+  built-in Synth.
 - **Their own windows:** **Window** opens the plugin's own window, with all its controls. Its settings
   also show as sliders in tinydaw (up to 64 of them).
 - **Automation:** a track's macros can link to a plugin's settings (in **Links**), so a macro knob or
@@ -488,7 +503,8 @@ installed: `~/.clap`, `~/.vst3`, `/usr/lib/clap` and `/usr/lib/vst3` on Linux; `
   tracks wait for it, so everything stays in time. Export does the same.
 - **Saving:** plugins and their settings are saved with the song. A song that uses a plugin this
   computer doesn't have still opens: an effect lets the sound through untouched and says which plugin
-  it wants, and an instrument stays silent.
+  it wants; an instrument says once, naming the plugin and its tracks, and those tracks play their
+  library sound instead of silence.
 
 **Buses.** A bus sums several tracks so they can be treated as one: set a track's **Output** to a bus
 (Drums, say) and one fader, pan, mute and rack then works on all of them. Or keep a track going to
@@ -564,6 +580,10 @@ sounds exactly like what you hear, including the delay and reverb dying away aft
   a MIDI note, or a click.
 - **Modes:** **One-shot** plays to the end, **Hold** plays while you hold it, **Loop** starts and
   stops on each press.
+- **Note pads:** a pad can play a note on a track's Synth or instrument plugin instead of a library
+  sound. Select the pad and press **Play a note on a track's instrument instead**, then choose the
+  **Note** and the **Track**; it plays while held, and recording a take writes its notes into a note
+  clip on that track. **Use a library sample instead** goes back. Old songs open as sample pads.
 - **Rebinding:** select a pad, press **Learn input**, then press any key, controller button, stick,
   trigger, MIDI note or knob.
 - **Pitch bend:** a MIDI pitch wheel, or a controller stick (the right stick's up/down to start

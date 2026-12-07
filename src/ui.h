@@ -224,8 +224,12 @@ typedef struct {
     Uint32 since;                       
     int note_clip, notes;               
     int held[128];                      
+    int pad_clip[MAX_TRACKS];           /* note pads: one note clip per track */
+    int pad_held[NPADS], pad_clip_of[NPADS];
 } T_take;
-enum { CM_LIB, CM_PAD, CM_INST, CM_SEC, CM_CHD, CM_CHDS, CM_SESS };   /* what a right-click menu is for */
+enum { CM_LIB, CM_PAD, CM_INST, CM_SEC, CM_CHD, CM_CHDS, CM_SESS, CM_TRACKINST };   /* what a right-click menu is for */
+/* "Play this track with..." actions, besides a scanned plugin's index */
+enum { TI_LIBRARY = -1, TI_SYNTH = -2, TI_WINDOW = -3, TI_MORE = -4 };
 enum { PAD_PRESET_COUNT = 6 };
 /* ---- the example songs, from the examples folder next to the program */
 
@@ -1398,7 +1402,14 @@ void plugins_tick(void);
 int plugin_window_event(const SDL_Event *e);   /* an event for a plugin's own window (handled) */
 void plugin_window_toggle(int ref);
 int plugin_window_open(int ref);
-int instrument_section(int x, int y, int w, Track *t);       /* each frame: plugins opened for the live mixer, and their callbacks */
+int instrument_section(int x, int y, int w, Track *t);
+void track_instrument_label(const Track *t, char *buf, size_t n);
+void track_instrument_choose(int track, int act);
+void track_instrument_menu(int track);
+int plugins_missing_message(char *buf, size_t n);   /* a song's absent plugins, and their tracks */
+void keep_sounds(int track);
+extern int set_lo, set_hi, set_step;
+extern double set_secs;
 void plugins_capture(void);    /* each plugin's state into P.plugs: before saving, exporting or bouncing */
 int cli_track(const char *name);
 int cli_spec(const char *spec, int fills);

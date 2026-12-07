@@ -103,7 +103,7 @@ void project_init(Project *p)
     p->ntracks = DEFAULT_TRACKS;
     p->inst_sample = -1;
     p->inst_root = 60;
-    for (int i = 0; i < NPADS; i++) p->pads[i] = (Pad){-1, PAD_ONESHOT, 0.8f, 0, 0, 0};
+    for (int i = 0; i < NPADS; i++) p->pads[i] = (Pad){-1, PAD_ONESHOT, 0.8f, 0, 0, 0, PAD_SAMPLE, 0};
     for (int i = 0; i < MAX_TRACKS; i++) {
         track_defaults(&p->tracks[i]);
         snprintf(p->tracks[i].name, sizeof p->tracks[i].name, "Track %d", i + 1);
@@ -1136,6 +1136,26 @@ int sample_pick(const Project *p, int s, float vel, unsigned rr)
     return k >= 0 && k < p->nsamples && p->samples[k].data ? k : s;
 }
 
+int sample_for_note(const Project *p, int s, int note, int *root)
+{
+    if (s < 0 || s >= p->nsamples || !p->samples[s].set || p->samples[s].nset < 1) {
+        if (root) *root = 0;
+        return s;
+    }
+    const Sample *h = &p->samples[s];
+    int best = 0, bestd = 1000;
+    for (int i = 0; i < h->nset; i++) {
+        int d = abs(h->setnote[i] - note);
+        if (d < bestd) {
+            bestd = d;
+            best = i;
+        }
+    }
+    if (root) *root = h->setnote[best];
+    int c = h->setchild[best];
+    return c >= 0 && c < p->nsamples && p->samples[c].data ? c : s;
+}
+
 /* ---------------------------------------------------------------- live voices */
 
 #define VOICE_FADE (SR / 100)       /* 10 ms fade when a voice is stopped early */
@@ -1287,6 +1307,39 @@ static float *render_range(const Project *p, long a, long b, int only_track, lon
     }
     *len = end;
     return buf;
+}
+
+/* One note of a track's instrument, offline, for "Keep as sounds". The track's effects and
+ * sends are included, the release tail too. The caller must have captured the plugin state. */
+float *render_track_note(Project *p, int track, int note, long length, long *frames)
+{
+    if (!p || track < 0 || track >= p->ntracks || length < 1) return NULL;
+    Project *t = malloc(sizeof *t);
+    if (!t) return NULL;
+    memcpy(t, p, sizeof *t);
+    t->clips = malloc(sizeof(Clip));
+    t->notes = malloc(sizeof(Note));
+    if (!t->clips || !t->notes) {
+        free(t->clips);
+        free(t->notes);
+        free(t);
+        return NULL;
+    }
+    int pat = 1;
+    t->clips[0] = (Clip){p->nsamples > 0 ? 0 : -1, track, 0, 0, length, 0, 0, 0, pat, note, 0};
+    t->notes[0] = (Note){pat, note, 0, length, 1.0f, 0, 0};
+    t->nclips = t->nnotes = 1;
+    t->tracks[track].mute = t->tracks[track].solo = 0;
+    t->master = 1;
+    t->fx.sc_source = -1;
+    t->playing = 0;
+    t->loop = 0;
+    long tail = 6L * SR;
+    float *b = render_range(t, 0, length, track, tail, frames);
+    free(t->clips);
+    free(t->notes);
+    free(t);
+    return b;
 }
 
 int sample_write_wav(const Sample *s, const char *path, char *err, size_t errlen)

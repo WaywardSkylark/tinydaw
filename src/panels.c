@@ -241,6 +241,8 @@ void sound_paste(int kind, int idx)
         if (sclip.from_pad) {                   /* pad to pad: the settings come too */
             P.pads[idx] = sclip.pad;
         } else {
+            P.pads[idx].kind = PAD_SAMPLE;
+            P.pads[idx].note = 0;
             P.pads[idx].sample = sclip.sample;
         }
         UNLOCK();
@@ -502,7 +504,8 @@ int sound_under_mouse(int *kind, int *idx)
 void cm_open(int kind, int idx)
 {
     int s = kind == CM_LIB ? idx : kind == CM_PAD ? P.pads[idx].sample : P.inst_sample;
-    int has = s >= 0 && s < P.nsamples;
+    int note_pad = kind == CM_PAD && idx >= 0 && idx < NPADS && P.pads[idx].kind == PAD_NOTE;
+    int has = note_pad || (s >= 0 && s < P.nsamples);
     memset(&cm, 0, sizeof cm);
     cm.open = 1;
     cm_pop = pass_pop;
@@ -510,7 +513,7 @@ void cm_open(int kind, int idx)
     cm.idx = idx;
     snprintf(cm.label[0], sizeof cm.label[0], "Copy");
     cm.act[0] = CMA_COPY;
-    cm.enabled[0] = has;
+    cm.enabled[0] = s >= 0 && s < P.nsamples;
     if (sclip.has && sclip.sample < P.nsamples)
         snprintf(cm.label[1], sizeof cm.label[1], "Paste \"%.50s\"", P.samples[sclip.sample].name);
     else
@@ -631,7 +634,9 @@ void cm_draw(void)
         if (hov && lpress) chosen = i;
     }
     if (chosen >= 0) {
-        switch (cm.act[chosen]) {
+        if (cm.kind == CM_TRACKINST) {
+            track_instrument_choose(cm.idx, cm.act[chosen]);
+        } else switch (cm.act[chosen]) {
         case CMA_COPY: sound_copy(cm.kind, cm.idx); break;
         case CMA_PASTE: sound_paste(cm.kind, cm.idx); break;
         case CMA_REMOVE: remove_sound(cm.idx); break;
@@ -652,6 +657,8 @@ void cm_draw(void)
             LOCK();
             if (cm.kind == CM_PAD) {
                 voice_stop(&P, cm.idx, -1);
+                P.pads[cm.idx].kind = PAD_SAMPLE;
+                P.pads[cm.idx].note = 0;
                 P.pads[cm.idx].sample = -1;
             } else {
                 P.inst_sample = -1;

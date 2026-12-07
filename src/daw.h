@@ -227,6 +227,11 @@ typedef struct {
     int layer_lvl, layer_n, layer_rr;
     int saved;              /* a copy is in the Saved sounds folder: it's in every project's library */
     int pinned;             /* kept at the top of the library (and saved) */
+    /* A set: one library entry holding several notes of the same instrument. The header is the
+     * first note; setchild is -1 for the header itself and an index for each member. */
+    int set, nset;
+    int setnote[64];
+    int setchild[64];
 } Sample;
 
 /* A placed region on the timeline that plays part of a sample. All positions in frames.
@@ -415,13 +420,16 @@ typedef struct {
 #define MAX_VOICES 48
 enum { PAD_ONESHOT, PAD_HOLD, PAD_LOOP, PAD_MODES };
 
+enum { PAD_SAMPLE, PAD_NOTE };   /* a library sound, or a note on a track's Synth/plugin instrument */
 typedef struct {
     int sample;             /* library index, -1 = empty */
-    int mode;               /* PAD_* */
+    int mode;               /* PAD_* (a note pad always plays while held) */
     float volume;
     int pitch;              /* semitones */
     int track;              /* where it plays through and where recorded hits are placed */
     float pan;
+    int kind;               /* PAD_SAMPLE or PAD_NOTE */
+    int note;               /* PAD_NOTE: the MIDI note it plays */
 } Pad;
 
 /* A sound playing live (a pad hit or an instrument note), mixed on top of the song. */
@@ -719,6 +727,10 @@ int track_param_valid(int tp);                  /* a number a macro link may hol
 void project_buses_default(Project *p);         /* the delay and reverb buses, as a new song has them */
 void macros_apply(Track *t, const float *values);   /* the macros (at these values, or their own) set what they're linked to */
 int sample_root(const Sample *s);              /* the note a sound plays at, for note clips */
+/* A set picks its nearest sampled note: returns the member sample and writes that note. */
+int sample_for_note(const Project *p, int s, int note, int *root);
+/* Renders one note of a track's instrument offline, release tail included; render_track_note. */
+float *render_track_note(Project *p, int track, int note, long length, long *frames);
 long pattern_end(const Project *p, int pattern);
 
 /* The tempo map: frames, beats (quarter notes from the start) and bars (from 0), any way round. */

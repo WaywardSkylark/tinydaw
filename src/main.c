@@ -555,6 +555,32 @@ int main(int argc, char **argv)
             sscanf(getenv("TINYDAW_SHOT_BESIDE"), "%d,%d", &o, &(int){0});
             if (o >= 0 && o < RI_COUNT) ws_show(o);
         }
+        if (getenv("TINYDAW_SHOT_PADNOTE")) {   /* note pads on the selected track's Synth */
+            static const int notes[] = {60, 62, 64, 67, 69, 72, 74, 76};
+            sel_track = 0;
+            track_instrument_choose(0, TI_SYNTH);
+            for (int i = 0; i < 8; i++) {
+                P.pads[i].kind = PAD_NOTE;
+                P.pads[i].sample = -1;
+                P.pads[i].note = notes[i];
+                P.pads[i].track = 0;
+                P.pads[i].volume = 0.8f;
+                P.pads[i].mode = PAD_ONESHOT;
+            }
+            show_panel(RI_PADS);
+            pads_scroll = 340;
+            pads_content_h = 2000;
+        }
+        if (getenv("TINYDAW_SHOT_INSTR")) {     /* "synth" or a plugin: the track header's instrument */
+            const char *iv = getenv("TINYDAW_SHOT_INSTR");
+            sel_track = 0;
+            if (!strcmp(iv, "synth")) track_instrument_choose(0, TI_SYNTH);
+            else {
+                plug_scan("build");
+                int pi = plug_find("org.tinydaw.test-synth");
+                track_instrument_choose(0, pi >= 0 ? pi : TI_SYNTH);
+            }
+        }
         if (getenv("TINYDAW_SHOT_SYNTH")) {      /* "full" / "simple" / "wide" / "narrow": the Synth page */
             const char *m = getenv("TINYDAW_SHOT_SYNTH");
             int t = 0, pr = 0;

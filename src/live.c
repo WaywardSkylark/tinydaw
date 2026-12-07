@@ -4,6 +4,7 @@
 #include "workspace_presets.h"
 #include <SDL_syswm.h>
 
+static void take_pad_note_off(int pad, long frame);
 Bind binds[NPADS];
 int learn_pad = -1, learned = -1, binds_changed;
 int inst_midi = 1;               /* MIDI notes not on a pad play the instrument */
@@ -121,14 +122,44 @@ void rec_push(int pad, int note, int down) { rec_push_vel(pad, note, down, 100);
 
 unsigned live_rr;                /* round-robin count for live hits */
 
+static int pad_note_track[NPADS];
+static unsigned char pad_note_down[NPADS];
+
 void pad_hit(int pad, int vel, int down)
 {
     Pad *pd = &P.pads[pad];
     if (down) pad_flash[pad] = SDL_GetTicks();
+    if (pd->kind == PAD_NOTE) {                 /* a note on a track's Synth or plugin */
+        int t = down ? (pd->track >= 0 && pd->track < P.ntracks ? pd->track : 0) : pad_note_track[pad];
+        if (t < 0 || t >= P.ntracks) t = 0;
+        if (down) {
+            pad_note_track[pad] = t;
+            pad_note_down[pad] = 1;
+            if (P.tracks[t].synth) synth_live_note(MX, &P, t, pd->note, vel / 127.0f, 1);
+            else if (P.tracks[t].instrument > 0) {
+                PlugInst *pi = mixer_plugin(MX, P.tracks[t].instrument - 1);
+                if (pi) plug_note_ui(pi, pd->note, vel / 127.0f, 1);
+                else status("%s's instrument isn't installed: that pad has no sound", P.tracks[t].name);
+            } else status("%s has no instrument: set one on the pad's track", P.tracks[t].name);
+            rec_push(pad, pd->note, 1);
+        } else if (pad_note_down[pad]) {
+            pad_note_down[pad] = 0;
+            if (P.tracks[t].synth) synth_live_note(MX, &P, t, pd->note, 0, 0);
+            else if (P.tracks[t].instrument > 0) {
+                PlugInst *pi = mixer_plugin(MX, P.tracks[t].instrument - 1);
+                if (pi) plug_note_ui(pi, pd->note, 0, 0);
+            }
+            rec_push(pad, pd->note, 0);
+        }
+        return;
+    }
     if (pd->sample < 0 || pd->sample >= P.nsamples) return;
-    int smp = sample_pick(&P, pd->sample, vel / 127.0f, live_rr++);   /* its layer for this velocity */
+    int target = 60 + pd->pitch, root = 0, sbase = pd->sample;
+    if (sbase >= 0 && sbase < P.nsamples && P.samples[sbase].set) sbase = sample_for_note(&P, sbase, target, &root);
+    else root = target;
+    int smp = sample_pick(&P, sbase, vel / 127.0f, live_rr++);   /* its layer for this velocity */
     float gain = pd->volume * (float)vel / 127.0f;
-    double step = pow(2.0, pd->pitch / 12.0);
+    double step = pow(2.0, (target - root) / 12.0);
     switch (pd->mode) {
     case PAD_ONESHOT:
         if (!down) return;
@@ -147,7 +178,7 @@ void pad_hit(int pad, int vel, int down)
             voice_stop(&P, pad, -1);
             rec_push(pad, -1, 0);
         } else {
-            voice_start(&P, pd->sample, step, gain, 1, pad, -1);
+            voice_start(&P, smp, step, gain, 1, pad, -1);
             rec_push(pad, -1, 1);
         }
         break;
@@ -194,7 +225,9 @@ void inst_note(int note, int vel, int down)
         rec_push(-1, note, 0);
         return;
     }
-    voice_start(&P, sample_pick(&P, P.inst_sample, vel / 127.0f, live_rr++), pow(2.0, (note - P.inst_root) / 12.0),
+    int root = P.inst_root, s = P.inst_sample;
+    if (s >= 0 && s < P.nsamples && P.samples[s].set) s = sample_for_note(&P, s, note, &root);
+    voice_start(&P, sample_pick(&P, s, vel / 127.0f, live_rr++), pow(2.0, (note - root) / 12.0),
                 0.9f * (float)vel / 127.0f, 0, -1, note);
     rec_push_vel(-1, note, 1, vel);
 }
@@ -542,9 +575,10 @@ int take_note_clip(long at)
     return take.note_clip = c;
 }
 
-void take_note_fit(void)                 /* the clip grows by bars to hold every note */
+static void take_fit_clip(int ci)         /* the clip grows by bars to hold every note */
 {
-    Clip *c = &P.clips[take.note_clip];
+    if (ci < 0 || ci >= P.nclips) return;
+    Clip *c = &P.clips[ci];
     long end = c->start - c->offset + pattern_end(&P, c->pattern), len = bar_ceil(end) - c->start;
     if (len > c->length) {
         LOCK();
@@ -552,6 +586,8 @@ void take_note_fit(void)                 /* the clip grows by bars to hold every
         UNLOCK();
     }
 }
+
+void take_note_fit(void) { take_fit_clip(take.note_clip); }
 
 void take_note_on(int note, int vel, long frame)
 {
@@ -590,12 +626,83 @@ void take_note_off(int note, long frame)
 
 void take_notes_finish(void)
 {
+    for (int p = 0; p < NPADS; p++)
+        if (take.pad_held[p] >= 0) take_pad_note_off(p, P.playhead);
+    for (int t = 0; t < MAX_TRACKS; t++) {
+        int c = take.pad_clip[t];
+        if (c < 0 || c >= P.nclips) continue;
+        Clip *cl = &P.clips[c];
+        if (rec_quantize) notes_quantize(cl->pattern, cl->start - cl->offset, NULL, quant_grid(), 1.0);
+        take_fit_clip(c);
+    }
     if (take.note_clip < 0 || take.note_clip >= P.nclips) return;
     for (int k = 0; k < 128; k++)
         if (take.held[k] >= 0) take_note_off(k, P.playhead);
     Clip *cl = &P.clips[take.note_clip];
     if (rec_quantize) notes_quantize(cl->pattern, cl->start - cl->offset, NULL, quant_grid(), 1.0);
-    take_note_fit();
+    take_fit_clip(take.note_clip);
+}
+
+/* A note pad records into a note clip on the pad's own track. */
+static int take_pad_clip(int track, long at)
+{
+    if (track < 0 || track >= P.ntracks) return -1;
+    if (take.pad_clip[track] >= 0 && take.pad_clip[track] < P.nclips) return take.pad_clip[track];
+    int s = P.inst_sample, root = P.inst_root;
+    if (s < 0 || s >= P.nsamples || P.samples[s].removed) {
+        int c4 = 60;
+        s = chord_sample(&c4, 1, "C4", 4);
+        root = 60;
+    }
+    if (s < 0) return -1;
+    long start = bar_floor(at);
+    int c = clip_add(s, track, start, 0, bar_len_at(start));
+    if (c < 0) return -1;
+    LOCK();
+    P.clips[c].pattern = pattern_new_id(&P);
+    P.clips[c].root = root;
+    UNLOCK();
+    return take.pad_clip[track] = c;
+}
+
+static void take_pad_note_on(int pad, int vel, long frame)
+{
+    if (pad < 0 || pad >= NPADS) return;
+    int track = P.pads[pad].track;
+    int c = take_pad_clip(track, frame);
+    if (c < 0) return;
+    Clip *cl = &P.clips[c];
+    if (frame < cl->start) {
+        long ns = bar_floor(frame), d = cl->start - ns;
+        LOCK();
+        for (int i = 0; i < P.nnotes; i++)
+            if (P.notes[i].pattern == cl->pattern) P.notes[i].start += d;
+        cl->start = ns;
+        cl->length += d;
+        UNLOCK();
+    }
+    if (take.pad_held[pad] >= 0) take_pad_note_off(pad, frame);
+    int i = note_add(cl->pattern, P.pads[pad].note, frame - cl->start + cl->offset, SR / 8, vel / 127.0f);
+    take.pad_held[pad] = i;
+    take.pad_clip_of[pad] = c;
+    take.notes++;
+    if (take.track < 0) take.track = track;
+    take_fit_clip(c);
+}
+
+static void take_pad_note_off(int pad, long frame)
+{
+    if (pad < 0 || pad >= NPADS) return;
+    int i = take.pad_held[pad], c = take.pad_clip_of[pad];
+    take.pad_held[pad] = take.pad_clip_of[pad] = -1;
+    if (i < 0 || i >= P.nnotes || c < 0 || c >= P.nclips) return;
+    Clip *cl = &P.clips[c];
+    long abs = cl->start - cl->offset + P.notes[i].start, len = frame - abs;
+    if (len <= 0) len = P.loop_end > abs ? P.loop_end - abs : SR / 10;
+    LOCK();
+    P.notes[i].length = len < SR / 100 ? SR / 100 : len;
+    UNLOCK();
+    take_fit_clip(c);
 }
 
 /* each frame: a take starts once play and Rec are both on (after any count-in), and ends when
@@ -613,6 +720,8 @@ void take_check(void)
         take.note_clip = -1;
         take.notes = 0;
         for (int i = 0; i < 128; i++) take.held[i] = -1;
+        for (int i = 0; i < MAX_TRACKS; i++) take.pad_clip[i] = -1;
+        for (int i = 0; i < NPADS; i++) take.pad_held[i] = take.pad_clip_of[i] = -1;
         mic_take_start();                       /* and the microphone, if a track is armed for it */
     } else if (!now && take.on) {
         take.on = 0;
@@ -681,6 +790,11 @@ void rec_drain(void)
         if (e->pad >= 0) {
             Pad *pd = &P.pads[e->pad];
             Held *h = &held_pad[e->pad];
+            if (pd->kind == PAD_NOTE) {
+                if (e->down) take_pad_note_on(e->pad, e->vel, e->frame);
+                else take_pad_note_off(e->pad, e->frame);
+                continue;
+            }
             if (!e->down) {
                 rec_close(h, e->frame);
                 continue;
@@ -814,7 +928,7 @@ int gn_sel;
 
 int pads_content(int x, int y, int w)
 {
-    char buf[160], b2[64];
+    char buf[160], b2[160];
     Uint32 now = SDL_GetTicks();
 
     static const char *const SUBS[] = {"Pads", "Instrument sound"};
@@ -857,6 +971,8 @@ int pads_content(int x, int y, int w)
             if (P.pads[i].sample < 0) {
                 while (s < P.nsamples && (P.samples[s].pitched || P.samples[s].removed || P.samples[s].hidden)) s++;   /* skip clip variants */
                 if (s >= P.nsamples) break;
+                P.pads[i].kind = PAD_SAMPLE;
+                P.pads[i].note = 0;
                 P.pads[i].sample = s++;
                 filled++;
             }
@@ -866,7 +982,11 @@ int pads_content(int x, int y, int w)
     if (button((SDL_Rect){x + w - 90, y, 90, 26}, "Clear all", 0)) {
         LOCK();
         voices_clear(&P);
-        for (int i = 0; i < NPADS; i++) P.pads[i].sample = -1;
+        for (int i = 0; i < NPADS; i++) {
+            P.pads[i].kind = PAD_SAMPLE;
+            P.pads[i].note = 0;
+            P.pads[i].sample = -1;
+        }
         UNLOCK();
     }
     y += 34;
@@ -875,13 +995,17 @@ int pads_content(int x, int y, int w)
     for (int i = 0; i < NPADS; i++) {
         SDL_Rect r = {x + (i % 4) * (pw + gap), y + (i / 4) * (ph + gap), pw, ph};
         pad_rects[i] = r;
-        if (P.pads[i].sample >= 0 && P.pads[i].sample < P.nsamples)
+        Pad *pd = &P.pads[i];
+        int has = pd->kind == PAD_NOTE || (pd->sample >= 0 && pd->sample < P.nsamples);
+        if (pd->kind == PAD_NOTE) {
+            char nn[16];
+            note_name(pd->note, nn, sizeof nn);
+            tip(r, "Pad %d: plays %s on its track's instrument. Click or press its key to play; right-click to clear", i + 1, nn);
+        } else if (has)
             tip(r, "Pad %d: %s. Click or press its key to play; right-click to copy, paste or clear", i + 1,
-                P.samples[P.pads[i].sample].name);
+                P.samples[pd->sample].name);
         else
             tip(r, "Pad %d is empty: drag a library sound onto it, or right-click to paste one", i + 1);
-        Pad *pd = &P.pads[i];
-        int has = pd->sample >= 0 && pd->sample < P.nsamples;
         Uint32 age = now - pad_flash[i];
         float glow = pad_flash[i] && age < 250 ? 1.0f - age / 250.0f : 0;
         Col base = has ? wash(TRACK_COL[pd->track % MAX_TRACKS], 0.34f + 0.5f * glow) : tone(PANEL2, 1 + glow);
@@ -896,8 +1020,13 @@ int pads_content(int x, int y, int w)
         text(r.x + 6, r.y + 4, kname, HEAD);
         snprintf(b2, sizeof b2, "%d", i + 1);
         text(r.x + r.w - 6 - text_w(b2), r.y + 4, b2, DIM);
-        const char *nm2 = has ? P.samples[pd->sample].name : "empty";
-        text_clip((SDL_Rect){r.x + 4, r.y, r.w - 8, r.h}, r.x + 6, r.y + 8 + font_h, nm2, has ? TEXT : DIM);
+        if (pd->kind == PAD_NOTE) {
+            char nn[16], who[32];
+            note_name(pd->note, nn, sizeof nn);
+            track_instrument_label(&P.tracks[pd->track < P.ntracks ? pd->track : 0], who, sizeof who);
+            snprintf(b2, sizeof b2, "%s · %.12s", nn, who);
+        } else snprintf(b2, sizeof b2, "%s", has ? P.samples[pd->sample].name : "empty");
+        text_clip((SDL_Rect){r.x + 4, r.y, r.w - 8, r.h}, r.x + 6, r.y + 8 + font_h, b2, has ? TEXT : DIM);
         bind_label(i, buf, sizeof buf);
         text_clip((SDL_Rect){r.x + 4, r.y, r.w - 8, r.h}, r.x + 6, r.y + r.h - font_h - 5, buf, DIM);
         if (hov && lpress) {                /* click: select and play */
@@ -918,39 +1047,73 @@ int pads_content(int x, int y, int w)
     Pad *pd = &P.pads[pad_sel];
     snprintf(buf, sizeof buf, "PAD %d", pad_sel + 1);
     text(x, y, buf, DIM);
-    const char *snd = pd->sample >= 0 ? P.samples[pd->sample].name : "(empty: drag a library sound onto a pad)";
-    text_clip((SDL_Rect){x + 60, y, w - 60, font_h + 2}, x + 60, y, snd, pd->sample >= 0 ? TEXT : DIM);
-    y += font_h + 10;
-    for (int m = 0; m < PAD_MODES; m++)
-        if (button((SDL_Rect){x + m * 96, y, 90, 26}, MODE_NAMES[m], pd->mode == m)) {
+    if (pd->kind == PAD_NOTE) {
+        char nn[16], who[64];
+        note_name(pd->note, nn, sizeof nn);
+        track_instrument_label(&P.tracks[pd->track < P.ntracks ? pd->track : 0], who, sizeof who);
+        snprintf(buf, sizeof buf, "%s on %.20s (%s)", nn, P.tracks[pd->track < P.ntracks ? pd->track : 0].name, who);
+        text_clip((SDL_Rect){x + 60, y, w - 60, font_h + 2}, x + 60, y, buf, TEXT);
+        y += font_h + 8;
+        if (button((SDL_Rect){x, y, w, 26}, "Use a library sample instead", 0)) {
             LOCK();
-            voice_stop(&P, pad_sel, -1);
-            pd->mode = m;
+            pd->kind = PAD_SAMPLE;
+            pd->sample = -1;
+            pd->note = 0;
             UNLOCK();
         }
-    text(x + 3 * 96 + 6, y + 6, pd->mode == PAD_ONESHOT ? "plays to the end" : pd->mode == PAD_HOLD ?
-         "plays while held" : "press to start/stop", DIM);
-    y += 34;
-    static double vol, pitch;
-    if (!(drag.kind == D_NUM && drag.num == &vol)) vol = pd->volume;
-    if (!(drag.kind == D_NUM && drag.num == &pitch)) pitch = pd->pitch;
-    int hw = (w - 8) / 2;
-    number((SDL_Rect){x, y, hw, 26}, "Volume", &vol, 0, 1.5, 0.005, "%.2f");
-    number((SDL_Rect){x + hw + 8, y, hw, 26}, "Pitch", &pitch, -24, 24, 0.1, "%+.0f st");
-    if ((float)vol != pd->volume || (int)lround(pitch) != pd->pitch) {
-        LOCK();
-        pd->volume = (float)vol;
-        pd->pitch = (int)lround(pitch);
-        UNLOCK();
+        y += 32;
+        int nv = pd->note;
+        note_number((SDL_Rect){x, y, 150, 26}, "Note", &nv);
+        if (nv != pd->note) {
+            LOCK();
+            pd->note = nv;
+            UNLOCK();
+        }
+        text(x + 160, y + 6, "plays while held", DIM);
+        y += 34;
+    } else {
+        const char *snd = pd->sample >= 0 ? P.samples[pd->sample].name : "(empty: drag a library sound onto a pad)";
+        text_clip((SDL_Rect){x + 60, y, w - 60, font_h + 2}, x + 60, y, snd, pd->sample >= 0 ? TEXT : DIM);
+        y += font_h + 8;
+        if (button((SDL_Rect){x, y, w, 26}, "Play a note on a track's instrument instead", 0)) {
+            LOCK();
+            pd->kind = PAD_NOTE;
+            pd->sample = -1;
+            pd->note = 60;
+            UNLOCK();
+        }
+        y += 32;
+        for (int m = 0; m < PAD_MODES; m++)
+            if (button((SDL_Rect){x + m * 96, y, 90, 26}, MODE_NAMES[m], pd->mode == m)) {
+                LOCK();
+                voice_stop(&P, pad_sel, -1);
+                pd->mode = m;
+                UNLOCK();
+            }
+        text(x + 3 * 96 + 6, y + 6, pd->mode == PAD_ONESHOT ? "plays to the end" : pd->mode == PAD_HOLD ?
+             "plays while held" : "press to start/stop", DIM);
+        y += 34;
+        static double vol, pitch;
+        if (!(drag.kind == D_NUM && drag.num == &vol)) vol = pd->volume;
+        if (!(drag.kind == D_NUM && drag.num == &pitch)) pitch = pd->pitch;
+        int hw = (w - 8) / 2;
+        number((SDL_Rect){x, y, hw, 26}, "Volume", &vol, 0, 1.5, 0.005, "%.2f");
+        number((SDL_Rect){x + hw + 8, y, hw, 26}, "Pitch", &pitch, -24, 24, 0.1, "%+.0f st");
+        if ((float)vol != pd->volume || (int)lround(pitch) != pd->pitch) {
+            LOCK();
+            pd->volume = (float)vol;
+            pd->pitch = (int)lround(pitch);
+            UNLOCK();
+        }
+        y += 34;
+        double *pp = fproxy(&pd->pan);
+        char pt[24];
+        pan_text((float)*pp, pt, sizeof pt);
+        number_text((SDL_Rect){x, y, hw, 26}, "Pan", pp, -1, 1, 0.005, pt);
+        fcommit(&pd->pan, pp);
+        text(x + hw + 12, y + 6, "uses its track's effects", DIM);
+        y += 34;
     }
-    y += 34;
-    double *pp = fproxy(&pd->pan);
-    char pt[24];
-    pan_text((float)*pp, pt, sizeof pt);
-    number_text((SDL_Rect){x, y, hw, 26}, "Pan", pp, -1, 1, 0.005, pt);
-    fcommit(&pd->pan, pp);
-    text(x + hw + 12, y + 6, "uses its track's effects", DIM);
-    y += 34;
     track_picker(x, y, "Track", &pd->track);
     if (button((SDL_Rect){x + w - 220, y, 110, 26}, learn_pad == pad_sel ? "Press input..." : "Learn input",
                learn_pad == pad_sel))
@@ -3304,6 +3467,27 @@ int plugins_content(int x, int y, int w)
     y += 40;
 
     plug_scan(NULL);                            /* the lazy first scan: the same path the mixer uses */
+    {   /* the selected track's instrument, in one step */
+        static const char *names[160];
+        static char pn[160][128];
+        static int acts[160];
+        int nn = 0, pick = 0, t = sel_track >= 0 && sel_track < P.ntracks ? sel_track : 0;
+        names[nn] = "Library sound"; acts[nn++] = TI_LIBRARY;
+        names[nn] = "Synth"; acts[nn++] = TI_SYNTH;
+        for (int i = 0; i < plug_count() && nn < 160; i++)
+            if (plug_info(i)->instrument) {
+                snprintf(pn[nn], sizeof pn[0], "%s (%s)", plug_info(i)->name, PLUG_FORMAT_NAMES[plug_info(i)->format]);
+                names[nn] = pn[nn];
+                acts[nn++] = i;
+            }
+        for (int i = 2; i < nn; i++)
+            if (P.tracks[t].instrument > 0 && acts[i] >= 0 && acts[i] < plug_count() &&
+                !strcmp(plug_info(acts[i])->id, P.plugs[P.tracks[t].instrument - 1].id)) pick = i;
+        if (P.tracks[t].synth) pick = 1;
+        if (dropdown((SDL_Rect){x, y, w - 8, 28}, "Play selected track with: ", names, nn, &pick, 0))
+            track_instrument_choose(t, acts[pick]);
+        y += 36;
+    }
     int n = plug_count(), ni = 0, ne = 0;
     for (int i = 0; i < n; i++) {
         ni += plug_info(i)->instrument != 0;
@@ -3408,6 +3592,231 @@ void plugins_pane(void)
     panel_end(pane, &plugins_scroll, plugins_content_h, inside, saved);
 }
 
+/* What a song wants that this computer doesn't have, in plain words; 0 when all is well. */
+int plugins_missing_message(char *buf, size_t n)
+{
+    if (P.nplugs <= 0) return 0;
+    plug_scan(NULL);
+    buf[0] = 0;
+    size_t at = 0;
+    int told = 0;
+    for (int i = 0; i < P.nplugs && told < 3; i++) {
+        if (plug_find(P.plugs[i].id) >= 0) continue;
+        int first = 1, nt = 0;
+        if (at < n)
+            at += (size_t)snprintf(buf + at, n - at, "%s\"%s\" isn't installed", at ? "; " : "", P.plugs[i].name);
+        for (int t = 0; t < P.ntracks && at < n; t++)
+            if (P.tracks[t].instrument == i + 1) {
+                at += (size_t)snprintf(buf + at, n - at, "%s%s", first ? ": " : ", ", P.tracks[t].name);
+                first = 0;
+                nt++;
+            }
+        if (at < n && nt)
+            at += (size_t)snprintf(buf + at, n - at, " play%s %s library sound%s", nt == 1 ? "s" : "",
+                                   nt == 1 ? "its" : "their", nt == 1 ? "" : "s");
+        told++;
+    }
+    return told != 0;
+}
+
+/* ---- "Keep as sounds": offline notes across the keyboard, as one library entry ---- */
+
+int set_lo = 36, set_hi = 84, set_step = 3;   /* C2..C6, every third semitone */
+double set_secs = 1.5;
+
+static void set_note_name(int note, char *buf, size_t n)
+{
+    note_name(note, buf, n);
+}
+
+/* One library number per set: the first note is the header (it plays on its own and in the library),
+ * the rest are hidden members. A note picks the nearest member by MIDI key. */
+void keep_sounds(int track)
+{
+    if (track < 0 || track >= P.ntracks) return;
+    Track *tr = &P.tracks[track];
+    int is_synth = tr->synth;
+    if (!is_synth && tr->instrument <= 0) {
+        status("%s has no instrument: choose one before keeping sounds", tr->name);
+        return;
+    }
+    if (is_synth && !tr->synth_sound.seconds) synth_plain(&tr->synth_sound);
+    int notes[64], n = 0;
+    int lo = set_lo < 0 ? 0 : set_lo > 127 ? 127 : set_lo;
+    int hi = set_hi < 0 ? 0 : set_hi > 127 ? 127 : set_hi;
+    int step = set_step < 1 ? 1 : set_step > 24 ? 24 : set_step;
+    if (hi < lo) { int k = lo; lo = hi; hi = k; }
+    for (int note = lo; note <= hi && n < 64; note += step) notes[n++] = note;
+    if (n < 1) {
+        status("That range has no notes");
+        return;
+    }
+    if (!is_synth) plugins_capture();
+    long length = (long)((set_secs < 0.1 ? 0.1 : set_secs > 10 ? 10 : set_secs) * SR);
+    char dir[700], base[96], name[128];
+    user_dir("music", dir, sizeof dir);
+    snprintf(name, sizeof name, "%s", tr->name);
+    snprintf(base, sizeof base, "%.40s", tr->name);
+    char setdir[900];
+    if (!is_synth) {
+        snprintf(setdir, sizeof setdir, "%s/tinydaw/Sets", dir);
+        make_dirs(setdir);
+    }
+    int made = 0;
+    int idx[64], mnote[64];
+    for (int i = 0; i < n; i++) {
+        char nn[16], sn[128];
+        set_note_name(notes[i], nn, sizeof nn);
+        float *d = NULL;
+        long len = 0;
+        if (is_synth) {
+            SynthSound q = tr->synth_sound;
+            q.note = notes[i];
+            q.seconds = (double)length / SR + (q.patch.release > 0 ? q.patch.release : 0.02);
+            d = render_synth(&q, &len);
+            if (!d) continue;
+            snprintf(sn, sizeof sn, "%.90s %s", name, nn);
+            int si = sample_add(&P, sn, d, len);
+            if (si < 0) { free(d); continue; }
+            P.samples[si].synth = 1;
+            P.samples[si].syn = q;
+            mnote[made] = notes[i];
+            idx[made++] = si;
+        } else {
+            d = render_track_note(&P, track, notes[i], length, &len);
+            if (!d) continue;
+            snprintf(sn, sizeof sn, "%.90s %s", name, nn);
+            int si = sample_add(&P, sn, d, len);
+            if (si < 0) { free(d); continue; }
+            char path[1024], err[200];
+            snprintf(path, sizeof path, "%s/%.20s-%s-%u.wav", setdir, base, nn, (unsigned)(SDL_GetTicks() + i));
+            if (sample_write_wav(&P.samples[si], path, err, sizeof err) == 0)
+                snprintf(P.samples[si].path, sizeof P.samples[si].path, "%s", path);
+
+            mnote[made] = notes[i];
+            idx[made++] = si;
+        }
+    }
+    if (!made) {
+        status("Couldn't render the set");
+        return;
+    }
+    int head = idx[0];
+    for (int i = 0; i < made; i++)
+        if (i) P.samples[idx[i]].hidden = 1;
+    char nlo[16], nhi[16];
+    set_note_name(lo, nlo, sizeof nlo);
+    set_note_name(hi, nhi, sizeof nhi);
+    snprintf(P.samples[head].name, sizeof P.samples[head].name, "Set: %.45s %s-%s/%d", name, nlo, nhi, step);
+    P.samples[head].set = 1;
+    P.samples[head].nset = made;
+    for (int i = 0; i < made; i++) {
+        P.samples[head].setnote[i] = mnote[i];
+        P.samples[head].setchild[i] = i ? idx[i] : -1;
+    }
+    P.samples[head].hidden = 0;
+    lib_flash = head;
+    lib_flash_at = SDL_GetTicks();
+    history_check();
+    status("Kept \"%s\" in the library: %d notes, nearest note picked and pitched", P.samples[head].name, made);
+}
+
+/* ---- a track's instrument in one step: a scanned plugin, the Synth, or its library sound ---- */
+
+void track_instrument_label(const Track *t, char *buf, size_t n)
+{
+    if (!t) { snprintf(buf, n, "Library sound"); return; }
+    if (t->synth) { snprintf(buf, n, "Synth"); return; }
+    if (t->instrument > 0 && t->instrument <= P.nplugs) {
+        snprintf(buf, n, "%s", P.plugs[t->instrument - 1].name);
+        return;
+    }
+    snprintf(buf, n, "Library sound");
+}
+
+/* act: a scanned plugin index, or TI_*. Undoable in one step, as choosing an instrument should be. */
+void track_instrument_choose(int track, int act)
+{
+    if (track < 0 || track >= P.ntracks) return;
+    Track *t = &P.tracks[track];
+    if (act == TI_LIBRARY) {
+        LOCK();
+        t->synth = 0;
+        t->instrument = 0;
+        t->synth_prev_instrument = 0;
+        UNLOCK();
+        status("%s plays its library sound again", t->name);
+        history_check();
+        return;
+    }
+    if (act == TI_SYNTH) {
+        LOCK();
+        track_synth_on(&P, track);
+        UNLOCK();
+        status("%s plays the Synth: its note clips and live keys use it", t->name);
+        history_check();
+        return;
+    }
+    if (act == TI_WINDOW) {
+        if (t->synth) ws_show(RI_SYNTH);
+        else if (t->instrument > 0) plugin_window_toggle(t->instrument - 1);
+        return;
+    }
+    if (act == TI_MORE) { show_panel(RI_PLUGINS); return; }
+    plug_scan(NULL);
+    if (act < 0 || act >= plug_count() || !plug_info(act)->instrument) return;
+    const PlugInfo *pl = plug_info(act);
+    LOCK();
+    int ref = plugref_add(&P, pl->id, pl->name);
+    UNLOCK();
+    if (ref < 0) { status("This song has as many plugins as it can (%d)", MAX_PLUGS); return; }
+    LOCK();
+    t->synth = 0;
+    t->instrument = ref + 1;
+    t->synth_prev_instrument = 0;
+    UNLOCK();
+    status("%s plays %s now: its note clips and live keys use it", t->name, pl->name);
+    history_check();
+}
+
+/* The right-click / Inspector list. "Play this track with..." in one click, and the way back. */
+void track_instrument_menu(int track)
+{
+    enum { MAXM = 10 };
+    const char *labels[MAXM];
+    int acts[MAXM], en[MAXM], n = 0;
+    plug_scan(NULL);
+    int cur_ref = track >= 0 && track < P.ntracks ? P.tracks[track].instrument - 1 : -1;
+    int active = track >= 0 && track < P.ntracks && (P.tracks[track].synth || cur_ref >= 0);
+    labels[n] = active ? "Use the library sound again" : "Library sound";
+    acts[n] = TI_LIBRARY;
+    en[n++] = 1;
+    labels[n] = "Synth";
+    acts[n] = TI_SYNTH;
+    en[n++] = 1;
+    int ni = 0;
+    for (int i = 0; i < plug_count(); i++) ni += plug_info(i)->instrument != 0;
+    int shown = 0;
+    for (int i = 0; i < plug_count() && n < MAXM - 2; i++)
+        if (plug_info(i)->instrument) {
+            labels[n] = plug_info(i)->name;
+            acts[n] = i;
+            en[n++] = 1;
+            shown++;
+        }
+    if (ni > shown) {
+        labels[n] = "More instruments in Plugins...";
+        acts[n] = TI_MORE;
+        en[n++] = 1;
+    }
+    if (cur_ref >= 0 && cur_ref < P.nplugs && plug_find(P.plugs[cur_ref].id) >= 0 && n < MAXM) {
+        labels[n] = "Open its window";
+        acts[n] = TI_WINDOW;
+        en[n++] = 1;
+    }
+    cm_open_list(CM_TRACKINST, track, labels, acts, en, n);
+}
+
 /* a track's instrument: a plugin that plays its note clips (and the keyboard, on the instrument track) */
 int instrument_section(int x, int y, int w, Track *t)
 {
@@ -3461,6 +3870,27 @@ int instrument_section(int x, int y, int w, Track *t)
     if (t->instrument > 0) {
         RackFx as_slot = {FXR_PLUGIN, 1, {(float)(t->instrument - 1)}};
         y = plugin_params(x - 16, y, w + 16, &as_slot, MAX_TRACKS + MAX_BUSES, 0);
+    }
+    if (t->synth || t->instrument > 0) {         /* sets: notes across the keyboard, kept offline */
+        int ti = (int)(t - P.tracks);
+        text(x, y + 4, "KEEP AS SOUNDS", DIM);
+        y += font_h + 10;
+        double low = set_lo, high = set_hi, every = set_step, secs = set_secs;
+        int hw = (w - 8) / 2;
+        number((SDL_Rect){x, y, hw, 26}, "Low note", &low, 0, 127, 1, "%.0f");
+        number((SDL_Rect){x + hw + 8, y, hw, 26}, "High note", &high, 0, 127, 1, "%.0f");
+        y += 30;
+        number((SDL_Rect){x, y, hw, 26}, "Every", &every, 1, 24, 1, "%.0f st");
+        number((SDL_Rect){x + hw + 8, y, hw, 26}, "Length", &secs, 0.1, 10, 0.1, "%.2f s");
+        set_lo = (int)lround(low);
+        set_hi = (int)lround(high);
+        set_step = (int)lround(every);
+        set_secs = secs;
+        y += 32;
+        if (button((SDL_Rect){x, y, w, 28}, "Keep as sounds", 0)) keep_sounds(ti);
+        tip((SDL_Rect){x, y, w, 28}, "Render the notes in this range through the instrument, offline, into the "
+            "library as one set. It plays without the plugin installed, picking the nearest sampled note");
+        y += 34;
     }
     return y + 4;
 }

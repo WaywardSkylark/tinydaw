@@ -143,7 +143,9 @@ int open_project(const char *path, int as_recovery)
         snprintf(proj_path, sizeof proj_path, "%s", full ? full : path);
         free(full);
         recent_add(proj_path);
-        status("%s", msg);
+        char missing[600];
+        if (plugins_missing_message(missing, sizeof missing)) status("%s - %s", msg, missing);
+        else status("%s", msg);
     }
     return 0;
 }

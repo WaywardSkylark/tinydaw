@@ -542,7 +542,8 @@ int selftest(void)
     char tpath[1100];
     const char *tmpdir = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
     snprintf(tpath, sizeof tpath, "%s/tinydaw-selftest-%u.tdaw", tmpdir, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
-    P.pads[2] = (Pad){1, PAD_HOLD, 0.5f, 3, 4, 0};
+    P.pads[2] = (Pad){1, PAD_HOLD, 0.5f, 3, 4, 0, PAD_SAMPLE, 0};
+    P.pads[3] = (Pad){-1, PAD_ONESHOT, 0.8f, 0, 1, 0, PAD_NOTE, 67};
     P.tracks[1].mute = 1;
     frame();
     check(project_save(&P, tpath, msg, sizeof msg) == 0, "the project saves");
@@ -561,7 +562,8 @@ int selftest(void)
         check(q->samples[0].frames == P.samples[0].frames &&
                   !memcmp(q->samples[0].data, P.samples[0].data, (size_t)P.samples[0].frames * 2 * sizeof(float)),
               "a generated tone is rebuilt sample for sample");
-        check(!memcmp(&q->pads[2], &P.pads[2], sizeof(Pad)) && q->tracks[1].mute, "pads and track settings are kept");
+        check(!memcmp(&q->pads[2], &P.pads[2], sizeof(Pad)) && !memcmp(&q->pads[3], &P.pads[3], sizeof(Pad)) &&
+                  q->tracks[1].mute, "pads, including a note pad, and track settings are kept");
         project_free(q);
     }
     free(q);
@@ -587,18 +589,18 @@ int selftest(void)
 
     /* pads */
     binds_default();
-    P.pads[0] = (Pad){0, PAD_ONESHOT, 0.8f, 0, 2, 0};
+    P.pads[0] = (Pad){0, PAD_ONESHOT, 0.8f, 0, 2, 0, PAD_SAMPLE, 0};
     LOCK();
     voices_clear(&P);
     UNLOCK();
     input_event(SRC_KEY, binds[0].key, 110, 1, -1);
     check(voice_playing(&P, 0), "pressing a pad's key plays its sound");
-    P.pads[1] = (Pad){0, PAD_HOLD, 0.8f, 0, 2, 0};
+    P.pads[1] = (Pad){0, PAD_HOLD, 0.8f, 0, 2, 0, PAD_SAMPLE, 0};
     input_event(SRC_JOY, binds[1].joy, 127, 1, 0);
     int held = voice_playing(&P, 1);
     input_event(SRC_JOY, binds[1].joy, 0, 0, 0);
     check(held && !voice_playing(&P, 1), "a Hold pad plays while its button is down");
-    P.pads[2] = (Pad){0, PAD_LOOP, 0.8f, 0, 2, 0};
+    P.pads[2] = (Pad){0, PAD_LOOP, 0.8f, 0, 2, 0, PAD_SAMPLE, 0};
     input_event(SRC_MIDI, binds[2].midi, 100, 1, 0);
     input_event(SRC_MIDI, binds[2].midi, 0, 0, 0);
     int looping = voice_playing(&P, 2);
@@ -2988,7 +2990,7 @@ int selftest(void)
                 else if (b < 0) b = i;
             }
         LOCK();
-        for (int i = 0; i < NPADS; i++) P.pads[i] = (Pad){-1, PAD_ONESHOT, 0.8f, 0, 0, 0};
+        for (int i = 0; i < NPADS; i++) P.pads[i] = (Pad){-1, PAD_ONESHOT, 0.8f, 0, 0, 0, PAD_SAMPLE, 0};
         UNLOCK();
         history_check();
         sound_copy(CM_LIB, a);                  /* library to pad, by the right-click menu */
@@ -6303,8 +6305,8 @@ int selftest(void)
         SDL_Joystick *vh = SDL_JoystickOpen(vj);
         int got_added = 0, got_hit = 0;
         binds_default();
-        P.pads[0] = (Pad){0, PAD_HOLD, 0.8f, 0, 0, 0};
-        P.pads[12] = (Pad){0, PAD_HOLD, 0.8f, 0, 0, 0};
+        P.pads[0] = (Pad){0, PAD_HOLD, 0.8f, 0, 0, 0, PAD_SAMPLE, 0};
+        P.pads[12] = (Pad){0, PAD_HOLD, 0.8f, 0, 0, 0, PAD_SAMPLE, 0};
         LOCK();
         voices_clear(&P);
         UNLOCK();
@@ -6522,6 +6524,87 @@ int selftest(void)
         for (long i = 1000; i < half; i++) plain += w[2 * i] * w[2 * i];
         check(plain > 1, "without one, the clip plays its sound again");
         free(w);
+        new_project();
+        frame();
+    }
+
+    /* ---- Plugins: play a track with an instrument in one step, from the header/Inspector/menu,
+     * and hear the track's plugin from the piano roll instead of its library sound */
+    {
+        new_project();
+        frame();
+        int syn = plug_find("org.tinydaw.test-synth");
+        int u0 = nundo;
+        track_instrument_choose(0, syn);
+        frame();
+        char lab[96];
+        track_instrument_label(&P.tracks[0], lab, sizeof lab);
+        check(syn >= 0 && P.tracks[0].instrument > 0 && !P.tracks[0].synth && nundo >= u0 + 1 &&
+                  strcmp(lab, "Library sound") != 0,
+              "Play this track with... puts an instrument plugin on the track in one undoable step");
+        track_instrument_menu(0);
+        int menu_open = cm.open && cm.kind == CM_TRACKINST && cm.n >= 2;
+        int has_back = 0, has_synth = 0;
+        for (int i = 0; i < cm.n; i++) {
+            has_back |= strstr(cm.label[i], "library sound") != NULL;
+            has_synth |= !strcmp(cm.label[i], "Synth");
+        }
+        cm.open = 0;
+        check(menu_open && has_back && has_synth, "the track menu lists the way back and the Synth");
+
+        track_instrument_choose(0, TI_SYNTH);
+        frame();
+        check(P.tracks[0].synth && P.tracks[0].instrument == 0, "and the Synth is one of the choices");
+        track_instrument_choose(0, TI_LIBRARY);
+        frame();
+        check(!P.tracks[0].synth && P.tracks[0].instrument == 0, "Use the library sound again clears it");
+
+        /* the piano roll hears the clip track's plugin, not its sample */
+        GenParams tg = {WAVE_SINE, 60, 1.0, 0.5, 5, 50, 440};
+        int snd = sample_generate(&P, &tg);
+        syn = plug_find("org.tinydaw.test-synth");
+        LOCK();
+        int ref = syn >= 0 ? plugref_add(&P, plug_info(syn)->id, plug_info(syn)->name) : -1;
+        P.tracks[0].instrument = ref + 1;
+        int pat = pattern_new_id(&P);
+        P.clips[P.nclips++] = (Clip){snd, 0, 0, 0, SR / 2, 0, 0, 0, pat, 60, 0};
+        P.notes[P.nnotes++] = (Note){pat, 69, 0, SR / 4, 1.0f, 0, 0};
+        UNLOCK();
+        frame();
+        roll_clip = P.nclips - 1;
+        roll_hear(69);
+        float *rb = calloc(4096 * 2, sizeof(float));
+        for (int k = 0; k < 4; k++) mixer_run(MX, &P, k * 1024, 0, rb + 2 * k * 1024, 1024, -1, 1);
+        double heard = test_rms(rb, 500, 4000, 2);
+        roll_quiet();
+        free(rb);
+        roll_clip = -1;
+        check(ref >= 0 && heard > 1e-3, "the piano roll's click plays an instrument plugin on the clip's track");
+        new_project();
+        frame();
+    }
+
+    /* ---- Plugins: a song whose instrument isn't installed says so and plays its library sound */
+    {
+        new_project();
+        GenParams tg = {WAVE_SINE, 60, 0.5, 0.5, 5, 50, 440};
+        int snd = sample_generate(&P, &tg);
+        LOCK();
+        int ref = plugref_add(&P, "org.tinydaw.not-installed", "Not Installed");
+        P.tracks[0].instrument = ref + 1;
+        int pat = pattern_new_id(&P);
+        P.clips[P.nclips++] = (Clip){snd, 0, 0, 0, SR / 2, 0, 0, 0, pat, 60, 0};
+        P.notes[P.nnotes++] = (Note){pat, 60, 0, SR / 4, 1.0f, 0, 0};
+        UNLOCK();
+        frame();
+        char pm[600];
+        int says = plugins_missing_message(pm, sizeof pm);
+        float *b = test_render(&P, 0, SR / 2, -1);
+        float *w = b;
+        double r = test_rms(w, 1000, SR / 2 - 1000, 2);
+        free(b);
+        check(ref >= 0 && says && strstr(pm, "isn't installed") && strstr(pm, "Track 1") && r > 1e-4,
+              "a missing plugin is named on load, and its track plays its library sound instead of silence");
         new_project();
         frame();
     }
@@ -7780,6 +7863,212 @@ int selftest(void)
         layout();
         frame();
         new_project();
+    }
+
+    /* ---- note pads: a pad can play a note on a track's Synth or plugin, and records it */
+    {
+    {   /* a pad can play a note on the track's Synth */
+        LOCK();
+        track_synth_on(&P, 0);
+        P.tracks[0].synth_sound.patch.release = 0.01;
+        P.pads[5] = (Pad){-1, PAD_ONESHOT, 0.8f, 0, 0, 0, PAD_NOTE, 64};
+        UNLOCK();
+        Mixer *keepmx = MX;
+        MX = mixer_new();
+        float nb[2 * 2048];
+        for (int k = 0; k < 4; k++) mixer_run(MX, &P, 0, 0, nb, 2048, -1, 1);
+        int nb0 = mixer_synth_active(MX, 0);
+        input_event(SRC_KEY, binds[5].key, 110, 1, -1);
+        int nb1 = mixer_synth_active(MX, 0);
+        input_event(SRC_KEY, binds[5].key, 0, 0, -1);
+        for (int k = 0; k < 4; k++) mixer_run(MX, &P, 0, 0, nb, 2048, -1, 1);
+        int nb_end = mixer_synth_active(MX, 0);
+        mixer_free(MX);
+        MX = keepmx;
+        check(nb1 == nb0 + 1 && nb_end == nb0,
+              "a note pad plays the track's Synth while held, and lets go");
+        LOCK();
+        P.tracks[0].synth = 0;
+        P.tracks[0].synth_prev_instrument = 0;
+        P.pads[5] = (Pad){-1, PAD_ONESHOT, 0.8f, 0, 0, 0, PAD_SAMPLE, 0};
+        UNLOCK();
+    }
+
+    {   /* a pad can play a note on the track's instrument plugin too */
+        new_project();
+        frame();
+        int syn = plug_find("org.tinydaw.test-synth");
+        LOCK();
+        int ref = syn >= 0 ? plugref_add(&P, plug_info(syn)->id, plug_info(syn)->name) : -1;
+        P.tracks[0].synth = 0;
+        P.tracks[0].instrument = ref + 1;
+        P.pads[5] = (Pad){-1, PAD_ONESHOT, 0.8f, 0, 0, 0, PAD_NOTE, 64};
+        UNLOCK();
+        Mixer *keepmx = MX;
+        MX = mixer_new();
+        mixer_plugins_sync(MX, &P, NULL);
+        float *pb = calloc(4096 * 2, sizeof(float));
+        for (int k = 0; k < 4; k++) mixer_run(MX, &P, 0, 0, pb, 1024, -1, 1);
+        input_event(SRC_KEY, binds[5].key, 110, 1, -1);
+        for (int k = 0; k < 4; k++) mixer_run(MX, &P, 0, 0, pb, 1024, -1, 1);
+        double pr = test_rms(pb, 200, 4000, 2);
+        input_event(SRC_KEY, binds[5].key, 0, 0, -1);
+        mixer_free(MX);
+        MX = keepmx;
+        free(pb);
+        check(ref >= 0 && pr > 1e-4, "a note pad plays an instrument plugin on its track too");
+        new_project();
+        frame();
+    }
+
+    {   /* a note pad records into a note clip on its own track */
+        new_project();
+        binds_default();
+        LOCK();
+        track_synth_on(&P, 0);
+        P.pads[5] = (Pad){-1, PAD_ONESHOT, 0.8f, 0, 0, 0, PAD_NOTE, 64};
+        P.playing = 1;
+        P.loop = 0;
+        P.playhead = 4 * beat_frames() + 37;
+        UNLOCK();
+        pads_rec = 1;
+        rec_quantize = 1;
+        frame();
+        int before = P.nclips;
+        input_event(SRC_KEY, binds[5].key, 110, 1, -1);
+        frame();
+        LOCK();
+        P.playhead = 5 * beat_frames() + 11;
+        UNLOCK();
+        input_event(SRC_KEY, binds[5].key, 0, 0, -1);
+        frame();
+        LOCK();
+        P.playing = 0;
+        UNLOCK();
+        pads_rec = 0;
+        frame();
+        int got = 0;
+        for (int c = before; c < P.nclips; c++)
+            for (int i = 0; i < P.nnotes; i++)
+                if (P.notes[i].pattern == P.clips[c].pattern && P.notes[i].note == 64) got++;
+        check(take.notes >= 1 && got >= 1, "a note pad records into a note clip on its track");
+        new_project();
+        frame();
+    }
+
+    }
+
+    /* ---- Keep as sounds through an instrument plugin: audio files, usable without the plugin */
+    {
+        new_project();
+        frame();
+        int syn = plug_find("org.tinydaw.test-synth");
+        LOCK();
+        int ref = syn >= 0 ? plugref_add(&P, plug_info(syn)->id, plug_info(syn)->name) : -1;
+        P.tracks[0].instrument = ref + 1;
+        P.tracks[0].synth = 0;
+        UNLOCK();
+        int klo = set_lo, khi = set_hi, kst = set_step;
+        double ksec = set_secs;
+        set_lo = 60;
+        set_hi = 64;
+        set_step = 4;
+        set_secs = 0.1;
+        const char *tdx = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        char shome[1100], oldhome[1024];
+        snprintf(shome, sizeof shome, "%s/tinydaw-set-home-%u", tdx, (unsigned)SDL_GetTicks() + 11);
+        snprintf(oldhome, sizeof oldhome, "%s", getenv("HOME") ? getenv("HOME") : "");
+        make_dirs(shome);
+        SDL_setenv("HOME", shome, 1);
+        int before = P.nsamples;
+        keep_sounds(0);
+        SDL_setenv("HOME", oldhome, 1);
+        int head = before;
+        int plugin_set = syn >= 0 && P.samples[head].set && P.samples[head].nset == 2 &&
+                         P.samples[head].path[0] && P.samples[head + 1].hidden && P.samples[head + 1].path[0];
+        char p1[1024], p2[1024];
+        snprintf(p1, sizeof p1, "%s", P.samples[head].path);
+        snprintf(p2, sizeof p2, "%s", P.samples[head + 1].path);
+        if (plugin_set) {
+            P.tracks[0].instrument = 0;
+            P.tracks[0].synth = 0;
+            P.clips[0] = (Clip){head, 0, 0, 0, SR / 2, 0, 0, 0, 1, 60, 0};
+            P.clips[0].pattern = 1;
+            P.nclips = 1;
+            P.notes[0] = (Note){1, 62, 0, SR / 4, 1.0f, 0, 0};
+            P.nnotes = 1;
+            float *b = test_render(&P, 0, SR / 2, -1);
+            plugin_set = test_rms(b, 0, SR / 2, 2) > 1e-4;
+            free(b);
+        }
+        if (p1[0]) remove(p1);
+        if (p2[0]) remove(p2);
+        set_lo = klo;
+        set_hi = khi;
+        set_step = kst;
+        set_secs = ksec;
+        new_project();
+        frame();
+        check(plugin_set, "Keep as sounds renders a plugin into playable audio files, no plugin needed");
+    }
+
+    /* ---- Keep as sounds: a set of notes as one library entry, nearest note picked */
+    {
+        new_project();
+        LOCK();
+        track_synth_on(&P, 0);
+        synth_plain(&P.tracks[0].synth_sound);
+        P.tracks[0].synth_sound.patch.release = 0.02;
+        UNLOCK();
+        int klo = set_lo, khi = set_hi, kst = set_step;
+        double ksec = set_secs;
+        set_lo = 60;
+        set_hi = 72;
+        set_step = 12;
+        set_secs = 0.2;
+        int before = P.nsamples;
+        keep_sounds(0);
+        int head = before;
+        int root = 0;
+        int near = sample_for_note(&P, head, 66, &root);
+        int member_ok = near >= 0 && near < P.nsamples && (root == 60 || root == 72);
+        check(P.nsamples > before + 1 && P.samples[head].set && P.samples[head].nset == 2 &&
+                  !P.samples[head].hidden && P.samples[head + 1].hidden && member_ok,
+              "Keep as sounds renders a set across the keyboard as one library entry, nearest note picked");
+
+        T_take save_take = take;                  /* this test may add a sample; no take changes */
+        (void)save_take;
+        char sp[1100], msg[400];
+        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        snprintf(sp, sizeof sp, "%s/tinydaw-set-%u.tdaw", td, (unsigned)SDL_GetTicks() + 7);
+        int saved = project_save(&P, sp, msg, sizeof msg) == 0;
+        Project *U = malloc(sizeof *U);
+        int loaded = saved && project_load(U, sp, msg, sizeof msg) == 0;
+        int kept = loaded && U->samples[head].set && U->samples[head].nset == 2 &&
+                   U->samples[head].setchild[1] == head + 1;
+        if (loaded) {
+            U->tracks[0].synth = 0;
+            U->tracks[0].instrument = 0;
+            U->clips[0] = (Clip){head, 0, 0, 0, SR / 2, 0, 0, 0, 1, 60, 0};
+            U->clips[0].pattern = 1;
+            U->nclips = 1;
+            U->notes[0] = (Note){1, 60, 0, SR / 4, 1.0f, 0, 0};
+            U->notes[1] = (Note){1, 72, 0, SR / 4, 1.0f, 0, 0};
+            U->nnotes = 2;
+            float *ub = test_render(U, 0, SR / 2, -1);
+            kept = kept && test_rms(ub, 0, SR / 2, 2) > 1e-4;
+            free(ub);
+            project_free(U);
+        }
+        free(U);
+        remove(sp);
+        check(kept, "a set saves and opens, and its note clip plays the nearest member");
+        set_lo = klo;
+        set_hi = khi;
+        set_step = kst;
+        set_secs = ksec;
+        new_project();
+        frame();
     }
 
     printf("%d failed\n", failures);

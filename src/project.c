@@ -208,6 +208,11 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
         }
         if (s->pitched) fprintf(f, "variant %d %d %d %.17g\n", s->src, s->semis, s->reversed, s->stretch > 0 ? s->stretch : 1);
         if (s->is_layer) fprintf(f, "layer %d %d %d %d\n", s->src, s->layer_lvl, s->layer_n, s->layer_rr);
+        if (s->set && s->nset > 0) {
+            fprintf(f, "setnotes %d", s->nset);
+            for (int k = 0; k < s->nset && k < 64; k++) fprintf(f, " %d %d", s->setnote[k], s->setchild[k]);
+            fprintf(f, "\n");
+        }
         if (s->nvel > 0 && s->nrr > 0) {
             fprintf(f, "layers %d %d", s->nvel, s->nrr);
             for (int l = 0; l < MAX_VEL; l++)
@@ -285,7 +290,8 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
     }
     for (int i = 0; i < NPADS; i++) {
         const Pad *pd = &p->pads[i];
-        fprintf(f, "pad %d %d %d %.9g %d %d %.9g\n", i, pd->sample, pd->mode, pd->volume, pd->pitch, pd->track, pd->pan);
+        fprintf(f, "pad %d %d %d %.9g %d %d %.9g %d %d\n", i, pd->sample, pd->mode, pd->volume, pd->pitch, pd->track,
+                pd->pan, pd->kind, pd->note);
     }
     int bad = ferror(f);
     if (fclose(f) != 0 || bad || replace_file(tmp, path) != 0) {   /* write then rename: never a half-written file */
@@ -317,6 +323,7 @@ typedef struct {
     double stretch;
     int lvl, ln, lrr;                     /* a layer */
     int nvel, nrr, table[MAX_VEL][MAX_RR];   /* its layers */
+    int has_set, nset, setnote[64], setchild[64];
 } Pending;
 
 static const char *rest_after(const char *line, int fields)   /* the text after n words */
@@ -385,6 +392,15 @@ static int build(Project *p, Pending *s, int *missing)
     if (idx >= 0) p->samples[idx].removed = s->removed;
     if (idx >= 0) p->samples[idx].listed = s->listed;
     if (idx >= 0) p->samples[idx].hidden = s->hidden;
+    if (idx >= 0 && s->has_set) {
+        Sample *o = &p->samples[idx];
+        o->set = 1;
+        o->nset = s->nset;
+        for (int k = 0; k < s->nset && k < 64; k++) {
+            o->setnote[k] = s->setnote[k];
+            o->setchild[k] = s->setchild[k];
+        }
+    }
     if (idx >= 0 && s->nvel > 0 && s->nrr > 0) {   /* its layers come later: checked once all are in */
         memcpy(p->samples[idx].layer, s->table, sizeof s->table);
         p->samples[idx].nvel = s->nvel;
@@ -792,6 +808,23 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
                 }
                 p->drums[p->ndrums++] = d;
             }
+        } else if (in_sample && !strcmp(word, "setnotes")) {
+            int n = 0, at = 0;
+            ok = sscanf(line, "setnotes %d %n", &n, &at) == 1 && n >= 1 && n <= 64;
+            const char *q = line + at;
+            for (int k = 0; ok && k < n; k++) {
+                int note = 0, child = -1, used = 0;
+                ok = sscanf(q, " %d %d%n", &note, &child, &used) == 2 && note >= 0 && note <= 127;
+                if (ok) {
+                    s.setnote[k] = note;
+                    s.setchild[k] = child;
+                    q += used;
+                }
+            }
+            if (ok) {
+                s.has_set = 1;
+                s.nset = n;
+            }
         } else if (!strcmp(word, "drow") && p->ndrums > 0) {
             DrumPat *d = &p->drums[p->ndrums - 1];
             int r = -1, smp = -1, at = 0;
@@ -838,13 +871,18 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
             int i = -1;
             Pad pd;
             memset(&pd, 0, sizeof pd);
-            ok = sscanf(line, "pad %d %d %d %f %d %d %f", &i, &pd.sample, &pd.mode, &pd.volume, &pd.pitch, &pd.track,
-                        &pd.pan) >= 6 &&
-                 i >= 0 && i < NPADS;
+            pd.kind = PAD_SAMPLE;
+            int got = sscanf(line, "pad %d %d %d %f %d %d %f %d %d", &i, &pd.sample, &pd.mode, &pd.volume,
+                             &pd.pitch, &pd.track, &pd.pan, &pd.kind, &pd.note);
+            ok = got >= 6 && i >= 0 && i < NPADS;
             if (ok) {
-                if (pd.sample >= p->nsamples) pd.sample = -1;
+                if (got < 8) pd.kind = PAD_SAMPLE;
+                if (pd.kind != PAD_NOTE) pd.kind = PAD_SAMPLE;
+                if (pd.kind == PAD_NOTE) pd.sample = -1;
+                else if (pd.sample >= p->nsamples) pd.sample = -1;
                 if (pd.mode < 0 || pd.mode >= PAD_MODES) pd.mode = PAD_ONESHOT;
                 if (pd.track < 0 || pd.track >= MAX_TRACKS) pd.track = 0;
+                if (pd.note < 0 || pd.note > 127) pd.note = 60;
                 p->pads[i] = pd;
             }
         }
@@ -862,6 +900,15 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
         for (int l = 0; good && l < MAX_VEL; l++)
             for (int r = 0; good && r < MAX_RR; r++) good = o->layer[l][r] >= 0 && o->layer[l][r] < p->nsamples;
         if (!good) o->nvel = o->nrr = 0;
+        if (o->set) {
+            int ok_set = o->nset > 0 && o->nset <= 64;
+            for (int k = 0; ok_set && k < o->nset; k++) {
+                ok_set = o->setnote[k] >= 0 && o->setnote[k] <= 127 &&
+                         (o->setchild[k] < 0 || (o->setchild[k] >= 0 && o->setchild[k] < p->nsamples));
+                if (ok_set && o->setchild[k] == i) o->setchild[k] = -1;
+            }
+            if (!ok_set) o->set = o->nset = 0;
+        }
     }
     auto_sort(p);
     for (int c = 0; c < p->nclips; c++)          /* a curve that didn't come back: the clip plays straight */

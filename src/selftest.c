@@ -7975,7 +7975,7 @@ int selftest(void)
         set_step = 4;
         set_secs = 0.1;
         const char *tdx = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
-        char shome[1100], oldhome[1024];
+        char shome[900], oldhome[1024];
         snprintf(shome, sizeof shome, "%s/tinydaw-set-home-%u", tdx, (unsigned)SDL_GetTicks() + 11);
         snprintf(oldhome, sizeof oldhome, "%s", getenv("HOME") ? getenv("HOME") : "");
         make_dirs(shome);
@@ -7989,6 +7989,12 @@ int selftest(void)
         char p1[1024], p2[1024];
         snprintf(p1, sizeof p1, "%s", P.samples[head].path);
         snprintf(p2, sizeof p2, "%s", P.samples[head + 1].path);
+        char ssp[1100], smsg[400];
+        snprintf(ssp, sizeof ssp, "%s/tinydaw-plugset-%u.tdaw", tdx, (unsigned)SDL_GetTicks() + 12);
+        int ssaved = plugin_set && project_save(&P, ssp, smsg, sizeof smsg) == 0;
+        Project *SU = malloc(sizeof *SU);
+        int sloaded = ssaved && project_load(SU, ssp, smsg, sizeof smsg) == 0;
+        remove(ssp);
         if (plugin_set) {
             P.tracks[0].instrument = 0;
             P.tracks[0].synth = 0;
@@ -8001,6 +8007,21 @@ int selftest(void)
             plugin_set = test_rms(b, 0, SR / 2, 2) > 1e-4;
             free(b);
         }
+        if (sloaded) {
+            SU->tracks[0].instrument = 0;
+            SU->tracks[0].synth = 0;
+            SU->nplugs = 0;                       /* as if the plugin were not installed */
+            SU->clips[0] = (Clip){head, 0, 0, 0, SR / 2, 0, 0, 0, 1, 60, 0};
+            SU->clips[0].pattern = 1;
+            SU->nclips = 1;
+            SU->notes[0] = (Note){1, 62, 0, SR / 4, 1.0f, 0, 0};
+            SU->nnotes = 1;
+            float *b = test_render(SU, 0, SR / 2, -1);
+            plugin_set = plugin_set && SU->samples[head].set && test_rms(b, 0, SR / 2, 2) > 1e-4;
+            free(b);
+            project_free(SU);
+        }
+        free(SU);
         if (p1[0]) remove(p1);
         if (p2[0]) remove(p2);
         set_lo = klo;

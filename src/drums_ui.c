@@ -820,8 +820,8 @@ int tab_genres(int x, int y, int w)
 
     /* settings, each with its own apply button */
     int bx = x + w - 64, row_h = 28;
-    snprintf(buf, sizeof buf, "Tempo   %d BPM  (typical %d-%d)", ge->bpm, ge->bpm_lo, ge->bpm_hi);
-    text(x, y + 6, buf, TEXT);
+    snprintf(buf, sizeof buf, "Tempo   %d BPM  (%d-%d)", ge->bpm, ge->bpm_lo, ge->bpm_hi);
+    text_clip((SDL_Rect){x, y, w - 70, 24}, x, y + 6, buf, TEXT);
     if (button((SDL_Rect){bx, y, 64, 24}, "Set", P.bpm == ge->bpm)) {
         P.bpm = ge->bpm;
         status("Tempo %d BPM (clips keep their times)", ge->bpm);

@@ -239,10 +239,18 @@ int vis_content(int x, int y, int w)
         }
         y += 36;
         double each = show_each;
-        number((SDL_Rect){x, y, w / 2 - 4, 28}, "Each scene", &show_each, 5, 600, 0.25, "%.0f s");
-        if (show_each != each) settings_save();
-        if (button((SDL_Rect){x + w / 2 + 4, y, w / 2 - 4, 28}, "Full-screen show  (F11)", 0)) show_toggle();
-        y += 40;
+        if (w < 420) {                          /* a narrow dock: one full-width row each */
+            number((SDL_Rect){x, y, w, 28}, "Each scene", &show_each, 5, 600, 0.25, "%.0f s");
+            if (show_each != each) settings_save();
+            y += 34;
+            if (button((SDL_Rect){x, y, w, 28}, "Full-screen show  (F11)", 0)) show_toggle();
+            y += 38;
+        } else {
+            number((SDL_Rect){x, y, w / 2 - 4, 28}, "Each scene", &show_each, 5, 600, 0.25, "%.0f s");
+            if (show_each != each) settings_save();
+            if (button((SDL_Rect){x + w / 2 + 4, y, w / 2 - 4, 28}, "Full-screen show  (F11)", 0)) show_toggle();
+            y += 40;
+        }
     }
     if (vis_sub == 0) {
     text(x, y, "SPECTRUM", DIM);
@@ -255,9 +263,8 @@ int vis_content(int x, int y, int w)
     draw_scope((SDL_Rect){x, y, w / 2 - 6, 150});
     draw_stereo((SDL_Rect){x + w / 2 + 6, y, w / 2 - 6, 150});
     y += 162;
-    text(x, y, "Stereo: a vertical line is mono, a wide cloud is", DIM);
-    text(x, y + font_h + 2, "wide. Below zero, left and right cancel in mono.", DIM);
-    y += 2 * font_h + 12;
+    y = wrapped(x, y, w, "Stereo: a vertical line is mono, a wide cloud is wide. Below zero, left and right "
+                         "cancel in mono.", DIM) + 8;
     } else {
     text(x, y, "MASTER", DIM);
     y += font_h + 6;

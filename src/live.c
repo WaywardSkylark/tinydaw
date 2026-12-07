@@ -1368,7 +1368,7 @@ int devices_section(int x, int y, int w)
     char buf[160];
     text(x, y, "MIDI INPUT AND INPUT DEVICES", DIM);
     y += font_h + 8;
-    device_row(x, y, w, "Computer keyboard (plays pads while the Pads panel is open)", key_flash, ACCENT);
+    device_row(x, y, w, "Computer keyboard (plays pads)", key_flash, ACCENT);
     y += font_h + 6;
     if (button((SDL_Rect){x, y, w, 26}, synth_keys ? "Synth keys: on (takes the letter keys)" : "Synth keys: off",
                synth_keys)) {
@@ -1378,7 +1378,7 @@ int devices_section(int x, int y, int w)
                           : "The letter keys are shortcuts again");
     }
     y += 26 + 4;
-    text(x + 4, y, "The Z row and the Q row above it play 24 notes from the track's own note.", DIM);
+    text_clip((SDL_Rect){x + 4, y, w - 4, font_h + 2}, x + 4, y, "Z and Q rows play 24 notes.", DIM);
     y += font_h + 6;
     for (int i = 0; i < njoys; i++) {
         snprintf(buf, sizeof buf, "%.90s  (%.30s)", joy_name[i][0] ? joy_name[i] : SDL_JoystickName(joys[i]),
@@ -1394,7 +1394,7 @@ int devices_section(int x, int y, int w)
         y += font_h + 6;
     }
     if (!njoys) {
-        text(x + 16, y, "No controllers: plug in a gamepad or USB controller", DIM);
+        text(x + 16, y, "No controllers connected", DIM);
         y += font_h + 6;
     }
     if (!nm) {
@@ -3935,7 +3935,7 @@ int plugins_group_n;
 SDL_Rect plugins_pane_r;
 static int plugins_reveal;                    /* a new search should show its first row */
 static char plugins_seen_q[64];
-static int plugins_seen_filter = -1;
+static int plugins_seen_filter;
 
 /* Where ref (a Project.plugs index) is used, in plain words: "instrument sound on track 2", "rack on
  * Aux", or "" when no track or bus plays it. */
@@ -4122,8 +4122,8 @@ int plugins_content(int x, int y, int w)
     y = wrapped(x, y, w - 8, "Click a plugin and press Use, or drag it onto a track: an instrument plays the track, "
                 "an effect joins its rack.", DIM) + 8;
 
-    int half = (w - 8 - 6) / 2;                 /* two buttons that share the width, so neither is cut */
-    plugins_scan_r = (SDL_Rect){x, y, half, 30};
+    int half = (w - 8 - 6) / 2;                 /* two buttons that share the width, or one row each */
+    plugins_scan_r = (SDL_Rect){x, y, w < 380 ? w : half, 30};
     if (button(plugins_scan_r, "Scan for plugins", 0)) {
         plugins_sel = -1;
         plugins_reveal = 1;
@@ -4132,10 +4132,18 @@ int plugins_content(int x, int y, int w)
     }
     tip(plugins_scan_r, "Look again in ~/.clap, ~/.vst3, /usr/lib/clap, /usr/lib/vst3, and any folders in "
                         "CLAP_PATH or VST3_PATH");
-    if (button((SDL_Rect){x + half + 6, y, half, 30}, "How to install", 0))
-        status("Put .clap files in ~/.clap, or .vst3 bundles in ~/.vst3 (or add a folder to CLAP_PATH / VST3_PATH), "
-               "then Scan for plugins");
-    y += 40;
+    if (w < 380) {
+        y += 36;
+        if (button((SDL_Rect){x, y, w, 30}, "How to install", 0))
+            status("Put .clap files in ~/.clap, or .vst3 bundles in ~/.vst3 (or add a folder to CLAP_PATH / VST3_PATH), "
+                   "then Scan for plugins");
+        y += 40;
+    } else {
+        if (button((SDL_Rect){x + half + 6, y, half, 30}, "How to install", 0))
+            status("Put .clap files in ~/.clap, or .vst3 bundles in ~/.vst3 (or add a folder to CLAP_PATH / VST3_PATH), "
+                   "then Scan for plugins");
+        y += 40;
+    }
 
     plug_scan(NULL);                            /* the lazy first scan: the same path the mixer uses */
     {   /* the selected track's instrument, in one step */
@@ -4155,7 +4163,9 @@ int plugins_content(int x, int y, int w)
             if (P.tracks[t].instrument > 0 && acts[i] >= 0 && acts[i] < plug_count() &&
                 !strcmp(plug_info(acts[i])->id, P.plugs[P.tracks[t].instrument - 1].id)) pick = i;
         if (P.tracks[t].synth) pick = 1;
-        if (dropdown((SDL_Rect){x, y, w - 8, 28}, "Track plays: ", names, nn, &pick, 0))
+        text(x, y, "Track plays", DIM);
+        y += font_h + 2;
+        if (dropdown((SDL_Rect){x, y, w, 28}, "", names, nn, &pick, 0))
             track_instrument_choose(t, acts[pick]);
         y += 36;
     }

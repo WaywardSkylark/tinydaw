@@ -1142,7 +1142,7 @@ int generator(int x, int y, int w)
     }
     section_end(&y);
     }
-    if (section_begin(x, &y, w, "3  CLICK A SOUND TO HEAR IT AND SHAPE IT")) {
+    if (section_begin(x, &y, w, "3  HEAR AND SHAPE A SOUND")) {
     int shown = 0;
     memset(gx_row_r, 0, sizeof gx_row_r);
     if (gx_preset >= 0 && !gx_matches(gx_preset)) {   /* the one you're shaping stays at the top */
@@ -1616,8 +1616,7 @@ int singer(int x, int y, int w)
         y += 32;
         snprintf(buf, sizeof buf, "In %s %s: change the key in Theory > Keys", pitch_name(th_root, key_uses_flats(th_root, th_scale)),
                  SCALES[th_scale].name);
-        text(x, y, buf, DIM);
-        y += font_h + 12;
+        y = wrapped(x, y, w, buf, DIM) + 8;
     }
     section_end(&y);
     }
@@ -1625,23 +1624,25 @@ int singer(int x, int y, int w)
     {
         int hw = (w - 8) / 2;
         static const int ORDER[VS_STYLES] = {VS_CLEAR, VS_ROBOT, VS_TALKBOX, VS_CHOIR, VS_WHISPER};
-        int bw = (w - 16) / VS_STYLES;
+        int cols = w >= 430 ? VS_STYLES : 3;      /* five long names do not fit a narrow dock */
+        int bw = (w - (cols - 1) * 4) / cols;
         for (int k = 0; k < VS_STYLES; k++) {
             int i = ORDER[k];
-            sv_style_r[i] = (SDL_Rect){x + k * (bw + 4), y, k == VS_STYLES - 1 ? w - k * (bw + 4) : bw, 28};
+            sv_style_r[i] = (SDL_Rect){x + (k % cols) * (bw + 4), y + (k / cols) * 32,
+                                       k % cols == cols - 1 ? w - (k % cols) * (bw + 4) : bw, 28};
             if (button(sv_style_r[i], VOCAL_STYLES[i], SV.style == i)) SV.style = i;
         }
-        y += 32;
+        y += ((VS_STYLES + cols - 1) / cols) * 32;
         static const char *const ABOUT[VS_STYLES] = {"Robot: a clean electronic voice, like a vocoder",
                                                      "Talkbox: buzzy and funky", "Choir: a robot group, spread wide",
                                                      "Whisper: breath, no pitch",
                                                      "Clear: a singer, smooth and in tune"};
-        text(x, y, ABOUT[SV.style], DIM);
-        y += font_h + 10;
+        y = wrapped(x, y, w, ABOUT[SV.style], DIM) + 6;
         if (SV.style == VS_CLEAR) {              /* the singers, by name */
-            int cw = (w - 4) / 2;
+            int one = w < 420, cw = one ? w : (w - 4) / 2;
             for (int i = 0; i < NCLEAR_SINGERS && i < 8; i++) {
-                SDL_Rect r = {x + (i % 2) * (cw + 4), y + (i / 2) * (2 * font_h + 18), cw, 2 * font_h + 14};
+                SDL_Rect r = {x + (one ? 0 : (i % 2) * (cw + 4)), y + (one ? i : i / 2) * (2 * font_h + 18),
+                              cw, 2 * font_h + 14};
                 sv_singer_r[i] = r;
                 int on = SV.singer == i, hov = hit(r) && drag.kind == D_NONE;
                 fill(r, on ? tone(ACCENT, 0.45f) : hov ? PANEL3 : PANEL2);
@@ -1655,7 +1656,7 @@ int singer(int x, int y, int w)
                     SV.singer = i;
                 }
             }
-            y += ((NCLEAR_SINGERS + 1) / 2) * (2 * font_h + 18) + 6;
+            y += (one ? NCLEAR_SINGERS : (NCLEAR_SINGERS + 1) / 2) * (2 * font_h + 18) + 6;
         } else {
             static const char *const VOICES[2] = {"Low voice", "High voice"};
             for (int i = 0; i < 2; i++) {
@@ -1818,22 +1819,22 @@ int settings_content(int x, int y, int w)
         section_end(&y);
         }
         if (section_begin(x, &y, w, "TOOLTIPS")) {
-        if (button((SDL_Rect){x, y, w, 28}, tips_on ? "Tooltips: on (hold the mouse still over something)" : "Tooltips: off",
-                   tips_on)) {
+        if (button((SDL_Rect){x, y, w, 28}, tips_on ? "Tooltips: on" : "Tooltips: off", tips_on)) {
             tips_on = !tips_on;
             settings_save();
         }
+        tip((SDL_Rect){x, y, w, 28}, "Hold the mouse still over something to see its tip");
         y += 40;
         section_end(&y);
         }
         if (section_begin(x, &y, w, "LAYOUT")) {
-        if (button((SDL_Rect){x, y, w, 28}, ws_is_locked() ? "Lock layout: on (tab and splitter drags are off)"
-                                                          : "Lock layout: off (drag tabs and splitters freely)",
+        if (button((SDL_Rect){x, y, w, 28}, ws_is_locked() ? "Lock layout: on" : "Lock layout: off",
                    ws_is_locked())) {
             ws_locked(!ws_is_locked());
             settings_save();
             status(ws_is_locked() ? "Layout locked: the docks stay as they are" : "Layout unlocked");
         }
+        tip((SDL_Rect){x, y, w, 28}, "When on, tabs and splitters cannot be dragged");
         y += 34;
         if (button((SDL_Rect){x, y, w, 28}, "Reset layout", 0)) {
             ws_reset();
@@ -2018,8 +2019,8 @@ int settings_content(int x, int y, int w)
         section_end(&y);
         }
         if (section_begin(x, &y, w, "MIDI INPUT")) {
-        if (button((SDL_Rect){x, y, w, 28}, inst_midi ? "MIDI input plays the instrument sound: on"
-                                                      : "MIDI input plays the instrument sound: off", inst_midi)) {
+        if (button((SDL_Rect){x, y, w, 28}, inst_midi ? "MIDI plays instrument: on"
+                                                      : "MIDI plays instrument: off", inst_midi)) {
             inst_midi = !inst_midi;
             binds_changed = 1;
         }
@@ -2032,8 +2033,9 @@ int settings_content(int x, int y, int w)
             status("MIDI input no longer triggers pads: every key plays the instrument sound");
         }
         y += 38;
-        text(x, y, "Pad bindings belong to your hardware, so they're kept", DIM);
-        text(x, y + font_h + 2, "for every project. Change them in Pads > Learn input.", DIM);
+        text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, "Pad bindings are saved.", DIM);
+        text_clip((SDL_Rect){x, y + font_h + 2, w, font_h + 2}, x, y + font_h + 2,
+                  "Change them in Pads > Learn.", DIM);
         y += 2 * font_h + 16;
         section_end(&y);
         }
@@ -2081,9 +2083,17 @@ int settings_content(int x, int y, int w)
             {"Roll: Up / Down", "transpose (Shift: octave)"}, {"Roll: Shift+drag", "select with a box"},
             {"Roll: Ctrl+drag, Ctrl+D", "copy notes"}, {"Roll: wheel", "up and down the keys"}};
         for (size_t i = 0; i < sizeof KEYS / sizeof *KEYS; i++) {
-            text(x, y, KEYS[i][0], TEXT);
-            text(x + w / 2, y, KEYS[i][1], DIM);
-            y += font_h + 7;
+            int kw = text_w(KEYS[i][0]) + 8;
+            if (kw > w / 2) {                   /* a long shortcut gets its own line */
+                text(x, y, KEYS[i][0], TEXT);
+                y += font_h + 2;
+                text(x + 12, y, KEYS[i][1], DIM);
+                y += font_h + 6;
+            } else {
+                text(x, y, KEYS[i][0], TEXT);
+                text_clip((SDL_Rect){x + w / 2, y, w / 2, font_h + 2}, x + w / 2, y, KEYS[i][1], DIM);
+                y += font_h + 7;
+            }
         }
         y += 6;
         break;
@@ -2101,7 +2111,11 @@ int settings_content(int x, int y, int w)
         for (int i = 0; i < 3; i++) {
             text(x, y, rows[i][0], DIM);
             y += font_h + 2;
-            text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, rows[i][1], TEXT);
+            char shown[900];
+            snprintf(shown, sizeof shown, "%s", rows[i][1]);
+            if (text_w(shown) > w) snprintf(shown, sizeof shown, ".../%s", path_base(rows[i][1]));
+            text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, shown, TEXT);
+            tip((SDL_Rect){x, y, w, font_h + 2}, "%s", rows[i][1]);
             y += font_h + 8;
         }
         y += 6;

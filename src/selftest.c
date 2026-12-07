@@ -8498,6 +8498,39 @@ int selftest(void)
         frame();
     }
 
+    /* G: the empty session's primary action */
+    {
+        new_project();
+        session_view = 1;
+        P.nscenes = 0;
+        frame();
+        int have = sess_make_r.w > 0;
+        sec_add(0, 4, "Intro");
+        frame();
+        if (have) {
+            sim(sess_make_r.x + sess_make_r.w / 2, sess_make_r.y + sess_make_r.h / 2, 1, 0, 0, 0);
+            sim(sess_make_r.x + sess_make_r.w / 2, sess_make_r.y + sess_make_r.h / 2, 0, 1, 0, 0);
+        }
+        check(have && P.nscenes == 1, "the empty session offers a Make scenes from sections button");
+        session_view = 0;
+        new_project();
+    }
+
+    /* H: an empty project points at the examples, and cards carry an Open button */
+    {
+        new_project();
+        frame();
+        int have = empty_example_r.w > 0;
+        if (have) {
+            sim(empty_example_r.x + empty_example_r.w / 2, empty_example_r.y + empty_example_r.h / 2, 1, 0, 0, 0);
+            sim(empty_example_r.x + empty_example_r.w / 2, empty_example_r.y + empty_example_r.h / 2, 0, 1, 0, 0);
+        }
+        check(have && browse_open && browse_tab == 2, "an empty project opens the Examples tab");
+        frame();
+        check(browse_open_r[0].w > 0, "example cards show a visible Open button");
+        browse_open = 0;
+    }
+
     printf("%d failed\n", failures);
     return failures ? 1 : 0;
 }

@@ -1907,7 +1907,7 @@ int nbcache, capbcache;
 int bitems[512], nbitems;                /* the tab's projects, as indexes into bcache */
 int browse_open, browse_tab, browse_scroll, browse_content_h, browse_editing = -1;
 char browse_q[64], browse_tag[48], browse_tags_buf[128];
-SDL_Rect browse_card_r[512];
+SDL_Rect browse_card_r[512], browse_open_r[512];
 
 int browse_item(const char *path)        /* the cached look at a project (read now if new or changed) */
 {
@@ -1994,6 +1994,12 @@ void browse_scan(void)
             if (k >= 0) bitems[nbitems++] = k;
         }
     }
+}
+
+void browse_examples(void)
+{
+    browse_tab = 2;
+    browse_show();
 }
 
 void browse_show(void)
@@ -2216,6 +2222,15 @@ void browse_draw(void)
         fill(r, hov ? PANEL3 : PANEL);
         outline(r, hov ? ACCENT : LINE);
         browse_thumb((SDL_Rect){r.x + 8, r.y + 8, r.w - 16, 66}, in);
+        browse_open_r[i] = (SDL_Rect){r.x + r.w - 62, r.y + 7, 54, 22};
+        if (button(browse_open_r[i], "Open", 0)) {
+            lpress = 0;
+            free(open_full);
+            open_full = NULL;
+            SDL_RenderSetClipRect(ren, NULL);
+            browse_open_item(k);
+            return;
+        }
         browse_name(b, nm, sizeof nm);
         int is_open = open_full && !strcmp(open_full, b->path);
         int ty = r.y + 82;

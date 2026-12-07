@@ -931,6 +931,14 @@ void timeline(void)
         fill((SDL_Rect){L.tl_x, track_y(t), L.tl_w, L.lane_h}, t % 2 ? BG : tone(BG, 1.18f));
     SDL_RenderSetClipRect(ren, &whole);
     fill(ruler, PANEL);
+    if (!session_view && P.nclips == 0) {       /* H: where an empty project starts */
+        int bw = 210, bh = 34;
+        empty_example_r = (SDL_Rect){L.tl_x + L.tl_w / 2 - bw / 2, area.y + area.h / 3, bw, bh};
+        if (button(empty_example_r, "Open an example", 0)) browse_examples();
+        text_center((SDL_Rect){empty_example_r.x - 120, empty_example_r.y + bh + 8, bw + 240, font_h + 4},
+                    "Hear a finished song, then make it yours.", DIM);
+        tip(empty_example_r, "Open the Examples tab: pick a song, then press Play");
+    } else empty_example_r = (SDL_Rect){0};
 
     /* loop region */
     if (P.loop_end > P.loop_start) {

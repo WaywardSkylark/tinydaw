@@ -4209,7 +4209,7 @@ int plugins_content(int x, int y, int w)
             if (P.tracks[t].instrument > 0 && acts[i] >= 0 && acts[i] < plug_count() &&
                 !strcmp(plug_info(acts[i])->id, P.plugs[P.tracks[t].instrument - 1].id)) pick = i;
         if (P.tracks[t].synth) pick = 1;
-        text(x, y, "Track plays", DIM);
+        text(x, y, "Use", DIM);
         y += font_h + 2;
         if (dropdown((SDL_Rect){x, y, w, 28}, "", names, nn, &pick, 0))
             track_instrument_choose(t, acts[pick]);
@@ -4288,7 +4288,7 @@ int plugins_content(int x, int y, int w)
             } else {
                 int bw = (w - 20) / (pi->instrument && pi->effect ? 2 : 1);
                 if (pi->instrument)
-                    if (button((SDL_Rect){x + 8, by, bw, bh}, "Use as the track's instrument", 0))
+                    if (button((SDL_Rect){x + 8, by, bw, bh}, "Use", 0))
                         plugins_use_on_track(plugins_sel, tr);
                 if (pi->effect)
                     if (button((SDL_Rect){x + 8 + (pi->instrument ? bw + 4 : 0), by, bw, bh},

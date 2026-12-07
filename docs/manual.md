@@ -339,8 +339,13 @@ for that note and length. **Simple / Full** switches between the five
 friendly controls (Brightness, Softness, Thickness, Grit, Wobble: 50% is the preset as designed) and
 the knobs; both edit the same sound, and the choice is remembered between runs.
 
+**Play** sounds the Synth at its Note for as long as you hold it. A green light on the rail's Synth
+icon says the selected track plays its Synth. OSC 1 draws its wave, FILTER its response and AMP
+ENVELOPE its shape as you turn the knobs.
+
 Each knob turns by dragging up or down, takes **Shift** for fine movement, and a double-click puts it
-back to its default; the value under it is in real units (Hz, ms, %, semitones, cents, octaves). Hover
+back to its default; the value under it is in real units (Hz, ms, %, semitones, cents, octaves). The
+wheel turns a knob when the whole page is in view, and scrolls the page when it is not. Hover
 for its name and what it does. **Tab** reaches the knobs one by one and the arrow keys turn the focused
 one (**Shift** fine, **Home** the default, **Esc** leaves). The panel follows the selected track, in any
 dock or in a window of its own (double-click its rail entry). A narrow dock wraps the sections and

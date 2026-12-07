@@ -40,7 +40,7 @@ Generator's offline synth first had to become a voice a track can play live.
   drive, crush, vowel/formant settings and noise bursts wait for the next note: they change the shape, so
   there is no click-free way to swap them under a held note.
 - **Cost.** `make bench-synth` (`tests/bench-synth.c`) renders 16 voices of every preset at 48 kHz for four
-  seconds with the live update path and divides processor time by audio time. On `hp` (Linux, the build
+  seconds with the live update path and divides processor time by audio time. On the development laptop (Linux, the build
   machine) the heaviest is **Shimmer pad**, 46.2-56.1% of one core over runs (about 50%); the callback
   allocates, locks, logs and reads no files. The figure is the voices alone, without track effects or master.
 
@@ -85,7 +85,7 @@ Generator's offline synth first had to become a voice a track can play live.
   the offline render: the sine table, the decay-to-sustain and FM depth as per-sample recurrences/control
   rate, pitch and FM decay at control rate, a Pade tanh, conditional phase wraps, and live-only table
   sine. 16 voices of Shimmer pad fell from 46.2-56.1% to 22.4-23.4% of one core (same bench), and the
-  overall heaviest preset is 18-23%. The lead's e52afc4 fixed the live release to run from its level at
+  overall heaviest preset is 18-23%. e52afc4 fixed the live release to run from its level at
   note-off (the faster envelope had compounded it). The live filter updates every 16 samples (offline
   stays 8) and `synth.c` is built -O3. Offline hashes still match.
 

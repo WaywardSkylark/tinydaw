@@ -613,6 +613,9 @@ void project_delete_track(Project *p, int t)
     for (int i = 0; i < p->nnotes; i++) {
         int used = 0;
         for (int c = 0; c < p->nclips && !used; c++) used = p->clips[c].pattern == p->notes[i].pattern;
+        for (int row = 0; row < p->ntracks && !used; row++)     /* a session clip on another track owns notes too */
+            for (int sc = 0; row != t && sc < p->nscenes && !used; sc++)
+                used = p->slots[row][sc].kind == SLOT_CLIP && p->slots[row][sc].clip.pattern == p->notes[i].pattern;
         if (used) p->notes[w++] = p->notes[i];
     }
     p->nnotes = w;

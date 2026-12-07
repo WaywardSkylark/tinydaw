@@ -6752,13 +6752,35 @@ int selftest(void)
         check(P.ntracks == nt0 && P.nclips == nc0, "undone: the duplicate and its clips are gone again");
 
         int nt1 = P.ntracks;
+        /* a session-only note clip on another track: its notes are not on the timeline */
+        int spat = pattern_new_id(&P), sn0 = P.nnotes, sscenes = P.nscenes;
+        if (P.nscenes < 1) P.nscenes = 1;
+        Slot keep_slot = P.slots[2][0];
+        P.slots[2][0] = (Slot){0};
+        P.slots[2][0].kind = SLOT_CLIP;
+        P.slots[2][0].clip.pattern = spat;
+        P.slots[2][0].clip.track = 2;
+        P.notes[P.nnotes] = (Note){0};
+        P.notes[P.nnotes].pattern = spat;
+        P.notes[P.nnotes].note = 60;
+        P.notes[P.nnotes].length = 1000;
+        P.nnotes++;
+        history_check();
         project_delete_track(&P, 0);
         history_check();
         frame();
         check(P.ntracks == nt1 - 1, "Delete removes the track");
+        int skept = 0;
+        for (int i = 0; i < P.nnotes; i++) skept += P.notes[i].pattern == spat;
+        check(skept == 1 && P.slots[1][0].kind == SLOT_CLIP && P.slots[1][0].clip.pattern == spat,
+              "deleting a track keeps the notes of a session clip on another track");
         undo_redo(0);
         frame();
         check(P.ntracks == nt1, "and Ctrl+Z brings it back");
+        P.slots[2][0] = keep_slot;
+        P.nnotes = sn0;
+        P.nscenes = sscenes;
+        history_check();
 
         /* House example: delete track 2 with a drum pattern, a plugin-less Synth and automation
          * on the later tracks; the later tracks must keep their own data. */
@@ -8220,6 +8242,8 @@ int selftest(void)
         P.tracks[0].synth_sound.patch.release = 0.01;
         P.pads[5] = (Pad){-1, PAD_ONESHOT, 0.8f, 0, 0, 0, PAD_NOTE, 64};
         UNLOCK();
+        int mx_was_paused = dev ? SDL_GetAudioDeviceStatus(dev) != SDL_AUDIO_PLAYING : 1;
+        if (dev) SDL_PauseAudioDevice(dev, 1);  /* the sound thread must not be inside the mixer we swap and free */
         Mixer *keepmx = MX;
         MX = mixer_new();
         float nb[2 * 2048];
@@ -8232,6 +8256,7 @@ int selftest(void)
         int nb_end = mixer_synth_active(MX, 0);
         mixer_free(MX);
         MX = keepmx;
+        if (dev && !mx_was_paused) SDL_PauseAudioDevice(dev, 0);
         check(nb1 == nb0 + 1 && nb_end == nb0,
               "a note pad plays the track's Synth while held, and lets go");
         LOCK();
@@ -8251,6 +8276,8 @@ int selftest(void)
         P.tracks[0].instrument = ref + 1;
         P.pads[5] = (Pad){-1, PAD_ONESHOT, 0.8f, 0, 0, 0, PAD_NOTE, 64};
         UNLOCK();
+        int mx_was_paused = dev ? SDL_GetAudioDeviceStatus(dev) != SDL_AUDIO_PLAYING : 1;
+        if (dev) SDL_PauseAudioDevice(dev, 1);  /* the sound thread must not be inside the mixer we swap and free */
         Mixer *keepmx = MX;
         MX = mixer_new();
         mixer_plugins_sync(MX, &P, NULL);
@@ -8262,6 +8289,7 @@ int selftest(void)
         input_event(SRC_KEY, binds[5].key, 0, 0, -1);
         mixer_free(MX);
         MX = keepmx;
+        if (dev && !mx_was_paused) SDL_PauseAudioDevice(dev, 0);
         free(pb);
         check(ref >= 0 && pr > 1e-4, "a note pad plays an instrument plugin on its track too");
         new_project();

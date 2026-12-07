@@ -223,16 +223,15 @@ static int insp_track_fields(int x, int y, int w, int ti)
     inspector_info.rows++;
     y = insp_row(x, y, w, "Output", val, TEXT);
 
-    /* Volume and pan: the Mixer's Track page paths exactly (fnumber; fproxy/fcommit for pan). */
-    inspector_info.volume = (SDL_Rect){x, y, w, 26};
+    /* Volume and pan side by side: the Mixer's Track page paths exactly (fnumber;
+     * fproxy/fcommit for pan), so they fit in the default right-bottom dock. */
+    int hw = (w - 8) / 2;
+    inspector_info.volume = (SDL_Rect){x, y, hw, 26};
     fnumber(inspector_info.volume, "Volume", &t->volume, 0, 1.5, 0.004, "%.2f");
-    inspector_info.rows++;
-    y += 34;
-
     char b2[48];
     double *pd = fproxy(&t->pan);
     pan_text((float)*pd, b2, sizeof b2);
-    inspector_info.pan = (SDL_Rect){x, y, w, 26};
+    inspector_info.pan = (SDL_Rect){x + hw + 8, y, w - hw - 8, 26};
     number_text(inspector_info.pan, "Pan", pd, -1, 1, 0.005, b2);
     fcommit(&t->pan, pd);
     inspector_info.rows++;

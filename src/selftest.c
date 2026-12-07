@@ -3939,12 +3939,34 @@ int selftest(void)
                   !strcmp(inspector_info.instrument_label, "Instrument sound") &&
                   !strcmp(inspector_info.midi_label, "MIDI input"),
               "its Instrument sound and MIDI input rows are adjacent and worded exactly");
-        check(inspector_info.rows >= 6 && inspector_info.volume.w > 0 && inspector_info.pan.w > 0,
-              "the track side draws its instrument, MIDI, rack, output, volume and pan");
+        check(inspector_info.rows >= 5 && inspector_info.volume.w > 0 && inspector_info.pan.w > 0 &&
+                  inspector_info.volume.y == inspector_info.pan.y && inspector_info.volume.x < inspector_info.pan.x &&
+                  inspector_info.pan.x + inspector_info.pan.w <= W,
+              "the track side draws its instrument, MIDI, rack, output, volume and pan on one row");
         check(insp_pixel(W - 2, H - 2) ==
                   ((Uint32)PANEL.a << 24 | PANEL.r << 16 | PANEL.g << 8 | PANEL.b),
               "the Inspector paints its whole dock cell");
         check(nundo == undo0, "looking at the Inspector changes nothing in the model");
+
+        /* give the Inspector a short cell of its own: a wheel over it scrolls its fields */
+        int iscroll0 = inspector_scroll, ipx = L.pane_x, ipw = L.pane_w, itop = L.top, ist = L.status;
+        inspector_scroll = 0;
+        L.pane_x = 0;
+        L.pane_w = W;
+        L.top = 0;
+        L.status = H - 160;
+        inspector_pane();
+        mx = W - 6;
+        my = 100;
+        lpress = 1;
+        inspector_pane();
+        lpress = 0;
+        check(inspector_scroll > 0, "the Inspector scrolls");
+        L.pane_x = ipx;
+        L.pane_w = ipw;
+        L.top = itop;
+        L.status = ist;
+        inspector_scroll = iscroll0;
 
         /* editing a number here is the Mixer's edit, not a second copy */
         int ti = inspector_info.track;

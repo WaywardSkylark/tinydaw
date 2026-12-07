@@ -193,6 +193,11 @@ static void tab_pop_case(int pop, int *state, int want, const char *what, int x,
 }
 
 /* A plain click on a tab stays inline: it switches the page and opens no window. */
+static void tab_pop_rect_case(int pop, int *state, int want, const char *what, SDL_Rect tr)
+{
+    tab_pop_rect(pop, state, want, what, tr);
+}
+
 static void tab_click_case(int pop, int *state, int want, const char *what, int x, int y, int w, int n, int i)
 {
     char msg[320];
@@ -7155,7 +7160,7 @@ int selftest(void)
 
         /* Create: Library, Synth, Voice, Beats, Parts. The tab row sits below Draw your music on
          * Library only, so each case starts back on Library to know where it is. */
-        static const char *const CREATE[] = {"Library", "Synth", "Voice", "Beats", "Parts"};
+        static const char *const CREATE[] = {"Library", "Generator", "Voice", "Beats", "Parts"};
         static const int CREATE_WANT[] = {0, -1, 2, 4, 5};
         show_panel(RI_SOUNDS);
         for (int i = 0; i < 5; i++) {
@@ -7163,14 +7168,18 @@ int selftest(void)
             sounds_scroll = 0;
             frame();
             snprintf(msg, sizeof msg, "a double-click on Create's %s tab opens the Create window on it", CREATE[i]);
-            tab_pop_case(POP_SOUNDS, &sounds_sub, CREATE_WANT[i], msg, L.pane_x + 12, L.top + 10 + 38, L.pane_w - 24, 5,
-                         i);
+            tab_pop_rect_case(POP_SOUNDS, &sounds_sub, CREATE_WANT[i], msg, create_tab_r[i]);
         }
         sounds_sub = 0;
         sounds_scroll = 0;
         frame();
-        tab_click_case(POP_SOUNDS, &sounds_sub, 2, "Create's Voice tab", L.pane_x + 12, L.top + 10 + 38, L.pane_w - 24, 5,
-                       2);
+        if (pops[POP_SOUNDS].win) pop_close(POP_SOUNDS);
+        SDL_Rect vtr = create_tab_r[2];
+        sim(vtr.x + vtr.w / 2, vtr.y + vtr.h / 2, 1, 0, 0, 0);
+        sim(vtr.x + vtr.w / 2, vtr.y + vtr.h / 2, 0, 1, 0, 0);
+        check(sounds_sub == 2 && !pops[POP_SOUNDS].win,
+              "a single click still switches Create's Voice tab inline, with no window");
+        frame();
 
         /* Create > Synth: Presets and Tones are the body's own row */
         for (int i = 0; i < 2; i++) {

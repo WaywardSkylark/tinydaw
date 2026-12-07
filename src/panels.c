@@ -1722,13 +1722,41 @@ int singer(int x, int y, int w)
     return y;
 }
 
+/* Create's five tabs get the width their names need instead of an equal share: "Generator" is
+ * longer than the old "Synth", and an equal fifth clips it in the narrow dock. */
+SDL_Rect create_tab_r[5];
+static int create_subtabs(int x, int y, int w, const char *const *names, int n, int *sel)
+{
+    int total = 0;
+    for (int i = 0; i < n; i++) total += text_w(names[i]) + 6;
+    if (total > w) total = w;
+    int tx = x;
+    for (int i = 0; i < n; i++) {
+        int tw = i == n - 1 ? x + w - tx : text_w(names[i]) + 6;
+        create_tab_r[i] = (SDL_Rect){tx, y, tw, 30};
+        tx += tw;
+    }
+    if (lpress && ldouble) {                    /* before the buttons: a press is one or the other */
+        for (int i = 0; i < n; i++)
+            if (hit(create_tab_r[i])) {
+                *sel = i;
+                pane_pop_open(RI_SOUNDS);
+                lpress = 0;
+                return y + 40;
+            }
+    }
+    for (int i = 0; i < n; i++)
+        if (button(create_tab_r[i], names[i], *sel == i)) *sel = i;
+    return y + 40;
+}
+
 void sounds_pane(void)
 {
     SDL_Rect pane = panel_rect();
     int saved, inside = panel_begin(pane, &sounds_scroll, sounds_content_h, &saved);
     int x = pane.x + 12, w = pane.w - 24, y0 = pane.y + 10 - (sounds_sub ? sounds_scroll : 0), y = y0;
     /* sounds_sub: 0 library, 1 synth presets (the Generator), 2 voice (the Singer), 3 tones, 4 beats, 5 parts */
-    static const char *const SUBS[] = {"Library", "Synth", "Voice", "Beats", "Parts"};
+    static const char *const SUBS[] = {"Library", "Generator", "Voice", "Beats", "Parts"};
     static int synth_last = 1;
     int top = sounds_sub == 0 ? 0 : sounds_sub == 1 || sounds_sub == 3 ? 1 : sounds_sub == 2 ? 2 : sounds_sub == 4 ? 3 : 4, was = top;
     if (sounds_sub == 0) {                        /* Draw your music: a Create tool, on its home tab */
@@ -1739,7 +1767,7 @@ void sounds_pane(void)
     } else {
         create_draw_r = (SDL_Rect){0, 0, 0, 0};
     }
-    y = subtabs_pop(RI_SOUNDS, x, y, w, SUBS, 5, &top);
+    y = create_subtabs(x, y, w, SUBS, 5, &top);
     if (top != was) {
         sounds_sub = top == 0 ? 0 : top == 1 ? synth_last : top == 2 ? 2 : top == 3 ? 4 : 5;
         sounds_scroll = 0;

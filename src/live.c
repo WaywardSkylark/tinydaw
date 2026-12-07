@@ -3932,7 +3932,7 @@ int plugins_found_i[512], plugins_found_n;
 SDL_Rect plugins_found_r[512];
 SDL_Rect plugins_group_r[256];
 int plugins_group_n;
-SDL_Rect plugins_pane_r;
+SDL_Rect plugins_pane_r, plugins_draw_notes_r;
 static int plugins_reveal;                    /* a new search should show its first row */
 static char plugins_seen_q[64];
 static int plugins_seen_filter;
@@ -4227,6 +4227,15 @@ int plugins_content(int x, int y, int w)
                 if (button((SDL_Rect){x + w - 126, by, 58, bh}, "Open", 0)) plugins_open_ref(on);
                 if (button((SDL_Rect){x + w - 64, by, 60, bh}, "Remove", 0))
                     plugins_remove_from_track(plugins_sel, tr);
+                int is_inst = pi->instrument && P.tracks[tr].instrument > 0 &&
+                              P.tracks[tr].instrument <= P.nplugs &&
+                              !strcmp(P.plugs[P.tracks[tr].instrument - 1].id, pi->id);
+                if (is_inst && !(pi->effect && pi->instrument)) {
+                    plugins_draw_notes_r = (SDL_Rect){x + 8, by + 28, 112, bh};
+                    if (button(plugins_draw_notes_r, "Draw notes", 0)) roll_draw_notes(tr);
+                    tip(plugins_draw_notes_r,
+                        "Make or open a note clip on this track at the playhead's bar, and open the piano roll");
+                } else plugins_draw_notes_r = (SDL_Rect){0};
                 if (pi->effect && pi->instrument)
                     if (button((SDL_Rect){x + 8, by + 28, 150, bh}, "Add as an effect", 0))
                         plugins_add_effect(plugins_sel, tr);

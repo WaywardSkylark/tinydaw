@@ -8430,6 +8430,25 @@ int selftest(void)
             }
         }
         check(folded && opened, "a maker's heading folds their plugins away and opens them again");
+
+        /* C: the detail box of the instrument that plays this track can draw notes */
+        if (P.tracks[0].instrument <= 0 || strcmp(P.plugs[P.tracks[0].instrument - 1].id, plug_info(syn)->id))
+            plugins_use_on_track(syn, 0);
+        plugins_sel = syn;
+        sel_track = 0;
+        plugins_scroll = 0;
+        plugins_q[0] = 0;
+        frame();
+        int pc0 = P.nclips, pu0 = nundo;
+        if (plugins_draw_notes_r.w > 0) {
+            sim(plugins_draw_notes_r.x + plugins_draw_notes_r.w / 2,
+                plugins_draw_notes_r.y + plugins_draw_notes_r.h / 2, 1, 0, 0, 0);
+            sim(plugins_draw_notes_r.x + plugins_draw_notes_r.w / 2,
+                plugins_draw_notes_r.y + plugins_draw_notes_r.h / 2, 0, 1, 0, 0);
+        }
+        check(plugins_draw_notes_r.w > 0 && P.nclips == pc0 + 1 && roll_clip >= 0 && nundo == pu0 + 1,
+              "Draw notes in the plugin detail makes a clip and opens the roll in one undo step");
+        roll_close();
         plugins_q[0] = 0;
         new_project();
         frame();

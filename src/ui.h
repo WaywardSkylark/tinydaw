@@ -666,6 +666,8 @@ extern SDL_Rect sv_curve_r;
 extern double sv_last_beat;
 extern char audio_out[256];
 extern int settings_scroll, settings_content_h;
+extern SDL_Rect settings_theme_r[THEME_COUNT], settings_size_r[6], settings_rate_r[6];
+extern SDL_Rect settings_gain_r, settings_monitor_r, settings_offset_r, settings_auto_r;
 extern SDL_atomic_t theme_probe;
 extern SDL_Rect roll_grid, roll_keys, roll_vel, roll_fade, roll_ruler;
 extern int roll_voice;
@@ -710,6 +712,7 @@ extern SDL_Rect transport_rect;
 extern int gn_bars, gn_split;
 extern char gn_pat[32][DRUM_LANES][33];
 extern SDL_Rect gn_handle, gn_cell[DRUM_LANES][32];
+extern SDL_Rect gn_reset_r, gn_clear_r, gn_edit_r, gn_bar_r[4], gn_one_r, gn_row_r, gn_play_r, gn_lib_r, gn_place_r;
 extern int failures;
 extern const double TH_LENS[4];
 extern const char *const TH_LEN_NAMES[4];
@@ -1145,7 +1148,8 @@ extern SDL_Rect synth_enable_r, synth_start_r, synth_keep_r, synth_simple_r, syn
                 synth_preset_r, synth_note_r, synth_len_r, synth_keep_go_r, synth_play_r, synth_stop_r, synth_loop_r,
                 synth_hear_r, synth_mini_r, synth_open_roll_r, synth_draw_notes_r, synth_draw_top_r, synth_mini_key_r[24];
 extern int synth_notes_open;
-extern SDL_Rect create_draw_r, create_tab_r[5];   /* Create's Draw your music button (for the self-test) */
+extern SDL_Rect create_draw_r, create_tab_r[5];
+extern int create_tabs_bottom;   /* Create's Draw your music button (for the self-test) */
 void plugins_pane(void);
 int plugins_content(int x, int y, int w);
 extern SDL_Rect plugins_scan_r;

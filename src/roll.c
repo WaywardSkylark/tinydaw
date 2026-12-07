@@ -816,14 +816,14 @@ void piano_roll(void)
     if (!(drag.kind == D_NUM && drag.num == &bars) && !(numedit.active && numedit.v == &bars))
         bars = meter_bars(&P, c->start + c->length) - b0;
     double bars0 = bars;
-    number((SDL_Rect){x, by, 104, bh}, "Bars", &bars, 0.25, 64, 0.02, "%.2f");
+    number((SDL_Rect){x, by, 84, bh}, "Bars", &bars, 0.25, 64, 0.02, "%.2f");
     if (bars != bars0) {
         LOCK();
         c->length = meter_bar_frame(&P, b0 + bars) - c->start;
         if (c->length < 1) c->length = 1;
         UNLOCK();
     }
-    x += 112;
+    x += 92;
     int qrow = x + 202 > L.right - 96;           /* the toolbar wraps before Done */
     if (qrow) {
         fill((SDL_Rect){x0, top + 40, L.right - x0, 36}, PANEL);

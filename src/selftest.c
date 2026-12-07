@@ -5,7 +5,6 @@
 
 int gn_split;
 char gn_pat[32][DRUM_LANES][33];
-SDL_Rect gn_handle, gn_cell[DRUM_LANES][32];
 
 /* Feed one synthetic mouse step through the same path as real input. */
 void sim(int x, int y, int press, int release, int right, SDL_Keymod m)
@@ -190,6 +189,28 @@ static void tab_pop_rect(int pop, int *state, int want, const char *what, SDL_Re
 static void tab_pop_case(int pop, int *state, int want, const char *what, int x, int y, int w, int n, int i)
 {
     tab_pop_rect(pop, state, want, what, subtab_rect(x, y, w, n, i));
+}
+
+static int rects_in_pane(const SDL_Rect *r, int n, int w)
+{
+    for (int i = 0; i < n; i++) {
+        if (!r[i].w || !r[i].h) continue;
+        if (r[i].x < 0 || r[i].x + r[i].w > w) return 0;
+    }
+    return 1;
+}
+
+static int rects_do_not_overlap(const SDL_Rect *r, int n)
+{
+    for (int i = 0; i < n; i++) {
+        if (!r[i].w || !r[i].h) continue;
+        for (int k = i + 1; k < n; k++) {
+            if (!r[k].w || !r[k].h) continue;
+            if (r[i].x < r[k].x + r[k].w && r[k].x < r[i].x + r[i].w &&
+                r[i].y < r[k].y + r[k].h && r[k].y < r[i].y + r[i].h) return 0;
+        }
+    }
+    return 1;
 }
 
 /* A plain click on a tab stays inline: it switches the page and opens no window. */
@@ -520,6 +541,8 @@ int selftest(void)
     sim(gn_cell[0][1].x + 4, gn_cell[0][1].y + 4, 0, 1, 0, 0);
     check(gn_pat[0][0][1] == '.', "clicking cycles accent, ghost and back to rest");
 
+    sounds_scroll = 100000;                     /* the narrow Beats page scrolls to its drag handle */
+    frame();
     clips0 = P.nclips;
     rows0 = P.ntracks;
     view_start = 0;                              /* the pane covers the right side: drop where visible */
@@ -1482,7 +1505,7 @@ int selftest(void)
               "the Beats page scrolls in a narrow dock, and its scrollbar stops at the end");
         sounds_scroll = 0;
         frame();
-        int fx0 = L.pane_x + 14, fy = L.top + 10 + 40 + 15;          /* the Style field, under the tabs */
+        int fx0 = L.pane_x + 14, fy = create_tabs_bottom + 15;          /* the Style field, under the tabs */
         sim(fx0 + 60, fy, 1, 0, 0, 0);
         sim(fx0 + 60, fy, 0, 1, 0, 0);
         check(dd.open && dd.sel == &gn_sel && dd.n == NGENRES && dd.cols == 2, "the style list opens in two columns");
@@ -7232,7 +7255,7 @@ int selftest(void)
             frame();
             snprintf(msg, sizeof msg, "a double-click on Create > Generator's %s tab opens the Create window on it",
                      i ? "Tones" : "Presets");
-            tab_pop_case(POP_SOUNDS, &sounds_sub, i ? 3 : 1, msg, L.pane_x + 12, L.top + 10 + 40 - 6, L.pane_w - 24,
+            tab_pop_case(POP_SOUNDS, &sounds_sub, i ? 3 : 1, msg, L.pane_x + 12, create_tabs_bottom - 6, L.pane_w - 24,
                          2, i);
         }
 
@@ -7244,7 +7267,7 @@ int selftest(void)
             P.chords[0] = (SongChord){0, 4, 0, CH_MAJ, -1};
             UNLOCK();
             static const char *const KINDS[] = {"Chords", "Bass", "Melody", "Fills"};
-            int parts_y = L.top + 10 + 40;
+            int parts_y = create_tabs_bottom;
             for (int i = 0; i < 4; i++) {
                 sounds_sub = 5;
                 sounds_scroll = 0;
@@ -8529,6 +8552,56 @@ int selftest(void)
         frame();
         check(browse_open_r[0].w > 0, "example cards show a visible Open button");
         browse_open = 0;
+    }
+
+    /* Item 4 guard: the pages that clip in a narrow dock fit at 307 and 360 px. */
+    {
+        int px = L.pane_x, pw = L.pane_w, pt = L.top, ps = L.status;
+        int sub = sounds_sub, ss = settings_sub;
+        for (int width = 307; width <= 360; width += 53) {
+            L.pane_x = 0;
+            L.pane_w = width;
+            L.top = 0;
+            L.status = 0;
+            sounds_scroll = 0;
+            sounds_sub = 0;
+            sounds_pane();
+            check(rects_in_pane(create_tab_r, 5, width) && rects_do_not_overlap(create_tab_r, 5),
+                  "Create's tabs fit at 307/360 px");
+            sounds_sub = 2;
+            sounds_pane();
+            check(rects_in_pane(sv_tune_r, TUNES, width) && rects_do_not_overlap(sv_tune_r, TUNES) &&
+                      rects_in_pane(sv_style_r, VS_STYLES, width) && rects_do_not_overlap(sv_style_r, VS_STYLES) &&
+                      rects_in_pane(sv_singer_r, 8, width),
+                  "Create > Voice controls fit at 307/360 px");
+            sounds_sub = 4;
+            sounds_pane();
+            SDL_Rect beats[4 + 4 + 3] = {gn_reset_r, gn_clear_r, gn_edit_r,
+                                         gn_bar_r[0], gn_bar_r[1], gn_bar_r[2], gn_bar_r[3],
+                                         gn_one_r, gn_row_r, gn_play_r, gn_lib_r};
+            check(rects_in_pane(beats, 11, width) && rects_do_not_overlap(beats, 11),
+                  "Create > Beats controls fit at 307/360 px");
+            settings_sub = 0;
+            settings_pane();
+            check(rects_in_pane(settings_theme_r, THEME_COUNT, width) &&
+                      rects_do_not_overlap(settings_theme_r, THEME_COUNT) &&
+                      rects_in_pane(settings_size_r, 6, width) && rects_do_not_overlap(settings_size_r, 6),
+                  "Settings > Look controls fit at 307/360 px");
+            settings_sub = 1;
+            settings_pane();
+            SDL_Rect audio[10] = {settings_gain_r, settings_monitor_r, settings_offset_r, settings_auto_r,
+                                  settings_rate_r[0], settings_rate_r[1], settings_rate_r[2],
+                                  settings_rate_r[3], settings_rate_r[4], settings_rate_r[5]};
+            check(rects_in_pane(audio, 10, width) && rects_do_not_overlap(audio, 10),
+                  "Settings > Audio controls fit at 307/360 px");
+        }
+        L.pane_x = px;
+        L.pane_w = pw;
+        L.top = pt;
+        L.status = ps;
+        sounds_sub = sub;
+        settings_sub = ss;
+        new_project();
     }
 
     printf("%d failed\n", failures);

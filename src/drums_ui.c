@@ -2,6 +2,9 @@
 /* tinydaw: the Drums panel. */
 #include "ui.h"
 
+SDL_Rect gn_handle, gn_cell[DRUM_LANES][32];
+SDL_Rect gn_reset_r, gn_clear_r, gn_edit_r, gn_bar_r[4], gn_one_r, gn_row_r, gn_play_r, gn_lib_r, gn_place_r;
+
 /* ---------------------------------------------------------------- the Drums panel
  *
  * Each track can have drum patterns: rows of sounds over 16 or 32 sixteenth-note steps. A step
@@ -820,13 +823,23 @@ int tab_genres(int x, int y, int w)
 
     /* settings, each with its own apply button */
     int bx = x + w - 64, row_h = 28;
+    int narrow = w < 360;
     snprintf(buf, sizeof buf, "Tempo   %d BPM  (%d-%d)", ge->bpm, ge->bpm_lo, ge->bpm_hi);
-    text_clip((SDL_Rect){x, y, w - 70, 24}, x, y + 6, buf, TEXT);
-    if (button((SDL_Rect){bx, y, 64, 24}, "Set", P.bpm == ge->bpm)) {
-        P.bpm = ge->bpm;
-        status("Tempo %d BPM (clips keep their times)", ge->bpm);
+    if (narrow) {
+        y = wrapped(x, y + 4, w, buf, TEXT) + 2;
+        if (button((SDL_Rect){x, y, w, 24}, "Set", P.bpm == ge->bpm)) {
+            P.bpm = ge->bpm;
+            status("Tempo %d BPM (clips keep their times)", ge->bpm);
+        }
+        y += row_h;
+    } else {
+        text_clip((SDL_Rect){x, y, w - 70, 24}, x, y + 6, buf, TEXT);
+        if (button((SDL_Rect){bx, y, 64, 24}, "Set", P.bpm == ge->bpm)) {
+            P.bpm = ge->bpm;
+            status("Tempo %d BPM (clips keep their times)", ge->bpm);
+        }
+        y += row_h;
     }
-    y += row_h;
     char key[16];
     scale_note_name(ge->root, ge->scale, 0, key, sizeof key);
     snprintf(buf, sizeof buf, "Key     %s %s", key, SCALES[ge->scale].name);
@@ -887,12 +900,26 @@ int tab_genres(int x, int y, int w)
         y += ch + 3;
     }
     y += 4;
-    if (button((SDL_Rect){x, y, 96, 24}, "Reset", 0))
-        for (int l = 0; l < DRUM_LANES; l++) snprintf(gn_pat[gn_sel][l], 33, "%s", ge->lanes[l]);
-    if (button((SDL_Rect){x + 100, y, 96, 24}, "Clear", 0))
-        for (int l = 0; l < DRUM_LANES; l++) memset(gn_pat[gn_sel][l], '.', (size_t)ge->steps);
+    if (narrow) {
+        int hw = (w - 4) / 2;
+        gn_reset_r = (SDL_Rect){x, y, hw, 24};
+        gn_clear_r = (SDL_Rect){x + hw + 4, y, hw, 24};
+        if (button(gn_reset_r, "Reset", 0))
+            for (int l = 0; l < DRUM_LANES; l++) snprintf(gn_pat[gn_sel][l], 33, "%s", ge->lanes[l]);
+        if (button(gn_clear_r, "Clear", 0))
+            for (int l = 0; l < DRUM_LANES; l++) memset(gn_pat[gn_sel][l], '.', (size_t)ge->steps);
+        y += 28;
+    } else {
+        gn_reset_r = (SDL_Rect){x, y, 96, 24};
+        gn_clear_r = (SDL_Rect){x + 100, y, 96, 24};
+        if (button(gn_reset_r, "Reset", 0))
+            for (int l = 0; l < DRUM_LANES; l++) snprintf(gn_pat[gn_sel][l], 33, "%s", ge->lanes[l]);
+        if (button(gn_clear_r, "Clear", 0))
+            for (int l = 0; l < DRUM_LANES; l++) memset(gn_pat[gn_sel][l], '.', (size_t)ge->steps);
+    }
     {
-        SDL_Rect eb = {x + 200, y, w - 200, 24};
+        SDL_Rect eb = narrow ? (SDL_Rect){x, y, w, 24} : (SDL_Rect){x + 200, y, w - 200, 24};
+        gn_edit_r = eb;
         tip(eb, "This beat as a step pattern you can change fully: any sound on each row, 16 or 32 steps, "
                 "velocity and chance on every step");
         if (button(eb, "Edit in Drums", 0)) {
@@ -917,30 +944,67 @@ int tab_genres(int x, int y, int w)
             }
         }
     }
-    y += 34;
+    y += narrow ? 38 : 34;
 
     text(x, y + 5, "Bars", DIM);
     static const int bar_opts[4] = {1, 2, 4, 8};
-    for (int i = 0; i < 4; i++) {
-        snprintf(buf, sizeof buf, "%d", bar_opts[i]);
-        if (button((SDL_Rect){x + 48 + i * 40, y, 36, 24}, buf, gn_bars == bar_opts[i])) gn_bars = bar_opts[i];
+    if (narrow) {
+        int lw = (w - 48 - 12) / 4;
+        for (int i = 0; i < 4; i++) {
+            snprintf(buf, sizeof buf, "%d", bar_opts[i]);
+            gn_bar_r[i] = (SDL_Rect){x + 48 + i * (lw + 4), y, lw, 24};
+            if (button(gn_bar_r[i], buf, gn_bars == bar_opts[i])) gn_bars = bar_opts[i];
+        }
+        y += 28;
+        int hw = (w - 4) / 2;
+        gn_one_r = (SDL_Rect){x, y, hw, 24};
+        gn_row_r = (SDL_Rect){x + hw + 4, y, hw, 24};
+        if (button(gn_one_r, "One row", !gn_split)) gn_split = 0;
+        if (button(gn_row_r, "Row per drum", gn_split)) gn_split = 1;
+        y += 30;
+    } else {
+        for (int i = 0; i < 4; i++) {
+            snprintf(buf, sizeof buf, "%d", bar_opts[i]);
+            gn_bar_r[i] = (SDL_Rect){x + 48 + i * 40, y, 36, 24};
+            if (button(gn_bar_r[i], buf, gn_bars == bar_opts[i])) gn_bars = bar_opts[i];
+        }
+        gn_one_r = (SDL_Rect){x + 220, y, 110, 24};
+        gn_row_r = (SDL_Rect){x + 334, y, w - 334, 24};
+        if (button(gn_one_r, "One row", !gn_split)) gn_split = 0;
+        if (button(gn_row_r, "Row per drum", gn_split)) gn_split = 1;
+        y += 32;
     }
-    if (button((SDL_Rect){x + 220, y, 110, 24}, "One row", !gn_split)) gn_split = 0;
-    if (button((SDL_Rect){x + 334, y, w - 334, 24}, "Row per drum", gn_split)) gn_split = 1;
-    y += 32;
 
     snprintf(buf, sizeof buf, "Play (%.0f BPM)", genre_bpm(gn_sel));
-    if (button((SDL_Rect){x, y, 140, 30}, buf, 0)) play_beat(gn_sel);
-    if (button((SDL_Rect){x + 146, y, 120, 30}, "+ Library", 0)) add_beat_to_library(gn_sel);
-    if (button((SDL_Rect){x + 272, y, w - 272, 30}, "Place on new row(s)", 0)) {
-        place_beat(gn_sel, bar_round(P.playhead), -1);
+    if (narrow) {
+        gn_play_r = (SDL_Rect){x, y, w, 30};
+        if (button(gn_play_r, buf, 0)) play_beat(gn_sel);
+        y += 34;
+        gn_lib_r = (SDL_Rect){x, y, w, 30};
+        if (button(gn_lib_r, "+ Library", 0)) add_beat_to_library(gn_sel);
+        y += 34;
+        gn_place_r = (SDL_Rect){x, y, w, 30};
+        if (button(gn_place_r, "Place on new row(s)", 0))
+            place_beat(gn_sel, bar_round(P.playhead), -1);
+        y += 38;
+    } else {
+        gn_play_r = (SDL_Rect){x, y, 140, 30};
+        gn_lib_r = (SDL_Rect){x + 146, y, 120, 30};
+        gn_place_r = (SDL_Rect){x + 272, y, w - 272, 30};
+        if (button(gn_play_r, buf, 0)) play_beat(gn_sel);
+        if (button(gn_lib_r, "+ Library", 0)) add_beat_to_library(gn_sel);
+        if (button(gn_place_r, "Place on new row(s)", 0))
+            place_beat(gn_sel, bar_round(P.playhead), -1);
+        y += 38;
     }
-    y += 38;
     gn_handle = (SDL_Rect){x, y, w, 34};
     int hov = hit(gn_handle) && drag.kind == D_NONE;
     fill(gn_handle, hov ? tone(ACCENT, 0.55f) : tone(ACCENT, 0.35f));
     outline(gn_handle, ACCENT);
-    text_center(gn_handle, ":: Drag this beat onto the timeline ::", TEXT);
+    if (narrow) {
+        text_center((SDL_Rect){gn_handle.x, gn_handle.y + 2, gn_handle.w, font_h + 2}, ":: Drag this beat", TEXT);
+        text_center((SDL_Rect){gn_handle.x, gn_handle.y + 2 + font_h, gn_handle.w, font_h + 2}, "onto the timeline ::", TEXT);
+    } else text_center(gn_handle, ":: Drag this beat onto the timeline ::", TEXT);
     if (hov && lpress && drag.kind == D_NONE) {
         drag = (typeof(drag)){.kind = D_BEAT, .sample = gn_sel, .sx = mx, .sy = my};
         lpress = 0;
@@ -989,11 +1053,15 @@ void theory_pane(void)
         theory_tab = ref_tab = REF_ID[rs];
     }
     if (roll_clip >= 0 && (theory_tab == 0 || theory_tab == 2)) {   /* say where chords can go */
-        SDL_Rect b = {x, y, w, font_h + 12};
+        int two = w < 420;
+        SDL_Rect b = {x, y, w, (two ? 2 : 1) * (font_h + 2) + 12};
         fill(b, alpha(ACCENT, 50));
         outline(b, ACCENT);
-        text(x + 8, y + 6, "The piano roll is open: Roll puts a chord into it", HEAD);
-        y += font_h + 20;
+        if (two) {
+            text(x + 8, y + 5, "The piano roll is open:", HEAD);
+            text(x + 8, y + 5 + font_h + 2, "Roll puts a chord into it", HEAD);
+        } else text(x + 8, y + 6, "The piano roll is open: Roll puts a chord into it", HEAD);
+        y += b.h + 6;
     }
     if (theory_tab == 0 || theory_tab == 2 || theory_tab == 3 || theory_tab == 5) y = adds_as(x, y, w);
     switch (theory_tab) {

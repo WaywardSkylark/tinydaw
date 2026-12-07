@@ -1578,7 +1578,7 @@ int singer(int x, int y, int w)
     int n = 0;                                   /* how many notes the words make (used below) */
     if (section_begin(x, &y, w, "1  TYPE THE WORDS")) {
     sv_words_r = (SDL_Rect){x, y, w, 32};
-    textfield(sv_words_r, SV.words, sizeof SV.words, 1, "click here and type, like: hel-lo world");
+    textfield(sv_words_r, SV.words, sizeof SV.words, 1, "type words, like: hel-lo world");
     y += 40;
     char syl[VOCAL_NOTES][40];
     int rest[VOCAL_NOTES];
@@ -1591,17 +1591,16 @@ int singer(int x, int y, int w)
         text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, buf, TEXT);
         y += font_h + 6;
     }
-    text(x, y, "Each word gets a note. Split longer words with -", DIM);
-    text(x, y + font_h + 2, "to give each part its own: hap-py birth-day.", DIM);
-    text(x, y + 2 * (font_h + 2), "Commas and full stops leave a short gap.", DIM);
-    y += 3 * (font_h + 2) + 12;
+    y = wrapped(x, y, w, "Each word gets a note. Split longer words with - to give each part its own: "
+                         "hap-py birth-day. Commas and full stops leave a short gap.", DIM) + 8;
     section_end(&y);
     }
     if (section_begin(x, &y, w, "2  PICK A TUNE")) {
     {
-        int cols = 3, gap = 4, bw = (w - gap * (cols - 1)) / cols;
+        int cols = w < 420 ? 2 : 3, gap = 4, bw = (w - gap * (cols - 1)) / cols;
         for (int i = 0; i < TUNES; i++) {
-            SDL_Rect r = {x + (i % cols) * (bw + gap), y + (i / cols) * 32, i == TUNE_CLIP ? 2 * bw + gap : bw, 28};
+            SDL_Rect r = {x + (i % cols) * (bw + gap), y + (i / cols) * 32,
+                          i == TUNE_CLIP ? (cols == 2 ? w : 2 * bw + gap) : bw, 28};
             sv_tune_r[i] = r;
             if (button(r, TUNE_NAMES[i], SV.tune == i)) SV.tune = i;
         }
@@ -1623,14 +1622,23 @@ int singer(int x, int y, int w)
         }
         y += 2 * (font_h + 2) + 10;
     } else {
-        int hw = (w - 8) / 2;
-        note_number((SDL_Rect){x, y, hw, 26}, "Starts on", &SV.first);
         static const double STEPS[3] = {1, 0.5, 0.25};
         static const char *const SPEED[3] = {"Slow", "Medium", "Fast"};
-        int sw = (hw - 8) / 3;
-        for (int i = 0; i < 3; i++)
-            if (button((SDL_Rect){x + hw + 8 + i * (sw + 4), y, sw, 26}, SPEED[i], SV.step == STEPS[i])) SV.step = STEPS[i];
-        y += 32;
+        if (w < 420) {
+            note_number((SDL_Rect){x, y, w, 26}, "Starts on", &SV.first);
+            y += 30;
+            int sw = (w - 8) / 3;
+            for (int i = 0; i < 3; i++)
+                if (button((SDL_Rect){x + i * (sw + 4), y, sw, 26}, SPEED[i], SV.step == STEPS[i])) SV.step = STEPS[i];
+            y += 32;
+        } else {
+            int hw = (w - 8) / 2;
+            note_number((SDL_Rect){x, y, hw, 26}, "Starts on", &SV.first);
+            int sw = (hw - 8) / 3;
+            for (int i = 0; i < 3; i++)
+                if (button((SDL_Rect){x + hw + 8 + i * (sw + 4), y, sw, 26}, SPEED[i], SV.step == STEPS[i])) SV.step = STEPS[i];
+            y += 32;
+        }
         snprintf(buf, sizeof buf, "In %s %s: change the key in Theory > Keys", pitch_name(th_root, key_uses_flats(th_root, th_scale)),
                  SCALES[th_scale].name);
         y = wrapped(x, y, w, buf, DIM) + 8;
@@ -1742,29 +1750,40 @@ int singer(int x, int y, int w)
 /* Create's five tabs get the width their names need instead of an equal share: "Generator" is
  * longer than the old "Synth", and an equal fifth clips it in the narrow dock. */
 SDL_Rect create_tab_r[5];
+int create_tabs_bottom;
 static int create_subtabs(int x, int y, int w, const char *const *names, int n, int *sel)
 {
-    int total = 0;
-    for (int i = 0; i < n; i++) total += text_w(names[i]) + 6;
-    if (total > w) total = w;
-    int tx = x;
-    for (int i = 0; i < n; i++) {
-        int tw = i == n - 1 ? x + w - tx : text_w(names[i]) + 6;
-        create_tab_r[i] = (SDL_Rect){tx, y, tw, 30};
-        tx += tw;
+    int gap = 4, total = 0;
+    for (int i = 0; i < n; i++) total += text_w(names[i]) + 10;
+    total += gap * (n - 1);
+    int rows = total <= w ? 1 : 2;              /* two rows before clipping a tab in a narrow dock */
+    int cols = rows == 1 ? n : 3;
+    int at = 0, row_y = y;
+    for (int r = 0; r < rows; r++) {
+        int first = at, count = 0;
+        for (int i = at; i < n && count < cols; i++, count++) {}
+        int tx = x;
+        for (int i = first; i < first + count; i++) {
+            int tw = i == first + count - 1 ? x + w - tx : text_w(names[i]) + 10;
+            create_tab_r[i] = (SDL_Rect){tx, row_y, tw, 30};
+            tx += tw + gap;
+            at++;
+        }
+        row_y += 34;
     }
+    create_tabs_bottom = row_y;
     if (lpress && ldouble) {                    /* before the buttons: a press is one or the other */
         for (int i = 0; i < n; i++)
             if (hit(create_tab_r[i])) {
                 *sel = i;
                 pane_pop_open(RI_SOUNDS);
                 lpress = 0;
-                return y + 40;
+                return row_y;
             }
     }
     for (int i = 0; i < n; i++)
         if (button(create_tab_r[i], names[i], *sel == i)) *sel = i;
-    return y + 40;
+    return row_y;
 }
 
 void sounds_pane(void)
@@ -1823,33 +1842,37 @@ void sounds_pane(void)
 char audio_out[256];             /* output device name, "" = the system default */
 
 int settings_scroll, settings_content_h;
+SDL_Rect settings_theme_r[THEME_COUNT], settings_size_r[6], settings_rate_r[6];
+SDL_Rect settings_gain_r, settings_monitor_r, settings_offset_r, settings_auto_r;
 
 int settings_content(int x, int y, int w)
 {
     char buf[1200];
     static const char *const SUBS[] = {"Look", "Audio", "Input", "Keys", "About"};
     y = subtabs_pop(RI_SETTINGS, x, y, w, SUBS, 5, &settings_sub);
-    int tw = (w - 8) / 3;
     switch (settings_sub) {
     case 0: {
         if (section_begin(x, &y, w, "THEME")) {
         static const char *const T[THEME_COUNT] = {"Dark", "Light", "System", "Windows XP", "Frutiger Aero", "Blender", "Y2K Cyber"};
-        for (int i = 0; i < THEME_COUNT; i++)
-            if (button((SDL_Rect){x + (i % 3) * (tw + 4), y + (i / 3) * 36, tw, 30}, T[i], theme_choice == i)) {
+        int cols = w < 360 ? 2 : 3;
+        int tw = (w - (cols - 1) * 4) / cols;
+        for (int i = 0; i < THEME_COUNT; i++) {
+            settings_theme_r[i] = (SDL_Rect){x + (i % cols) * (tw + 4), y + (i / cols) * 36, tw, 30};
+            if (button(settings_theme_r[i], T[i], theme_choice == i)) {
                 theme_choice = i;
                 if (i == THEME_SYSTEM) theme_follow();
                 else theme_apply(i);
                 settings_save();
             }
-        y += (THEME_COUNT + 2) / 3 * 36 + 4;      /* the rows of buttons, three to a row */
+        }
+        y += (THEME_COUNT + cols - 1) / cols * 36 + 4;      /* the rows of buttons */
         const char *const ABOUT[THEME_COUNT] = {
             "Dark: the original look.", "Light: the same layout on white.",
             theme_light ? "Following your desktop: light right now." : "Following your desktop: dark right now.",
             "Windows XP: blue title bar, beige windows, green for on.",
             "Frutiger Aero: glossy glass, sky and aqua, bubbles.", "Blender: rounded grey widgets, blue and orange.",
             "Y2K Cyber: near-black blue, cyan glass, chrome, a magenta playhead."};
-        text(x, y, ABOUT[theme_choice], DIM);
-        y += font_h + 16;
+        y = wrapped(x, y, w, ABOUT[theme_choice], DIM) + 8;
         section_end(&y);
         }
         if (section_begin(x, &y, w, "PREVIEW")) {
@@ -1859,8 +1882,7 @@ int settings_content(int x, int y, int w)
             fill((SDL_Rect){c.x, c.y, c.w, 10}, wash(TRACK_COL[t], 0.78f));
         }
         y += 46;
-        text(x, y, "The full-screen show is always dark.", DIM);
-        y += font_h + 16;
+        y = wrapped(x, y, w, "The full-screen show is always dark.", DIM) + 8;
         section_end(&y);
         }
         if (section_begin(x, &y, w, "TOOLTIPS")) {
@@ -1887,10 +1909,8 @@ int settings_content(int x, int y, int w)
             status("The Compose layout is back");
         }
         y += 34;
-        text(x, y, "Drag a dock's tab to move that page between docks, or out", DIM);
-        y += font_h + 2;
-        text(x, y, "for a window of its own. The rail opens and folds a dock.", DIM);
-        y += font_h + 14;
+        y = wrapped(x, y, w, "Drag a dock's tab to move that page between docks, or out for a window of its own. "
+                             "The rail opens and folds a dock.", DIM) + 8;
         section_end(&y);
         }
         if (section_begin(x, &y, w, "INTERFACE SIZE")) {
@@ -1898,14 +1918,26 @@ int settings_content(int x, int y, int w)
             static const int SIZES[6] = {0, 100, 125, 150, 175, 200};
             static const char *const NAMES[6] = {"Automatic", "100%", "125%", "150%", "175%", "200%"};
             float top = ui_max();
-            int aw = text_w("Automatic") + 24, bw = (w - aw - 5 * 4) / 5;   /* "Automatic" gets the room it needs */
-            for (int i = 0; i < 6; i++) {
-                int fits = !SIZES[i] || SIZES[i] / 100.0f <= top + 0.001f;
-                SDL_Rect r = i == 0 ? (SDL_Rect){x, y, aw, 30}
-                                    : (SDL_Rect){x + aw + 4 + (i - 1) * (bw + 4), y, i == 5 ? w - aw - 4 - 4 * (bw + 4) : bw, 30};
-                if (button2(r, NAMES[i], ui_choice == SIZES[i], fits)) ui_set(SIZES[i]);
+            if (w < 420) {
+                int cw = (w - 8) / 3;
+                for (int i = 0; i < 6; i++) {
+                    int fits = !SIZES[i] || SIZES[i] / 100.0f <= top + 0.001f;
+                    settings_size_r[i] = (SDL_Rect){x + (i % 3) * (cw + 4), y + (i / 3) * 34, cw, 30};
+                    if (button2(settings_size_r[i], NAMES[i], ui_choice == SIZES[i], fits))
+                        ui_set(SIZES[i]);
+                }
+                y += 72;
+            } else {
+                int aw = text_w("Automatic") + 24, bw = (w - aw - 5 * 4) / 5;   /* "Automatic" gets the room it needs */
+                for (int i = 0; i < 6; i++) {
+                    int fits = !SIZES[i] || SIZES[i] / 100.0f <= top + 0.001f;
+                    SDL_Rect r = i == 0 ? (SDL_Rect){x, y, aw, 30}
+                                        : (SDL_Rect){x + aw + 4 + (i - 1) * (bw + 4), y, i == 5 ? w - aw - 4 - 4 * (bw + 4) : bw, 30};
+                    settings_size_r[i] = r;
+                    if (button2(r, NAMES[i], ui_choice == SIZES[i], fits)) ui_set(SIZES[i]);
+                }
+                y += 38;
             }
-            y += 38;
             char buf[120];
             snprintf(buf, sizeof buf, "Now %.0f%%%s. Ctrl+= and Ctrl+- change it, Ctrl+0 back to automatic.",
                      ui_user * 100, ui_choice ? "" : " (automatic)");
@@ -1985,28 +2017,42 @@ int settings_content(int x, int y, int w)
             if (hit(mr) && lpress) im.clipped = 0;
             text(x + w - 82, y + 2, cap_dev ? (in_meter > 0.0005f ? "listening" : "silent") : "closed", cap_dev ? TEXT : DIM);
             y += 26;
+            int stack = w < 420;
             double g = in_gain_db;
-            number((SDL_Rect){x, y, (w - 8) / 2, 26}, "Input gain", &g, -24, 24, 0.05, "%+.1f dB");
+            settings_gain_r = stack ? (SDL_Rect){x, y, w, 26} : (SDL_Rect){x, y, (w - 8) / 2, 26};
+            if (stack) {
+                number(settings_gain_r, "Input gain", &g, -24, 24, 0.05, "%+.1f dB");
+                y += 30;
+            } else {
+                number(settings_gain_r, "Input gain", &g, -24, 24, 0.05, "%+.1f dB");
+            }
             if (g != in_gain_db) {
                 in_gain_db = (float)g;
                 settings_save();
             }
-            if (button((SDL_Rect){x + (w - 8) / 2 + 8, y, (w - 8) / 2, 26}, monitor_on ? "Hear yourself: on" : "Hear yourself: off",
-                       monitor_on)) {
+            settings_monitor_r = (SDL_Rect){x + (stack ? 0 : (w - 8) / 2 + 8), y, stack ? w : (w - 8) / 2, 26};
+            if (button(settings_monitor_r, monitor_on ? "Hear yourself: on" : "Hear yourself: off", monitor_on)) {
                 monitor_on = !monitor_on;
                 settings_save();
             }
-            y += 34;
+            y += stack ? 34 : 34;
             static double off;
             if (!(drag.kind == D_NUM && drag.num == &off) && !(numedit.active && numedit.v == &off)) off = rec_offset();
             char lab[40];
             snprintf(lab, sizeof lab, rec_offset_ms < 0 ? "Offset (auto)" : "Offset");
-            number((SDL_Rect){x, y, (w - 8) / 2, 26}, lab, &off, 0, 500, 0.2, "%.0f ms");
+            settings_offset_r = stack ? (SDL_Rect){x, y, w, 26} : (SDL_Rect){x, y, (w - 8) / 2, 26};
+            if (stack) {
+                number(settings_offset_r, lab, &off, 0, 500, 0.2, "%.0f ms");
+                y += 30;
+            } else {
+                number(settings_offset_r, lab, &off, 0, 500, 0.2, "%.0f ms");
+            }
             if (fabs(off - rec_offset()) > 0.01) {
                 rec_offset_ms = off;
                 settings_save();
             }
-            if (button((SDL_Rect){x + (w - 8) / 2 + 8, y, (w - 8) / 2, 26}, "Automatic offset", rec_offset_ms < 0)) {
+            settings_auto_r = (SDL_Rect){x + (stack ? 0 : (w - 8) / 2 + 8), y, stack ? w : (w - 8) / 2, 26};
+            if (button(settings_auto_r, "Automatic offset", rec_offset_ms < 0)) {
                 rec_offset_ms = -1;
                 settings_save();
             }
@@ -2043,16 +2089,27 @@ int settings_content(int x, int y, int w)
         text(x, y + 6, "Sample rate", DIM);
         y += 28;
         static const char *const RL[6] = {"44.1k", "48k", "88.2k", "96k", "176.4k", "192k"};
-        int rw = (w - 5 * 4) / 6;
-        for (int i = 0; i < 6; i++)
-            if (button((SDL_Rect){x + i * (rw + 4), y, rw, 28}, RL[i], SR == PROJECT_RATES[i]) && SR != PROJECT_RATES[i])
-                set_rate(PROJECT_RATES[i]);
-        y += 36;
+        if (w < 420) {
+            int rw = (w - 8) / 3;
+            for (int i = 0; i < 6; i++) {
+                settings_rate_r[i] = (SDL_Rect){x + (i % 3) * (rw + 4), y + (i / 3) * 32, rw, 28};
+                if (button(settings_rate_r[i], RL[i], SR == PROJECT_RATES[i]) && SR != PROJECT_RATES[i])
+                    set_rate(PROJECT_RATES[i]);
+            }
+            y += 66;
+        } else {
+            int rw = (w - 5 * 4) / 6;
+            for (int i = 0; i < 6; i++) {
+                settings_rate_r[i] = (SDL_Rect){x + i * (rw + 4), y, rw, 28};
+                if (button(settings_rate_r[i], RL[i], SR == PROJECT_RATES[i]) && SR != PROJECT_RATES[i])
+                    set_rate(PROJECT_RATES[i]);
+            }
+            y += 36;
+        }
         fnumber((SDL_Rect){x, y, w, 26}, "Master volume", &P.master, 0, 1.5, 0.004, "%.2f");
         y += 36;
-        text(x, y, "The rate is saved with the project; higher rates keep", DIM);
-        text(x, y + font_h + 2, "more detail but use more memory and processor.", DIM);
-        y += 2 * font_h + 12;
+        y = wrapped(x, y, w, "The rate is saved with the project; higher rates keep more detail but use more memory "
+                             "and processor.", DIM) + 8;
         section_end(&y);
         }
         break;

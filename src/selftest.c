@@ -6335,9 +6335,11 @@ int selftest(void)
         }
         check(got_added && njoys > 0, "a plugged-in controller is picked up");
         int ci = active_joy >= 0 ? active_joy : 0;
+        char un[32];
+        joy_label(0, un, sizeof un);
         check(active_joy >= 0 && joy_name[ci][0] && joy_style[ci] == CTRL_STYLE_UNKNOWN &&
-                  strstr(status_msg, "unknown controller") != NULL,
-              "an unknown controller shows its name and is called unknown");
+                  strstr(status_msg, "unknown controller") != NULL && !strcmp(un, "button 0"),
+              "an unknown controller shows its name, is called unknown, and keeps numbered buttons");
         check(!strcmp(ctrl_style_name(CTRL_STYLE_XBOX), "Xbox style") &&
                   !strcmp(ctrl_style_name(CTRL_STYLE_NINTENDO), "Nintendo style") &&
                   !strcmp(ctrl_button_label(CTRL_STYLE_XBOX, SDL_CONTROLLER_BUTTON_A), "A") &&

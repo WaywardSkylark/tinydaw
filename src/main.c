@@ -585,6 +585,11 @@ int main(int argc, char **argv)
                 show_panel(RI_DRUMS);
                 drums_scroll = 620;
                 drums_content_h = 3000;
+            } else if (!strcmp(getenv("TINYDAW_SHOT_CTRL"), "pads")) {
+                show_panel(RI_PADS);
+                pads_sub = 0;
+                pads_scroll = 330;
+                pads_content_h = 3000;
             } else if (!strcmp(getenv("TINYDAW_SHOT_CTRL"), "settings")) {
                 show_panel(RI_SETTINGS);
                 settings_sub = 2;

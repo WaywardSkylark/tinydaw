@@ -2,6 +2,24 @@
 /* tinydaw: the piano roll and the timeline. */
 #include "ui.h"
 
+int track_renaming = -1;
+static char track_rename_orig[32];
+
+void track_rename_begin(int track)
+{
+    if (track < 0 || track >= P.ntracks) return;
+    if (tf.buf) tf_end(1);
+    snprintf(track_rename_orig, sizeof track_rename_orig, "%s", P.tracks[track].name);
+    track_renaming = track;
+    tf.buf = P.tracks[track].name;
+    tf.cap = sizeof P.tracks[track].name;
+    tf.path = 0;
+    tf.caret = strlen(tf.buf);
+    snprintf(tf.orig, sizeof tf.orig, "%s", track_rename_orig);
+    tf.r = (SDL_Rect){0, 0, 0, 0};
+    SDL_StartTextInput();
+}
+
 /* ---------------------------------------------------------------- the piano roll */
 
 SDL_Rect roll_grid, roll_keys, roll_vel, roll_fade, roll_ruler;
@@ -429,6 +447,102 @@ int roll_draw_notes(int t)
     status("New note clip on %s at bar %d: draw notes in the piano roll", P.tracks[t].name,
            (int)meter_bars(&P, at) + 1);
     return c;
+}
+
+/* F: a track's clips, automation and session row, copied. Note patterns are copied so editing
+ * the duplicate does not edit the original; audio clips can share their sample. */
+int project_duplicate_track(Project *p, int t)
+{
+    if (!p || t < 0 || t >= p->ntracks || p->ntracks >= MAX_TRACKS) return -1;
+    int n = p->ntracks;
+    Track cp = p->tracks[t];
+    snprintf(cp.name, sizeof cp.name, "%.26s copy", p->tracks[t].name);
+    p->tracks[n] = cp;
+    for (int c = 0; c < p->nclips; c++) {
+        if (p->clips[c].track != t) continue;
+        if (p->nclips >= MAX_CLIPS) break;
+        Clip cl = p->clips[c];
+        cl.track = n;
+        if (cl.pattern > 0) {
+            int np = pattern_new_id(p);
+            int oldpat = cl.pattern;
+            cl.pattern = np;
+            for (int i = 0; i < p->nnotes && p->nnotes < MAX_NOTES; i++)
+                if (p->notes[i].pattern == oldpat) {
+                    p->notes[p->nnotes] = p->notes[i];
+                    p->notes[p->nnotes].pattern = np;
+                    p->nnotes++;
+                }
+        }
+        p->clips[p->nclips++] = cl;
+    }
+    for (int a = 0; a < p->nautos && p->nautos < MAX_AUTO; a++) {
+        if (p->autos[a].track != t) continue;
+        p->autos[p->nautos] = p->autos[a];
+        p->autos[p->nautos].track = n;
+        p->nautos++;
+    }
+    for (int sc = 0; sc < p->nscenes; sc++) {
+        p->slots[n][sc] = p->slots[t][sc];
+        if (p->slots[n][sc].kind == SLOT_CLIP) p->slots[n][sc].clip.track = n;
+    }
+    p->sess_play[n] = p->sess_play[t];
+    p->sess_q[n] = p->sess_q[t];
+    p->ntracks++;
+    track_arm[n] = track_arm[t];
+    auto_open[n] = auto_open[t];
+    auto_param[n] = auto_param[t];
+    track_meter[n] = track_meter[t];
+    if (p->inst_track == t) p->inst_track = n;
+    for (int i = 0; i < NPADS; i++) if (p->pads[i].track == t) p->pads[i].track = n;
+    return n;
+}
+
+/* F: remove one track and everything placed on it; undo is the normal whole-state step. */
+void project_delete_track(Project *p, int t)
+{
+    if (!p || t < 0 || t >= p->ntracks) return;
+    int w = 0;
+    for (int c = 0; c < p->nclips; c++) {
+        if (p->clips[c].track == t) continue;
+        Clip cl = p->clips[c];
+        if (cl.track > t) cl.track--;
+        p->clips[w++] = cl;
+    }
+    p->nclips = w;
+    w = 0;
+    for (int a = 0; a < p->nautos; a++) {
+        if (p->autos[a].track == t) continue;
+        AutoPoint ap = p->autos[a];
+        if (ap.track > t) ap.track--;
+        p->autos[w++] = ap;
+    }
+    p->nautos = w;
+    for (int sc = 0; sc < p->nscenes; sc++) {
+        for (int row = t; row < p->ntracks - 1; row++) p->slots[row][sc] = p->slots[row + 1][sc];
+        memset(&p->slots[p->ntracks - 1][sc], 0, sizeof(Slot));
+    }
+    memmove(&p->sess_play[t], &p->sess_play[t + 1], (size_t)(p->ntracks - t - 1) * sizeof(int));
+    memmove(&p->sess_q[t], &p->sess_q[t + 1], (size_t)(p->ntracks - t - 1) * sizeof(int));
+    p->sess_play[p->ntracks - 1] = SESS_TIMELINE;
+    p->sess_q[p->ntracks - 1] = SESS_NONE;
+    memmove(&p->tracks[t], &p->tracks[t + 1], (size_t)(p->ntracks - t - 1) * sizeof(Track));
+    p->ntracks--;
+    memmove(&track_arm[t], &track_arm[t + 1], (size_t)(p->ntracks - t) * sizeof(track_arm[0]));
+    memmove(&auto_open[t], &auto_open[t + 1], (size_t)(p->ntracks - t) * sizeof(auto_open[0]));
+    memmove(&auto_param[t], &auto_param[t + 1], (size_t)(p->ntracks - t) * sizeof(auto_param[0]));
+    memmove(&track_meter[t], &track_meter[t + 1], (size_t)(p->ntracks - t) * sizeof(track_meter[0]));
+    track_arm[p->ntracks] = 0;
+    auto_open[p->ntracks] = 0;
+    auto_param[p->ntracks] = 0;
+    if (p->inst_track > t) p->inst_track--;
+    else if (p->inst_track == t) p->inst_track = 0;
+    for (int i = 0; i < NPADS; i++) {
+        if (p->pads[i].track == t) p->pads[i].track = 0;
+        else if (p->pads[i].track > t) p->pads[i].track--;
+    }
+    if (sel_track >= p->ntracks) sel_track = p->ntracks - 1;
+    if (sel_track < 0) sel_track = 0;
 }
 
 int new_note_clip(int t, long at)        /* an empty one-bar note clip, opened in the roll */
@@ -1034,8 +1148,20 @@ void track_headers(void)
         int bh = compact ? L.lane_h - 10 : 20, by = compact ? y + 3 : y + 5;
         if (bh > 20) bh = 20;
         if (panel_shown(RI_MIXER) && t == sel_track) fill((SDL_Rect){L.left + 4, y, L.head - 4, L.lane_h - 1}, tone(PANEL3, 1.1f));
-        text_clip((SDL_Rect){L.left + 8, y, L.lane_h >= 63 ? L.head - 102 : L.head - 128, L.lane_h}, L.left + 12,
-                  by + (bh - font_h) / 2, tr->name, TEXT);
+        int renaming = track_renaming == t;
+        if (renaming && tf.buf != tr->name) {       /* ended: Enter, or a click away */
+            if (!tr->name[0]) snprintf(tr->name, sizeof tr->name, "%s", track_rename_orig);
+            if (strcmp(tr->name, track_rename_orig)) {
+                history_check();
+                status("Renamed the track to \"%s\"", tr->name);
+            }
+            track_renaming = -1;
+            renaming = 0;
+        }
+        SDL_Rect nr = {L.left + 8, by, L.lane_h >= 63 ? L.head - 102 : L.head - 128, bh};
+        if (renaming) textfield(nr, tr->name, sizeof tr->name, 0, "track name");
+        else text_clip((SDL_Rect){L.left + 8, y, L.lane_h >= 63 ? L.head - 102 : L.head - 128, L.lane_h}, L.left + 12,
+                       by + (bh - font_h) / 2, tr->name, TEXT);
         if (track_has_fx(tr) && L.lane_h >= 56) text(L.left + 12, by + bh + 3, "fx", ACCENT);
         if (L.lane_h >= 63 && (tr->synth || tr->instrument > 0)) {   /* the plugin or Synth that plays it */
             char ilab[96], full[96];
@@ -1054,11 +1180,11 @@ void track_headers(void)
             }
         }
         SDL_Rect name_r = {L.left + 4, y, L.head - 92, L.lane_h - 16};
-        if (drag.kind == D_NONE && rpress && hit(name_r)) {      /* play it with another instrument */
+        if (!renaming && drag.kind == D_NONE && rpress && hit(name_r)) {      /* play it with another instrument */
             rpress = 0;
-            track_instrument_menu(t);
+            track_menu(t);
         }
-        if (drag.kind == D_NONE && hit(name_r) && lpress) {      /* pick it for the Mixer pane */
+        if (!renaming && drag.kind == D_NONE && hit(name_r) && lpress) {      /* pick it for the Mixer pane */
             sel_track = t;
             if (panel_shown(RI_MIXER)) mixer_sub = MIXPAGE_TRACK;
             lpress = 0;

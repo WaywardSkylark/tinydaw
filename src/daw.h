@@ -622,6 +622,8 @@ double vocal_bend_at(const VocalSpec *v, double beat);   /* the pitch curve: sem
 /* Adds a sung line; if it can't be sung (no eSpeak NG), adds silence that keeps the recipe. */
 int sample_generate_vocal(Project *p, const VocalSpec *v, const char *name, char *err, size_t errlen);
 int project_add_track(Project *p, const char *name);   /* new row, or -1 when full */
+int project_duplicate_track(Project *p, int track);    /* F: a copy with independent note patterns */
+void project_delete_track(Project *p, int track);      /* F: remove the track and its clips */
 int sample_import(Project *p, const char *path, char *err, size_t errlen);
 /* Renders clips (indices into p->clips) together, alone, through their tracks' effects, writes
  * the result to `path` (a 32-bit float WAV) and adds that file to the library. */

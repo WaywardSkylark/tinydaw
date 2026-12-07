@@ -6685,15 +6685,55 @@ int selftest(void)
         int menu_open = cm.open && cm.kind == CM_TRACKINST && cm.n >= 2;
         int has_back = 0, has_synth = 0;
         for (int i = 0; i < cm.n; i++) {
-            has_back |= strstr(cm.label[i], "library sound") != NULL;
+            has_back |= strstr(cm.label[i], "Library sound") != NULL;
             has_synth |= !strcmp(cm.label[i], "Synth");
         }
         cm.open = 0;
         check(menu_open && has_back && has_synth, "the track menu lists the way back and the Synth");
+        track_menu(0);
+        int has_instrument = 0, has_rename = 0, has_dup = 0, has_del = 0;
+        for (int i = 0; i < cm.n; i++) {
+            has_instrument |= strstr(cm.label[i], "Instrument:") != NULL;
+            has_rename |= !strcmp(cm.label[i], "Rename track");
+            has_dup |= !strcmp(cm.label[i], "Duplicate track");
+            has_del |= !strncmp(cm.label[i], "Delete track", 12);
+        }
+        cm.open = 0;
+        check(has_instrument && has_rename && has_dup && has_del,
+              "the track menu has its instrument, Rename, Duplicate and Delete");
+
+        int nt0 = P.ntracks, nc0 = P.nclips;
+        int dup = project_duplicate_track(&P, 0);
+        history_check();
+        check(dup == nt0 && P.ntracks == nt0 + 1 && strstr(P.tracks[dup].name, "copy") != NULL,
+              "Duplicate adds an independent track");
+        undo_redo(0);
+        frame();
+        check(P.ntracks == nt0 && P.nclips == nc0, "undone: the duplicate and its clips are gone again");
+
+        int nt1 = P.ntracks;
+        project_delete_track(&P, 0);
+        history_check();
+        frame();
+        check(P.ntracks == nt1 - 1, "Delete removes the track");
+        undo_redo(0);
+        frame();
+        check(P.ntracks == nt1, "and Ctrl+Z brings it back");
+
+        track_rename_begin(0);
+        snprintf(P.tracks[0].name, sizeof P.tracks[0].name, "Renamed track");
+        tf_end(1);
+        frame();
+        check(!strcmp(P.tracks[0].name, "Renamed track"), "Rename edits the track's name in place");
 
         track_instrument_choose(0, TI_SYNTH);
         frame();
         check(P.tracks[0].synth && P.tracks[0].instrument == 0, "and the Synth is one of the choices");
+        track_instrument_menu(0);
+        int ticked = 0;
+        for (int i = 0; i < cm.n; i++) ticked |= strstr(cm.label[i], "\xE2\x9C\x93 Synth") != NULL;
+        cm.open = 0;
+        check(ticked, "the instrument menu ticks the track's current instrument");
         track_instrument_choose(0, TI_LIBRARY);
         frame();
         check(!P.tracks[0].synth && P.tracks[0].instrument == 0, "Use the library sound again clears it");

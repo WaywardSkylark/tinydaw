@@ -722,7 +722,7 @@ void frame(void)
     /* while the export dialog is open, the rest of the window gets no input */
     int smx = mx, smy = my, slp = lpress, srp = rpress, swx = wheel_x, swy = wheel_y;
     int picking = SDL_AtomicGet(&fd_state) != 0;
-    int modal = export_open || export_pending || menu_open || met_open || confirm_act || picking ||
+    int modal = export_open || export_pending || menu_open || met_open || confirm_act || track_delete_pending >= 0 || picking ||
                 (cm.open && cm_pop < 0) || chp_open || browse_open || wsp_chooser_is_open();
     if (modal) {
         mx = my = -10000;
@@ -780,6 +780,7 @@ void frame(void)
     if (chp_open && !picking) chord_picker();
     if (dd_pop < 0) dd_draw();
     if (confirm_act && !picking) confirm_dialog();
+    if (track_delete_pending >= 0 && !picking) track_delete_dialog();
     if (wsp_chooser_is_open() && !picking && !show_open) wsp_chooser_draw();
     if (picking) {
         lpress = rpress = 0;

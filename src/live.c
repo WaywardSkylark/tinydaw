@@ -2871,6 +2871,32 @@ void metronome_menu(void)
     if (hit(m)) lpress = rpress = 0;
 }
 
+void track_delete_dialog(void)
+{
+    if (track_delete_pending < 0 || track_delete_pending >= P.ntracks) {
+        track_delete_pending = -1;
+        return;
+    }
+    fill((SDL_Rect){0, 0, W, H}, alpha(DARK, 170));
+    int w = 520, h = 150;
+    SDL_Rect d = {(W - w) / 2, (H - h) / 2, w, h};
+    fill(d, PANEL);
+    outline(d, LINE);
+    char buf[256];
+    snprintf(buf, sizeof buf, "Delete \"%s\" and its clips?", P.tracks[track_delete_pending].name);
+    text(d.x + 20, d.y + 20, buf, TEXT);
+    text(d.x + 20, d.y + 24 + font_h + 6, "Ctrl+Z brings the track and its clips back.", DIM);
+    int by = d.y + h - 50;
+    if (button((SDL_Rect){d.x + 20, by, 120, 32}, "Cancel", 0)) track_delete_pending = -1;
+    if (button((SDL_Rect){d.x + w - 150, by, 130, 32}, "Delete", 0)) {
+        int t = track_delete_pending;
+        track_delete_pending = -1;
+        project_delete_track(&P, t);
+        history_check();
+        status("Deleted \"%s\" and its clips: Ctrl+Z brings it back", P.tracks[t < P.ntracks ? t : P.ntracks - 1].name);
+    }
+}
+
 void confirm_dialog(void)
 {
     fill((SDL_Rect){0, 0, W, H}, alpha(DARK, 170));
@@ -4736,27 +4762,34 @@ void track_instrument_choose(int track, int act)
 void track_instrument_menu(int track)
 {
     enum { MAXM = 10 };
+    static char tick[10][128];
     const char *labels[MAXM];
     int acts[MAXM], en[MAXM], n = 0;
     plug_scan(NULL);
     int cur_ref = track >= 0 && track < P.ntracks ? P.tracks[track].instrument - 1 : -1;
-    int active = track >= 0 && track < P.ntracks && (P.tracks[track].synth || cur_ref >= 0);
-    labels[n] = active ? "Use the library sound again" : "Library sound";
-    acts[n] = TI_LIBRARY;
-    en[n++] = 1;
-    labels[n] = "Synth";
-    acts[n] = TI_SYNTH;
-    en[n++] = 1;
+    int synth_on = track >= 0 && track < P.ntracks && P.tracks[track].synth;
+    int library_on = track >= 0 && track < P.ntracks && !synth_on && cur_ref < 0;
+    snprintf(tick[n], sizeof tick[n], "%sLibrary sound", library_on ? "\xE2\x9C\x93 " : "");
+    labels[n] = tick[n]; acts[n] = TI_LIBRARY; en[n++] = 1;
+    snprintf(tick[n], sizeof tick[n], "%sSynth", synth_on ? "\xE2\x9C\x93 " : "");
+    labels[n] = tick[n]; acts[n] = TI_SYNTH; en[n++] = 1;
     int ni = 0;
     for (int i = 0; i < plug_count(); i++) ni += plug_info(i)->instrument != 0;
     int shown = 0;
     for (int i = 0; i < plug_count() && n < MAXM - 2; i++)
         if (plug_info(i)->instrument) {
-            labels[n] = plug_info(i)->name;
-            acts[n] = i;
-            en[n++] = 1;
+            int here = cur_ref >= 0 && cur_ref < P.nplugs && !strcmp(P.plugs[cur_ref].id, plug_info(i)->id);
+            snprintf(tick[n], sizeof tick[n], "%s%.88s", here ? "\xE2\x9C\x93 " : "", plug_info(i)->name);
+            labels[n] = tick[n]; acts[n] = i; en[n++] = 1;
             shown++;
         }
+    if (cur_ref >= 0 && cur_ref < P.nplugs && n < MAXM) {
+        int found = plug_find(P.plugs[cur_ref].id) >= 0;
+        if (!found) {                            /* the song's instrument is not installed here */
+            snprintf(tick[n], sizeof tick[n], "\xE2\x9C\x93 %.80s (not installed)", P.plugs[cur_ref].name);
+            labels[n] = tick[n]; acts[n] = TI_WINDOW; en[n++] = 0;
+        }
+    }
     if (ni > shown) {
         labels[n] = "More instruments in Plugins...";
         acts[n] = TI_MORE;
@@ -4768,6 +4801,21 @@ void track_instrument_menu(int track)
         en[n++] = 1;
     }
     cm_open_list(CM_TRACKINST, track, labels, acts, en, n);
+}
+
+/* F: the track menu. The instrument submenu keeps the long list; these three are the track's own
+ * actions, and Delete asks first. */
+void track_menu(int track)
+{
+    char inst[96];
+    if (track < 0 || track >= P.ntracks) return;
+    track_instrument_label(&P.tracks[track], inst, sizeof inst);
+    static char lab[4][128];
+    snprintf(lab[0], sizeof lab[0], "\xE2\x9C\x93 Instrument: %.80s", inst);
+    const char *labels[4] = {lab[0], "Rename track", "Duplicate track", "Delete track..."};
+    const int acts[4] = {TRA_INSTRUMENT, TRA_RENAME, TRA_DUPLICATE, TRA_DELETE};
+    const int en[4] = {1, 1, P.ntracks < MAX_TRACKS, P.ntracks > 1};
+    cm_open_list(CM_TRACKMENU, track, labels, acts, en, 4);
 }
 
 /* a track's instrument: a plugin that plays its note clips (and the keyboard, on the instrument track) */

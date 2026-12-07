@@ -115,6 +115,7 @@ void project_init(Project *p)
                        .comp_makeup = 3, .limit_ceiling = -1};
 }
 
+
 int project_add_track(Project *p, const char *name)
 {
     if (p->ntracks >= MAX_TRACKS) return -1;

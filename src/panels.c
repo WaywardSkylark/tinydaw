@@ -634,7 +634,24 @@ void cm_draw(void)
         if (hov && lpress) chosen = i;
     }
     if (chosen >= 0) {
-        if (cm.kind == CM_TRACKINST) {
+        if (cm.kind == CM_TRACKMENU) {
+            switch (cm.act[chosen]) {
+            case TRA_INSTRUMENT:
+                cm.open = 0;
+                track_instrument_menu(cm.idx);
+                return;
+            case TRA_RENAME: track_rename_begin(cm.idx); break;
+            case TRA_DUPLICATE: {
+                int n = project_duplicate_track(&P, cm.idx);
+                if (n >= 0) {
+                    history_check();
+                    status("Duplicated the track: Ctrl+Z takes the copy away");
+                } else status("The song has as many tracks as it can (%d)", MAX_TRACKS);
+                break;
+            }
+            case TRA_DELETE: track_delete_pending = cm.idx; break;
+            }
+        } else if (cm.kind == CM_TRACKINST) {
             track_instrument_choose(cm.idx, cm.act[chosen]);
         } else switch (cm.act[chosen]) {
         case CMA_COPY: sound_copy(cm.kind, cm.idx); break;
@@ -830,7 +847,7 @@ int new_sound(int x, int y, int w)
     return y + 2 * font_h + 10;
 }
 
-/* ---- Create > Synth > Presets (the Generator): genre presets on a small synth, shaped with five plain controls.
+/* ---- Create > Generator > Presets (the Generator): genre presets on a small synth, shaped with five plain controls.
  * Made for people who've never used a synth: pick a style, pick what the sound is for, click a
  * sound to hear it, nudge it with words like "brighter" and "fatter", then keep it. */
 

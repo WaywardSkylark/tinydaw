@@ -723,8 +723,18 @@ int main(int argc, char **argv)
                 layout();
             }
         }
-        if (getenv("TINYDAW_SHOT_TRACKMENU")) {   /* a track's right-click instrument menu */
+        if (getenv("TINYDAW_SHOT_TRACKMENU")) {   /* a track's right-click menu */
             int t = atoi(getenv("TINYDAW_SHOT_TRACKMENU"));
+            if (t >= 0 && t < P.ntracks) {
+                sel_track = t;
+                layout();
+                mx = L.left + 40;
+                my = track_y(t) + 18;
+                track_menu(t);
+            }
+        }
+        if (getenv("TINYDAW_SHOT_TRACKINST")) {  /* the instrument submenu, with its tick */
+            int t = atoi(getenv("TINYDAW_SHOT_TRACKINST"));
             if (t >= 0 && t < P.ntracks) {
                 sel_track = t;
                 layout();
@@ -733,6 +743,7 @@ int main(int argc, char **argv)
                 track_instrument_menu(t);
             }
         }
+        if (getenv("TINYDAW_SHOT_TRACKDEL")) track_delete_pending = atoi(getenv("TINYDAW_SHOT_TRACKDEL"));
         if (getenv("TINYDAW_SHOT_CLICK")) {      /* "x,y": click there first (opens a list, a menu...) */
             int cx = 0, cy = 0;
             sscanf(getenv("TINYDAW_SHOT_CLICK"), "%d,%d", &cx, &cy);

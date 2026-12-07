@@ -493,8 +493,8 @@ installed: `~/.clap`, `~/.vst3`, `/usr/lib/clap` and `/usr/lib/vst3` on Linux; `
   the entry; the rest are hidden), and the instrument sound and pads play it by picking the nearest
   sampled note and pitching from it, so the plugin is not needed. A plugin's notes are kept as WAV
   files in Music/tinydaw/Sets; the Synth's are kept as recipes. Old builds open the first note (the
-  set line is unknown to them). **Keep as sounds** is also on the Synth page, so it works for the
-  built-in Synth.
+  set line is unknown to them). The same **Keep as sounds** button is on the Synth-compatible Track
+  page for a track playing the built-in Synth.
 - **Their own windows:** **Window** opens the plugin's own window, with all its controls. Its settings
   also show as sliders in tinydaw (up to 64 of them).
 - **Automation:** a track's macros can link to a plugin's settings (in **Links**), so a macro knob or

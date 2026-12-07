@@ -3822,7 +3822,7 @@ int plugins_content(int x, int y, int w)
                 plugins_kind(pi, kind, sizeof kind);
                 plug_found_where(pi->id, where, sizeof where);
                 if (!plugins_found_n && !plugins_row0[0])
-                    snprintf(plugins_row0, sizeof plugins_row0, "%s|%s|%s|%s", pi->name,
+                    snprintf(plugins_row0, sizeof plugins_row0, "%.70s|%.10s|%.40s|%.80s", pi->name,
                              PLUG_FORMAT_NAMES[pi->format], pi->vendor, where);
                 SDL_Rect row = {x, y, w, 2 * font_h + 13};
                 fill(row, plugins_sel == i ? tone(ACCENT, 0.28f) : (m + i) % 2 ? PANEL : tone(PANEL, 1.1f));
@@ -3843,9 +3843,11 @@ int plugins_content(int x, int y, int w)
                 }
                 snprintf(buf, sizeof buf, "%s", pi->name);
                 text_clip((SDL_Rect){x + 8, y + 3, w - (on >= 0 ? 124 : 64), font_h + 2}, x + 8, y + 3, buf, TEXT);
-                snprintf(buf, sizeof buf, "%s  %s%s%s%s", PLUG_FORMAT_NAMES[pi->format], kind,
-                         pi->vendor[0] ? "  " : "", pi->vendor,
-                         on >= 0 ? "  ·  on track" : "");
+                if (on >= 0)
+                    snprintf(buf, sizeof buf, "%s  %s  ·  on track", PLUG_FORMAT_NAMES[pi->format], kind);
+                else
+                    snprintf(buf, sizeof buf, "%s  %s%s%s", PLUG_FORMAT_NAMES[pi->format], kind,
+                             pi->vendor[0] ? "  " : "", pi->vendor);
                 text_clip((SDL_Rect){x + 8, y + 5 + font_h, w - 8, font_h + 2}, x + 8, y + 5 + font_h, buf,
                           on >= 0 ? ACCENT : DIM);
                 if (on >= 0) {

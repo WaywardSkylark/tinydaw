@@ -2,6 +2,8 @@
 /* tinydaw: the session view. */
 #include "ui.h"
 
+SDL_Rect sess_make_r, empty_example_r;
+
 /* ---------------------------------------------------------------- the session view
  *
  * Scenes across, tracks down the side (the same tracks, mixer and effects as the timeline). Click a slot
@@ -736,9 +738,14 @@ void session_grid(void)
     fill(sh, tone(PANEL, 0.9f));
     line(L.tl_x, sh.y + sh.h - 1, L.right, sh.y + sh.h - 1, LINE);
     SDL_Rect clip_r = {gx, L.top, gw, L.bottom - L.top};
-    if (!P.nscenes)
-        text_clip(sh, gx + 8, sh.y + (sh.h - font_h) / 2, "No scenes yet: From sections makes one per section, or + beside SCENES adds one",
-                  tone(DIM, 0.8f));
+    if (!P.nscenes) {
+        sess_make_r = (SDL_Rect){gx + 8, sh.y + 5, 220, sh.h - 10};
+        if (button(sess_make_r, "Make scenes from sections", 1)) sess_from_sections();
+        text_clip((SDL_Rect){sess_make_r.x + sess_make_r.w + 12, sh.y, L.right - (sess_make_r.x + sess_make_r.w) - 12, sh.h},
+                  sess_make_r.x + sess_make_r.w + 12, sh.y + (sh.h - font_h) / 2,
+                  "One per section.", tone(DIM, 0.8f));
+        tip(sess_make_r, "Make one scene for each marked section, with each track looping its part");
+    } else sess_make_r = (SDL_Rect){0};
     SDL_RenderSetClipRect(ren, &clip_r);
     for (int s = 0; s < P.nscenes; s++) {
         SDL_Rect r = {gx + s * cw - sess_scroll + 2, sh.y + 4, cw - 4, sh.h - 8};

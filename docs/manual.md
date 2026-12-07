@@ -131,6 +131,7 @@ sections with the same name share a colour.
 | Tuning | **A4** beside BPM (415–466 Hz, e.g. 432). New sounds use it |
 | Metronome | **Click** in the top bar, or M. Its arrow sets the sound, 8th/16th ticks, accent and a 1-2 bar count-in |
 | Add a track | **+** next to TRACKS (up to 64). Each track has mute, solo and volume. When there are more than fit, the wheel over the track names (or Shift+wheel over the lanes) scrolls them |
+| Track menu | Right-click a track header: the ticked **Instrument** opens the instrument list (the current one is ticked), and **Rename track**, **Duplicate track** and **Delete track...** act on the track. Delete asks first; all three are undoable |
 | Bring in audio | Drop WAV, FLAC, OGG or MP3 files on the window |
 
 ## Chords and keys
@@ -180,7 +181,7 @@ session"; "Silent: the session plays alone").
 
 | To | Do this |
 |---|---|
-| Get going | The example songs come with their session filled in: a scene for each section. For your own songs, **From sections** does the same: each track's slot loops its own part of that section |
+| Get going | The example songs come with their session filled in: a scene for each section. For your own songs, **Make scenes from sections** (or the top bar's **From sections**) does the same: one scene per marked section, each track's slot looping its part |
 | Fill a slot | Drag a sound from the library onto it, or drop sound files on it from your file manager (several fill the empty slots after it). Or right-click it: **Paste here**, **Import a sound file here...**, **Put the selected clip here** (any clip: audio, notes or drums, with its pitch curve), **Loop the timeline here** (the section at the playhead) |
 | Copy and paste | Right-click a slot > **Copy**, or Ctrl+C with the pointer on it (Ctrl+X cuts). A copied slot pastes into another slot, onto the timeline (Ctrl+V there, at the playhead) or, as its sound, into the library or a pad. A slot takes whatever was copied last: a slot, clips copied on the timeline, or a sound copied from the library or a pad |
 | Move a slot | Drag it to another slot (with Ctrl: a copy). Delete with the pointer on it clears it |
@@ -487,7 +488,7 @@ installed: `~/.clap`, `~/.vst3`, `/usr/lib/clap` and `/usr/lib/vst3` on Linux; `
   marked "not installed".
 - **Rows are actions:** click a row to select it and see what it is (instrument or effect, format,
   maker) and its buttons. **Double-click** or **Use** puts an instrument on the selected track
-  (the same one undoable step as **Track plays**) or adds an effect to its rack. Drag
+  (the same one undoable step as the **Use** list) or adds an effect to its rack. Drag
   a row onto a track's name or lane to use it on that track. A plugin already on the selected track
   shows a mark and **Open** (its own window) and **Remove** (takes it off that track). The status
   line says what happened and where.
@@ -499,7 +500,7 @@ installed: `~/.clap`, `~/.vst3`, `/usr/lib/clap` and `/usr/lib/vst3` on Linux; `
 - **Instrument sounds:** Mixer > Track > **Instrument sound** picks one for the track (a virtual
   instrument plugin, not your keyboard). It then plays the track's note clips instead of pitching a
   sound, and your MIDI input when it's the instrument track.
-- **In one step, from anywhere:** the Plugins page's **Track plays** list, a track's
+- **In one step, from anywhere:** the Plugins page's **Use** list, a track's
   right-click menu, and the **Instrument sound** row in the Inspector all offer **Library sound**,
   **Synth**, and every instrument plugin found. Choosing one is one undoable step; **Use the library
   sound again** takes it back. The track header shows the name under the track (click it to open the
@@ -585,8 +586,11 @@ sounds exactly like what you hear, including the delay and reverb dying away aft
 
 ## Playing live: pads and MIDI
 
-**Pads** (or F2) has 16 pads. Drag library sounds onto them, press **Fill from library**, or pick a
-**Preset** to fill all 16 at once (Ctrl+Z puts the old pads back):
+**Pads** (or F2) has 16 pads. In its default bottom dock it keeps one compact toolbar above the
+4x4 grid: **Rec**, **Quantize**, **Preset** and **Load**, **Fill** and **Clear**, with the pad
+settings beside the grid when the dock is wide and below it (the page scrolls) when it is narrow.
+Drag library sounds onto the pads, press **Fill** from the library, or pick a **Preset** to fill all
+16 at once (Ctrl+Z puts the old pads back):
 
 | Preset | What goes on the pads |
 |---|---|
@@ -699,6 +703,9 @@ The music drives every scene: the bass makes the picture breathe, beats make it 
 music draws it faster. Space plays and stops, the pad keys still work, and Esc leaves.
 
 ## The example songs
+
+An empty project shows **Open an example** in the arrangement; it opens this Examples tab. Every
+card also has a visible **Open** button (clicking the card works too).
 
 | Song | What's in it |
 |---|---|

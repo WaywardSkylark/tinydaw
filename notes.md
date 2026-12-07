@@ -7,6 +7,29 @@ way they are.
 
 ## 0.12.0 (unreleased)
 
+### 2026-12-07: Pads dock, Use wording, track menu, session start, examples
+
+- **D, Pads.** The default bottom dock gets a `.37` share when Pads opens (and Sound design uses the
+  same). The page is a compact one-row toolbar (`Rec`, `Quantize`, `Preset`+`Load`, `Fill`, `Clear`)
+  above a 4x4 grid whose tile height is measured from the dock; the selected pad's fields sit beside
+  the grid when the content is wide (1600) and below it, with the page's normal scroll, at 1280.
+  The old MIDI/explanation lines became tooltips; no control was removed. `pads_view_h`/
+  `pads_dock_y` are set by `pads_pane`; the grid is `pad_rects[]`.
+- **E, Plugins.** The instrument dropdown now says **Use**, matching the row button and the detail
+  button; the row action keeps its 48 px slot at 307 px.
+- **F, Track menu.** Right-clicking a header opens `track_menu`: a ticked `Instrument` line (which
+  opens the instrument submenu, whose current entry is also ticked), `Rename track`, `Duplicate
+  track` and `Delete track...`. Rename edits the header name in place; duplicate copies clips and
+  note patterns, automation and the session row; delete asks first and removes clips, automation
+  and the session row. All are one undo step. `project_duplicate_track`/`project_delete_track` live
+  in `roll.c` beside the header code; `track_delete_pending` draws a modal.
+- **G, Session.** The empty scene header has a primary **Make scenes from sections** button and a
+  one-line explanation; `sess_from_sections()` still does the work.
+- **H, Examples.** An empty timeline shows **Open an example**, which opens the browser's Examples
+  tab; every project card has a visible **Open** button. No hamburger entries were added.
+- **Tests.** The Pads grid fits its dock; the menu labels/tick, duplicate/delete/undo, Rename, the
+  session button and the Examples button/card are covered. `./tinydaw --selftest`: 0 failed.
+
 ### 2026-12-07: Synth playback, Generator tab, Draw notes
 
 - **A, transport.** The Synth page's old one-note `Play` became **Hear C4** (the note's name) beside

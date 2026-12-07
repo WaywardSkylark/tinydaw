@@ -7225,12 +7225,12 @@ int selftest(void)
               "a single click still switches Create's Voice tab inline, with no window");
         frame();
 
-        /* Create > Synth: Presets and Tones are the body's own row */
+        /* Create > Generator: Presets and Tones are the body's own row */
         for (int i = 0; i < 2; i++) {
             sounds_sub = 1;
             sounds_scroll = 0;
             frame();
-            snprintf(msg, sizeof msg, "a double-click on Create > Synth's %s tab opens the Create window on it",
+            snprintf(msg, sizeof msg, "a double-click on Create > Generator's %s tab opens the Create window on it",
                      i ? "Tones" : "Presets");
             tab_pop_case(POP_SOUNDS, &sounds_sub, i ? 3 : 1, msg, L.pane_x + 12, L.top + 10 + 40 - 6, L.pane_w - 24,
                          2, i);

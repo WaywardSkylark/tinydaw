@@ -3452,7 +3452,8 @@ int plugins_content(int x, int y, int w)
     plugins_row0[0] = 0;
     text(x, y, "Plugins: CLAP and VST3, found where they are installed", HEAD);
     y += font_h + 6;
-    y = wrapped(x, y, w, "Instrument sounds are chosen in Mixer > Track; effects from a rack's + Add.", DIM) + 8;
+    y = wrapped(x, y, w, "A track's instrument sound is chosen here with Play selected track with, or in "
+                "Mixer > Track; effects from a rack's + Add.", DIM) + 8;
 
     plugins_scan_r = (SDL_Rect){x, y, 178, 30};
     if (button(plugins_scan_r, "Scan for plugins", 0)) {
@@ -3505,7 +3506,7 @@ int plugins_content(int x, int y, int w)
     if (section_begin(x, &y, w, "IN THIS SONG")) {
         plugins_loaded = P.nplugs;
         if (!P.nplugs) {
-            text(x, y, "None yet. Add one from Mixer > Track (Instrument sound) or a rack's + Add.", DIM);
+            text(x, y, "None yet. Choose Play selected track with above, or add an effect from a rack's + Add.", DIM);
             y += font_h + 12;
         }
         for (int i = 0; i < P.nplugs; i++) {

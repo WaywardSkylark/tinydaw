@@ -262,6 +262,14 @@ double sel_maxstep(const float *b, long n)   /* the biggest jump between samples
 
 int selftest(void)
 {
+    /* The tests save sounds in Music/tinydaw: give them a writable home, so a read-only Music
+     * folder (or a sandbox) doesn't turn a real result into six environment failures. */
+    char old_home[1024] = "", test_home[1024];
+    snprintf(old_home, sizeof old_home, "%s", getenv("HOME") ? getenv("HOME") : "");
+    const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+    snprintf(test_home, sizeof test_home, "%s/tinydaw-selftest-home-%u", td, (unsigned)SDL_GetTicks());
+    make_dirs(test_home);
+    SDL_setenv("HOME", test_home, 1);
     GenParams g = {WAVE_SINE, 69, 2.0, 0.5, 5, 50, 440};
     sample_generate(&P, &g);
     long bf = beat_frames();
@@ -8092,6 +8100,7 @@ int selftest(void)
         frame();
     }
 
+    SDL_setenv("HOME", old_home, 1);
     printf("%d failed\n", failures);
     return failures ? 1 : 0;
 }

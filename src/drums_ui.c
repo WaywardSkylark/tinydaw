@@ -395,7 +395,7 @@ int drums_content(int x, int y, int w)
                 status("New pattern \"%s\": drag sounds from the list below onto it", o->name);
             }
         }
-        if (!n) text(x, y + 6, "No patterns on this track yet", DIM);
+        if (!n) text_clip((SDL_Rect){x, y, w - 78, 28}, x, y + 6, w < 380 ? "No patterns yet" : "No patterns on this track yet", DIM);
         y += 36;
     }
 
@@ -613,7 +613,7 @@ int drums_content(int x, int y, int w)
         int drop = drag.kind == D_LIB && hit(dr_add);
         fill(dr_add, drop ? PANEL3 : tone(PANEL, 1.15f));
         outline(dr_add, drop ? HEAD : LINE);
-        text_center(dr_add, "Or drop a sound here to start a pattern", drop ? HEAD : DIM);
+        text_center(dr_add, w < 380 ? "Or drop a sound here" : "Or drop a sound here to start a pattern", drop ? HEAD : DIM);
         y += 40;
     }
 
@@ -930,9 +930,12 @@ int tab_genres(int x, int y, int w)
     gn_place_r = (SDL_Rect){x, y, w, 30};
     tip(gn_place_r, "The current beat on the selected track at the playhead's bar; a new drum track if that bar is busy");
     if (button(gn_place_r, "Put on timeline", 1)) {
-        DrumPat *b = drum_from_grid(gn_sel, sel_track >= 0 && sel_track < P.ntracks ? sel_track : 0);
-        if (b) drum_put_on_timeline(b, gn_bars);
-        else status("No drum sounds in this beat yet");
+        if (gn_split) place_beat(gn_sel, bar_round(P.playhead), -1);   /* "Row per drum": each sound on a new row of its own */
+        else {
+            DrumPat *b = drum_from_grid(gn_sel, sel_track >= 0 && sel_track < P.ntracks ? sel_track : 0);
+            if (b) drum_put_on_timeline(b, gn_bars);
+            else status("No drum sounds in this beat yet");
+        }
     }
     y += 36;
 

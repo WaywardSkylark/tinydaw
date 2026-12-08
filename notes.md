@@ -5,6 +5,17 @@ what was decided along the way. Newest first. It's here to give context to whoev
 next. The manual (`docs/manual.md`) says how things work for users; this says why they're built the
 way they are.
 
+## 0.13.0 (unreleased)
+
+### 2026-12-07: one Put on timeline, a console that fits, and the review leftovers
+
+- **Part 1, one beat action.** Create > Beats and Drums share the words **Put on timeline** and the
+  same `GENRES` order. `drum_put_on_timeline()` chooses the selected track when the playhead's bar is
+  free and otherwise makes a new drum track; it writes one drum clip, one `history_check()` step and a
+  status naming the track and bar. Create keeps its drag handle and **Edit in Drums**; Drums keeps
+  **New from style** and puts the primary action beside it in the same row. `drum_from_grid()` keeps
+  Create's edited grid (not just the style) when it creates the pattern.
+
 ## 0.12.0 (released 2026-12-07)
 
 ### 2026-12-07: Pads dock, Use wording, track menu, session start, examples

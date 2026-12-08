@@ -25,7 +25,7 @@ Everything tinydaw does, panel by panel. New here? Start with [Your first minute
 1. **Hear an example:** ☰ > **Open...**, the **Examples** tab, then press **Space**. It opens as a copy,
    so change anything.
 2. **Start your own:** ☰ > **New**. In **Create > Beats**, pick a **Style** and press
-   **Place on new row(s)**.
+   **Put on timeline**.
 3. **Add chords:** in **Theory > Keys**, press **Place** next to a progression. The chords go on
    the CHORDS strip above the tracks.
 4. **Write parts from them:** **Create > Parts**, pick **Bass** or **Melody** and press **Make it**.
@@ -233,7 +233,10 @@ and velocity, so there the plugin's own envelope decides; MIDI export has no fad
 steps of a 16th each. Start one with **New from style** (any of Theory's 30 beats, with its kit), or
 drag a sound from the panel's list onto it; dropping a sound on a step puts a hit there, on a row's
 name swaps that row's sound. **Play pattern** hears it once with the drum sounds on its rows, and
-**Stop** stops it. Create > Beats > **Edit in Drums** turns the beat you see into one.
+**Stop** stops it. **New from style** makes a pattern, and **Put on timeline** beside it places that
+pattern on the selected track at the playhead's bar (a new drum track when that bar is busy).
+Create > Beats has the same **Put on timeline** action; **Edit in Drums** turns the beat you see into
+one.
 
 | To | Do this |
 |---|---|
@@ -393,8 +396,9 @@ of the mode you're in made. Esc closes the window.
 breakbeat, drum & bass, jungle, dubstep, hip-hop, trap, UK drill, phonk, R&B, pop, rock, funk, disco,
 synthwave, electro, footwork, lo-fi, reggaeton, dancehall, reggae, afrobeats, amapiano, bossa nova
 and jazz swing. Each has its own tempo, swing, key and drum kit, and a step grid you can edit.
-**Play** previews it, **+ Library** adds it as a loop, **Place** puts it in the song, or drag the
-orange bar onto any track.
+**Play** previews it, **+ Library** adds it as a loop, **Put on timeline** puts it on the selected
+track at the playhead's bar (or a new drum track when that bar is busy), or drag the orange bar onto
+any track. The Drums page's **Put on timeline** is the same action and uses the same style list.
 
 ### A random song
 

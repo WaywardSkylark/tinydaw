@@ -713,6 +713,7 @@ extern int gn_bars, gn_split;
 extern char gn_pat[32][DRUM_LANES][33];
 extern SDL_Rect gn_handle, gn_cell[DRUM_LANES][32];
 extern SDL_Rect gn_reset_r, gn_clear_r, gn_edit_r, gn_bar_r[4], gn_one_r, gn_row_r, gn_play_r, gn_lib_r, gn_place_r;
+extern SDL_Rect dr_new_r, dr_put_r, dr_style_r;
 extern int failures;
 extern const double TH_LENS[4];
 extern const char *const TH_LEN_NAMES[4];

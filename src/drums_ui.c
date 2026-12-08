@@ -4,6 +4,7 @@
 
 SDL_Rect gn_handle, gn_cell[DRUM_LANES][32];
 SDL_Rect gn_reset_r, gn_clear_r, gn_edit_r, gn_bar_r[4], gn_one_r, gn_row_r, gn_play_r, gn_lib_r, gn_place_r;
+SDL_Rect dr_new_r, dr_put_r, dr_style_r;
 
 /* ---------------------------------------------------------------- the Drums panel
  *
@@ -82,6 +83,104 @@ DrumPat *drum_from_style(int track, int g)
     *d = t;
     UNLOCK();
     return d;
+}
+
+/* The style's current Create > Beats grid as a DrumPat, with the current steps and swing. */
+static DrumPat *drum_from_grid(int g, int track)
+{
+    BeatSpec b = genre_spec(g);
+    int id = 0;
+    for (int i = 0; i < P.ndrums; i++) id = P.drums[i].id > id ? P.drums[i].id : id;
+    DrumPat d;
+    memset(&d, 0, sizeof d);
+    d.id = id + 1;
+    d.track = track;
+    d.steps = b.steps > 16 ? 32 : 16;
+    d.swing = (float)b.swing;
+    snprintf(d.name, sizeof d.name, "%.23s", GENRES[g].name);
+    for (int l = 0; l < DRUM_LANES && d.nrows < DRUM_ROWS; l++) {
+        int used = 0;
+        for (int k = 0; k < d.steps; k++) used |= gn_pat[g][l][k] != '.' && gn_pat[g][l][k] != 0;
+        if (!used) continue;
+        char hn[96];
+        snprintf(hn, sizeof hn, "%s %s", GENRES[g].name, DRUM_LANE_NAMES[l]);
+        int smp = hit_sample(&b, l, hn);
+        if (smp < 0) continue;
+        int r = d.nrows++;
+        d.sample[r] = smp;
+        d.row_vol[r] = 1;
+        memset(d.prob[r], 100, DRUM_STEPS);
+        for (int k = 0; k < d.steps; k++) {
+            char ch = k < b.steps ? gn_pat[g][l][k] : '.';
+            d.vel[r][k] = ch == 'X' ? 127 : ch == 'x' || ch == 'r' ? 100 : ch == 'o' ? 50 : 0;
+        }
+    }
+    if (!d.nrows || P.ndrums >= MAX_DRUMS) return NULL;
+    LOCK();
+    P.drums[P.ndrums] = d;
+    P.ndrums++;
+    UNLOCK();
+    return &P.drums[P.ndrums - 1];
+}
+
+/* A track that can take a clip at [at, at + len): the selected one if that bar is free, else a
+ * new drum track. */
+static int beat_target_track(int at, long len, int *fresh)
+{
+    *fresh = 0;
+    int t = sel_track >= 0 && sel_track < P.ntracks ? sel_track : -1;
+    if (t >= 0) {
+        for (int c = 0; c < P.nclips; c++)
+            if (P.clips[c].track == t && P.clips[c].start < at + len && at < P.clips[c].start + P.clips[c].length)
+                { t = -1; break; }
+    }
+    if (t >= 0) return t;
+    LOCK();
+    t = project_add_track(&P, "Drums");
+    UNLOCK();
+    if (t >= 0) *fresh = 1;
+    return t;
+}
+
+/* The one primary action: put this beat on the selected track at the playhead's bar. */
+static int drum_put_on_timeline(DrumPat *d, int bars)
+{
+    int smp = drum_clip_sound(d);
+    if (smp < 0) {
+        status("Give the pattern a sound first: drag one from the list onto a row");
+        return -1;
+    }
+    long at = bar_round(P.playhead);
+    double bar0 = round(meter_bars(&P, at));
+    long len = meter_bar_frame(&P, bar0 + bars) - at;
+    if (len < 1) len = SR;
+    int fresh = 0;
+    int t = beat_target_track(at, len, &fresh);
+    if (t < 0) {
+        status("No room for a new drum track (%d max)", MAX_TRACKS);
+        return -1;
+    }
+    if (t != d->track) {                         /* the new track gets its own pattern */
+        if (P.ndrums >= MAX_DRUMS) return -1;
+        int id = 0;
+        for (int i = 0; i < P.ndrums; i++) id = P.drums[i].id > id ? P.drums[i].id : id;
+        LOCK();
+        P.drums[P.ndrums] = *d;
+        P.drums[P.ndrums].id = id + 1;
+        P.drums[P.ndrums].track = t;
+        d = &P.drums[P.ndrums++];
+        UNLOCK();
+    }
+    int c = clip_add(smp, t, at, 0, len);
+    if (c < 0) return -1;
+    LOCK();
+    P.clips[c].pattern = -d->id;
+    UNLOCK();
+    sel_only(c);
+    history_check();
+    status("Put \"%s\" on %s at bar %d, %d bar%s%s", d->name, P.tracks[t].name, (int)bar0 + 1, bars,
+           bars == 1 ? "" : "s", fresh ? " (new track)" : "");
+    return c;
 }
 
 int drum_clip_sound(const DrumPat *d)    /* a library sound a drum clip can name */
@@ -300,16 +399,19 @@ int drums_content(int x, int y, int w)
         y += 36;
     }
 
-    /* start from one of Theory's styles */
+    /* start from one of Theory's styles; the primary action sits in the same row */
     {
         static const char *gnames[32];
         genre_init();
         int ng = NGENRES < 32 ? NGENRES : 32;
         for (int g = 0; g < ng; g++) gnames[g] = GENRES[g].name;
         if (drum_style >= ng) drum_style = 0;
-        int bw = 150;
-        dropdown((SDL_Rect){x, y, w - bw - 6, 28}, "Style: ", gnames, ng, &drum_style, 0);
-        SDL_Rect sb = {x + w - bw, y, bw, 28};
+        dr_style_r = (SDL_Rect){x, y, w, 28};
+        dropdown(dr_style_r, "Style: ", gnames, ng, &drum_style, 0);
+        y += 34;
+        int hw = (w - 4) / 2;
+        SDL_Rect sb = {x, y, hw, 28};
+        dr_new_r = sb;
         tip(sb, "A new pattern with this style's drums and groove (the beat as Create > Beats has it)");
         if (button(sb, "New from style", 0)) {
             DrumPat *o = drum_from_style(sel_track, drum_style);
@@ -319,7 +421,13 @@ int drums_content(int x, int y, int w)
                 status("\"%s\": %d sounds from its kit. Click steps to change it", o->name, o->nrows);
             }
         }
-        y += 38;
+        SDL_Rect pb = {x + hw + 4, y, w - hw - 4, 28};
+        dr_put_r = pb;
+        tip(pb, "The current beat on the selected track at the playhead's bar; a new drum track if that bar is busy");
+        if (button2(pb, "Put on timeline", 1, d != NULL)) {
+            if (d) drum_put_on_timeline(d, drum_bars);
+        }
+        y += 36;
     }
 
     if (d) {
@@ -468,9 +576,6 @@ int drums_content(int x, int y, int w)
             snprintf(buf, sizeof buf, "%d", bar_opts[i]);
             if (button((SDL_Rect){bx + i * 36, y, 32, 26}, buf, drum_bars == bar_opts[i])) drum_bars = bar_opts[i];
         }
-        SDL_Rect pb = {bx + 4 * 36 + 4, y, x + w - (bx + 4 * 36 + 4), 26};
-        tip(pb, "A drum clip playing this pattern, on its track at the bar nearest the playhead");
-        if (button(pb, "Put on the timeline", 0)) drum_place(d, drum_bars);
         y += 34;
         int hw = (w - 8) / 3;
         if (button((SDL_Rect){x, y, hw, 26}, "Copy as new", 0)) {
@@ -821,6 +926,16 @@ int tab_genres(int x, int y, int w)
     text(x, y, ge->name, HEAD);
     y = wrapped(x, y + font_h + 4, w, ge->blurb, DIM) + 8;
 
+    /* one primary action, the same words as the Drums page */
+    gn_place_r = (SDL_Rect){x, y, w, 30};
+    tip(gn_place_r, "The current beat on the selected track at the playhead's bar; a new drum track if that bar is busy");
+    if (button(gn_place_r, "Put on timeline", 1)) {
+        DrumPat *b = drum_from_grid(gn_sel, sel_track >= 0 && sel_track < P.ntracks ? sel_track : 0);
+        if (b) drum_put_on_timeline(b, gn_bars);
+        else status("No drum sounds in this beat yet");
+    }
+    y += 36;
+
     /* settings, each with its own apply button */
     int bx = x + w - 64, row_h = 28;
     int narrow = w < 360;
@@ -923,24 +1038,11 @@ int tab_genres(int x, int y, int w)
         tip(eb, "This beat as a step pattern you can change fully: any sound on each row, 16 or 32 steps, "
                 "velocity and chance on every step");
         if (button(eb, "Edit in Drums", 0)) {
-            int t = -1;                         /* an empty track, or a new one */
-            for (int i = 0; i < P.ntracks && t < 0; i++) {
-                int used = 0;
-                for (int c = 0; c < P.nclips; c++) used |= P.clips[c].track == i;
-                for (int k = 0; k < P.ndrums; k++) used |= P.drums[k].track == i;
-                if (!used) t = i;
-            }
-            if (t < 0) {
-                LOCK();
-                t = project_add_track(&P, "Drums");
-                UNLOCK();
-            }
-            if (t < 0) t = sel_track >= 0 ? sel_track : 0;
-            DrumPat *o = drum_from_style(t, gn_sel);
+            int t = sel_track >= 0 && sel_track < P.ntracks ? sel_track : 0;
+            DrumPat *o = drum_from_grid(gn_sel, t);
             if (o) {
-                sel_track = t;
                 drums_show(o->id);
-                status("\"%s\" is a pattern on %s now: change it here, then Put on the timeline", o->name, P.tracks[t].name);
+                status("\"%s\" is a pattern on %s now: change it here, then Put on timeline", o->name, P.tracks[t].name);
             }
         }
     }
@@ -983,19 +1085,13 @@ int tab_genres(int x, int y, int w)
         gn_lib_r = (SDL_Rect){x, y, w, 30};
         if (button(gn_lib_r, "+ Library", 0)) add_beat_to_library(gn_sel);
         y += 34;
-        gn_place_r = (SDL_Rect){x, y, w, 30};
-        if (button(gn_place_r, "Place on new row(s)", 0))
-            place_beat(gn_sel, bar_round(P.playhead), -1);
-        y += 38;
+        y += 4;
     } else {
         gn_play_r = (SDL_Rect){x, y, 140, 30};
         gn_lib_r = (SDL_Rect){x + 146, y, 120, 30};
-        gn_place_r = (SDL_Rect){x + 272, y, w - 272, 30};
         if (button(gn_play_r, buf, 0)) play_beat(gn_sel);
         if (button(gn_lib_r, "+ Library", 0)) add_beat_to_library(gn_sel);
-        if (button(gn_place_r, "Place on new row(s)", 0))
-            place_beat(gn_sel, bar_round(P.playhead), -1);
-        y += 38;
+        y += 4;
     }
     gn_handle = (SDL_Rect){x, y, w, 34};
     int hov = hit(gn_handle) && drag.kind == D_NONE;

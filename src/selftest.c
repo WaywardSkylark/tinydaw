@@ -4351,6 +4351,71 @@ int selftest(void)
         history_check();
     }
 
+    /* ---- one primary action for a beat: Create > Beats and Drums */
+    {
+        new_project();
+        show_panel(RI_SOUNDS);
+        sounds_sub = 4;
+        sounds_scroll = 0;
+        sel_track = 0;
+        P.playhead = 0;
+        gn_sel = 0;
+        gn_bars = 1;
+        frame();
+        int n0 = P.nclips, u0 = nundo;
+        SDL_Rect pb = gn_place_r;
+        sim(pb.x + pb.w / 2, pb.y + pb.h / 2, 1, 0, 0, 0);
+        sim(pb.x + pb.w / 2, pb.y + pb.h / 2, 0, 1, 0, 0);
+        frame();
+        check(pb.w > 0 && P.nclips == n0 + 1 && P.clips[P.nclips - 1].track == 0 &&
+                  P.clips[P.nclips - 1].pattern < 0 && nundo > u0 && strstr(status_msg, "Put") != NULL,
+              "Create > Beats puts the current beat on the selected track in one undoable step");
+        undo_redo(0);
+        frame();
+
+        /* selected track busy at the bar: a new drum track takes it */
+        int busy_track = 0;
+        Clip busy = {.sample = 0, .track = busy_track, .start = 0, .length = SR, .pattern = 0};
+        P.clips[P.nclips++] = busy;
+        frame();
+        history_check();
+        n0 = P.nclips;
+        int nt0 = P.ntracks;
+        pb = gn_place_r;
+        sim(pb.x + pb.w / 2, pb.y + pb.h / 2, 1, 0, 0, 0);
+        sim(pb.x + pb.w / 2, pb.y + pb.h / 2, 0, 1, 0, 0);
+        frame();
+        check(P.ntracks == nt0 + 1 && P.nclips == n0 + 1 && P.clips[P.nclips - 1].track == nt0,
+              "a busy selected track still gets its beat on a new drum track");
+        undo_redo(0);
+        frame();
+
+        /* Drums: New from style and the primary action in the same row */
+        new_project();
+        show_panel(RI_DRUMS);
+        sel_track = 0;
+        frame();
+        SDL_Rect nr = dr_new_r;
+        sim(nr.x + nr.w / 2, nr.y + nr.h / 2, 1, 0, 0, 0);
+        sim(nr.x + nr.w / 2, nr.y + nr.h / 2, 0, 1, 0, 0);
+        frame();
+        int same_row = dr_put_r.w > 0 && dr_new_r.w > 0 && abs(dr_put_r.y - dr_new_r.y) <= 2 &&
+                       dr_put_r.x >= dr_new_r.x + dr_new_r.w && dr_put_r.x + dr_put_r.w <= L.pane_x + L.pane_w;
+        int nd = P.ndrums, c0 = P.nclips, u1 = nundo;
+        SDL_Rect dp = dr_put_r;
+        sim(dp.x + dp.w / 2, dp.y + dp.h / 2, 1, 0, 0, 0);
+        sim(dp.x + dp.w / 2, dp.y + dp.h / 2, 0, 1, 0, 0);
+        frame();
+        check(same_row && P.ndrums == nd && P.nclips == c0 + 1 && P.clips[P.nclips - 1].pattern < 0 && nundo > u1 &&
+                  strstr(status_msg, "Put") != NULL,
+              "Drums keeps New from style and puts it on the timeline from the same row");
+        undo_redo(0);
+        frame();
+        show_panel(RI_SOUNDS);
+        sounds_sub = 4;
+        new_project();
+    }
+
     /* ---- saved and pinned sounds (in a folder of the test's own) */
     {
         const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";

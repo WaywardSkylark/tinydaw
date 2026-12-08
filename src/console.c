@@ -578,7 +578,7 @@ void console_draw(void)
     if (console_page == CONSOLE_CHANNELS) {
         int gap = 8, n = P.ntracks + P.nbuses;
         int sw = console_strip_w;
-        if (n > 0) {                             /* shrink before scrolling; 96 px is still usable */
+        if (n > 0) {                             /* shrink a little before scrolling; under 128 px the rows clip */
             int room = (W - 42 - 3 * gap - n * gap) / (n + 1);
             if (room > 136) room = 136;
             if (room < 128) room = 128;
@@ -632,6 +632,15 @@ void console_draw(void)
             int bw = (int)((long)area.w * area.w / total);
             if (bw < 24) bw = 24;
             int bx = area.x + (int)((long)(area.w - bw) * console_scroll / maxs);
+            static int bar_drag;                 /* a scrollbar you can see is one you can drag */
+            SDL_Rect grab = {console_scrollbar_r.x, console_scrollbar_r.y - 4, console_scrollbar_r.w, console_scrollbar_r.h + 8};
+            if (lpress && hit(grab)) bar_drag = 1, lpress = 0;
+            if (!ldown) bar_drag = 0;
+            if (bar_drag && area.w > bw) {
+                long s2 = (long)(mx - area.x - bw / 2) * maxs / (area.w - bw);
+                console_scroll = s2 < 0 ? 0 : s2 > maxs ? maxs : (int)s2;
+                bx = area.x + (int)((long)(area.w - bw) * console_scroll / maxs);
+            }
             fill(console_scrollbar_r, PANEL3);
             console_scroll_thumb_r = (SDL_Rect){bx, H - 14, bw, 8};
             fill(console_scroll_thumb_r, ACCENT);

@@ -51,6 +51,28 @@ typedef struct {
     double volume;
 } BeatSpec;
 
+/* Synth modulation: one target per LFO and one for the mod envelope. Kept out of the old fixed
+ * vibrato/wobble paths, which still work exactly as before. */
+enum { LFO_TARGET_OFF, LFO_TARGET_PITCH, LFO_TARGET_CUTOFF, LFO_TARGET_PW, LFO_TARGET_VOLUME, LFO_TARGET_PAN,
+       LFO_TARGET_FM, LFO_TARGETS };
+enum { LFO_SHAPE_SINE, LFO_SHAPE_TRI, LFO_SHAPE_SAW, LFO_SHAPE_SQUARE, LFO_SHAPE_SH, LFO_SHAPES };
+#define LFO_DIVS 7
+typedef struct {
+    int target;             /* LFO_TARGET_* */
+    int shape;              /* LFO_SHAPE_* */
+    int sync;               /* 1: use the song tempo and `div` */
+    int div;                /* index into SYNTH_LFO_DIVS */
+    int retrigger;          /* 1: phase starts at 0 for each note */
+    double rate, depth, fade;
+} SynthLfo;
+typedef struct {
+    int target;             /* LFO_TARGET_* */
+    int bipolar;
+    double attack, decay, sustain, release, amount;
+} SynthModEnv;
+extern const double SYNTH_LFO_DIVS[LFO_DIVS];
+extern const char *const SYNTH_LFO_DIV_NAMES[LFO_DIVS];
+
 /* The Generator's synth: a small subtractive/FM voice that the genre presets are made from.
  * Zero means "off" for every field, so a preset only names what it uses. */
 enum { SW_SAW, SW_SQUARE, SW_TRI, SW_SINE, SW_COUNT };
@@ -79,6 +101,8 @@ typedef struct {
     int vowel, vowel2;      /* a voice: formants of vowel 1..5 (a e i o u), 0 = none; vowel2 to move to */
     double vmorph;          /* vowel movement: Hz back and forth, or 0 = one glide over the sound */
     double fshift;          /* formants moved this many semitones (- = deeper voice, + = higher) */
+    SynthLfo lfo[2];        /* LFO 1 and 2: new, off by default */
+    SynthModEnv modenv;     /* Mod envelope: new, off by default */
 } SynthPatch;
 
 /* A Generator sound: the preset's patch plus the friendly controls (0..1, 0.5 = as designed). */
@@ -144,6 +168,10 @@ typedef struct {
     int bursts, vowel;
     SynthFormants form;
     double fscale;
+    double bpm;              /* song tempo at note start, for synced LFOs */
+    double lfo_phase[2], lfo_value[2], lfo_sh[2];   /* new modulation, per voice */
+    double mod_env, mod_rel_start;
+    int mod_releasing;
     unsigned rng;
 } SynthVoice;
 
@@ -152,6 +180,7 @@ float *render_synth(const SynthSound *s, long *frames);   /* stereo at the proje
 void synth_init(void);                                     /* the live sine table (call once, not in the callback) */
 void synth_sound_patch(const SynthSound *s, SynthPatch *q);
 void synth_plain(SynthSound *s);                          /* a simple saw: "Start plain" */
+void synth_set_bpm(double bpm);                           /* tempo for synced LFOs (not from the callback) */
 void synth_voice_init(SynthVoice *v, const SynthPatch *p, double freq, double secs, int note, float vel, int live);
 void synth_voice_init_render(SynthVoice *v, const SynthPatch *p, double freq, double secs, long total);
 void synth_voice_note_off(SynthVoice *v);

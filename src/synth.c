@@ -11,6 +11,10 @@
  * patch rather than replace it: at 0.5 each one leaves the preset exactly as designed. */
 #include "daw.h"
 
+static double synth_bpm = 120;   /* the song tempo for synced LFOs; set outside the callback */
+void synth_set_bpm(double bpm) { if (bpm > 0) synth_bpm = bpm; }
+
+
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -18,6 +22,9 @@
 #include <string.h>
 
 #define PI 3.14159265358979323846
+const double SYNTH_LFO_DIVS[LFO_DIVS] = {0.25, 0.5, 1, 2, 4, 8, 16};   /* 1/16 note .. 4 bars */
+const char *const SYNTH_LFO_DIV_NAMES[LFO_DIVS] = {"1/16", "1/8", "1/4", "1/2", "1 bar", "2 bars", "4 bars"};
+
 #define SIN_BITS 12
 #define SIN_N (1 << SIN_BITS)
 static double sin_table[SIN_N + 1];
@@ -447,6 +454,58 @@ static double white(SynthVoice *v)
 }
 
 /* Everything a voice needs that is the same whether it renders a whole sound or a played note. */
+/* ---- new modulation: one target per LFO, one for the mod envelope ---- */
+
+static int synth_mod_used(const SynthPatch *p)
+{
+    for (int i = 0; i < 2; i++)
+        if (p->lfo[i].target && p->lfo[i].depth > 0) return 1;
+    return p->modenv.target && p->modenv.amount != 0;
+}
+
+static double mod_rate_hz(const SynthLfo *l, double bpm)
+{
+    if (!l->sync) return l->rate > 0 ? l->rate : 0;
+    double beats = SYNTH_LFO_DIVS[l->div < 0 ? 0 : l->div >= LFO_DIVS ? LFO_DIVS - 1 : l->div];
+    return (bpm > 0 ? bpm : 120) / 60.0 / beats;
+}
+
+static double mod_shape(int shape, double ph, double sh)
+{
+    switch (shape) {
+    case LFO_SHAPE_TRI: return 1 - 4 * fabs(ph - 0.5);
+    case LFO_SHAPE_SAW: return 2 * ph - 1;
+    case LFO_SHAPE_SQUARE: return ph < 0.5 ? 1 : -1;
+    case LFO_SHAPE_SH: return sh;
+    default: return sin(2 * PI * ph);
+    }
+}
+
+static void mod_add(double *target, int which, double amount, double lfo)
+{
+    if (!which || amount == 0) return;
+    switch (which) {
+    case LFO_TARGET_PITCH: *target += amount * lfo; break;
+    case LFO_TARGET_CUTOFF: *target += amount * lfo; break;
+    case LFO_TARGET_PW: *target += amount * lfo; break;
+    case LFO_TARGET_VOLUME: *target += amount * lfo; break;
+    case LFO_TARGET_PAN: *target += amount * lfo; break;
+    case LFO_TARGET_FM: *target += amount * lfo; break;
+    }
+}
+
+static double mod_env_level(const SynthVoice *v, long pos)
+{
+    const SynthModEnv *m = &v->p.modenv;
+    double a = clampd(m->attack, 0, 20), d = clampd(m->decay, 0, 20), r = clampd(m->release, 0, 20);
+    double s = clampd(m->sustain, 0, 1), t = (double)pos / SR, e;
+    if (a > 0 && t < a) e = t / a;
+    else if (m->release > 0 && (v->mode == 0 ? pos >= v->gate : v->mod_releasing)) e = v->mod_rel_start * (1 - (double)(v->mode == 1 ? v->rel_pos : pos - v->gate) / (r * SR));
+    else if (d > 0) e = s + (1 - s) * exp(-(t - a) / (d / 4));
+    else e = s;
+    return e < 0 ? 0 : e > 1 ? 1 : e;
+}
+
 static void voice_common(SynthVoice *v, const SynthPatch *p, double freq, double secs)
 {
     if (!sin_ready) synth_init();
@@ -491,6 +550,15 @@ static void voice_common(SynthVoice *v, const SynthPatch *p, double freq, double
     v->pitch_mul = 1;
     v->fm_env = p->fm;
     v->gain0 = v->gain1 = 1;
+    v->bpm = synth_bpm;
+    for (int i = 0; i < 2; i++) {            /* retrigger: phase 0; otherwise each note gets its own phase */
+        v->lfo_phase[i] = p->lfo[i].retrigger ? 0 : fmod(v->base * (0.618034 + 0.17 * i), 1.0);
+        v->lfo_value[i] = 0;
+        v->lfo_sh[i] = 0;
+    }
+    v->mod_env = 0;
+    v->mod_rel_start = 0;
+    v->mod_releasing = 0;
 }
 
 void synth_voice_init_render(SynthVoice *v, const SynthPatch *p, double freq, double secs, long total)
@@ -527,6 +595,8 @@ void synth_voice_note_off(SynthVoice *v)
     v->releasing = 1;
     v->rel_pos = 0;
     v->rel_start = v->env;
+    v->mod_releasing = 1;
+    v->mod_rel_start = v->mod_env;
     if (v->rel < 1) v->active = 0;
 }
 
@@ -536,6 +606,7 @@ void synth_voice_note_off(SynthVoice *v)
 void synth_voice_update(SynthVoice *v, const SynthPatch *p, double gain)
 {
     if (v->mode != 1 || !v->active) return;
+    v->bpm = synth_bpm;
     SynthPatch old = v->p;
     v->p = *p;
     v->p.wave = old.wave;
@@ -577,9 +648,44 @@ void synth_voice_update(SynthVoice *v, const SynthPatch *p, double gain)
 void synth_voice_render(SynthVoice *v, float *out, int n, int add)
 {
     int i = 0;
+    int newmod = synth_mod_used(&v->p);
+    double mod_pitch = 0, mod_cut = 0, mod_pw = 0, mod_vol = 0, mod_pan = 0, mod_fm = 0;
     for (; i < n && v->active; i++) {
         long pos = v->pos;
         double t = (double)pos / SR;
+        if (newmod && (pos & 7) == 0) {           /* control rate: LFOs and the mod envelope */
+            mod_pitch = mod_cut = mod_pw = mod_vol = mod_pan = mod_fm = 0;
+            for (int k = 0; k < 2; k++) {
+                const SynthLfo *l = &v->p.lfo[k];
+                if (!l->target || l->depth == 0) continue;
+                double rate = mod_rate_hz(l, v->bpm);
+                double ph = v->lfo_phase[k] + rate * 8.0 / SR;
+                if (ph >= 1) {
+                    ph -= floor(ph);
+                    v->lfo_sh[k] = white(v);
+                }
+                v->lfo_phase[k] = ph;
+                double fade = l->fade > 0 ? fmin(1, (t - (double)v->att / SR) / l->fade) : 1;
+                if (fade < 0) fade = 0;
+                v->lfo_value[k] = mod_shape(l->shape, ph, v->lfo_sh[k]) * fade;
+                mod_add(&mod_pitch, l->target == LFO_TARGET_PITCH, l->depth, v->lfo_value[k]);
+                mod_add(&mod_cut, l->target == LFO_TARGET_CUTOFF, l->depth, v->lfo_value[k]);
+                mod_add(&mod_pw, l->target == LFO_TARGET_PW, l->depth, v->lfo_value[k]);
+                mod_add(&mod_vol, l->target == LFO_TARGET_VOLUME, l->depth, v->lfo_value[k]);
+                mod_add(&mod_pan, l->target == LFO_TARGET_PAN, l->depth, v->lfo_value[k]);
+                mod_add(&mod_fm, l->target == LFO_TARGET_FM, l->depth, v->lfo_value[k]);
+            }
+            if (v->mode == 0 && pos < v->gate) v->mod_rel_start = mod_env_level(v, pos);
+            v->mod_env = mod_env_level(v, pos);
+            double me = v->mod_env;
+            if (v->p.modenv.bipolar) me = me * 2 - 1;
+            mod_add(&mod_pitch, v->p.modenv.target == LFO_TARGET_PITCH, v->p.modenv.amount, me);
+            mod_add(&mod_cut, v->p.modenv.target == LFO_TARGET_CUTOFF, v->p.modenv.amount, me);
+            mod_add(&mod_pw, v->p.modenv.target == LFO_TARGET_PW, v->p.modenv.amount, me);
+            mod_add(&mod_vol, v->p.modenv.target == LFO_TARGET_VOLUME, v->p.modenv.amount, me);
+            mod_add(&mod_pan, v->p.modenv.target == LFO_TARGET_PAN, v->p.modenv.amount, me);
+            mod_add(&mod_fm, v->p.modenv.target == LFO_TARGET_FM, v->p.modenv.amount, me);
+        }
         v->cur_cut += (v->target_cut - v->cur_cut) * v->glide;
         v->cur_kq += (v->target_kq - v->cur_kq) * v->glide;
         v->cur_mix2 += (v->target_mix2 - v->cur_mix2) * v->glide;
@@ -610,32 +716,36 @@ void synth_voice_render(SynthVoice *v, float *out, int n, int add)
             }
             f *= v->pitch_mul;
         }
+        if (newmod && mod_pitch != 0) f *= exp2(mod_pitch / 12.0);
         if (f > SR * 0.45) f = SR * 0.45;
         double dt = f / SR;
 
         double pm = 0;                           /* phase modulation, in cycles */
-        if (v->p.fm > 0) {
+        if (v->p.fm > 0 || (newmod && mod_fm != 0)) {
             double idx;
             if (v->mode == 1) {                  /* live: the FM decay at control rate */
                 if ((pos & 7) == 0) v->fm_env = v->p.fm * (v->p.fm_decay > 0 ? exp(-t / v->p.fm_decay) : 1);
                 idx = v->fm_env;
             } else idx = v->p.fm * (v->p.fm_decay > 0 ? exp(-t / v->p.fm_decay) : 1);
+            if (newmod && mod_fm != 0) idx += mod_fm;
             v->phm += dt * (v->p.fm_ratio > 0 ? v->p.fm_ratio : 1);
             if (v->phm >= 1) v->phm -= floor(v->phm);
             pm = idx * (v->mode == 1 ? fast_sin(v->phm) : sin(2 * PI * v->phm)) / (2 * PI);
         }
         double L = 0, R = 0;
+        double pw = v->pw;
+        if (newmod && mod_pw != 0) pw = clampd(v->pw + mod_pw, 0.02, 0.98);
         if (!v->p.noosc) {
             for (int k = 0; k < v->nv; k++) {
                 double dv = dt * v->ratio[k], p = v->ph[k] + pm;
                 if (pm == 0) { if (p >= 1) p -= 1; }
                 else p -= floor(p);
-                double x = osc(v->p.wave, p, dv, v->pw, v->mode == 1);
+                double x = osc(v->p.wave, p, dv, pw, v->mode == 1);
                 if (v->cur_mix2 > 0) {
                     double p2 = v->ph2[k] + pm;
                     if (pm == 0) { if (p2 >= 1) p2 -= 1; }
                     else p2 -= floor(p2);
-                    x += v->cur_mix2 * osc(v->p.wave2, p2, dv * v->ratio2, v->pw, v->mode == 1);
+                    x += v->cur_mix2 * osc(v->p.wave2, p2, dv * v->ratio2, pw, v->mode == 1);
                     v->ph2[k] += dv * v->ratio2;
                     if (v->ph2[k] >= 1) v->ph2[k] -= 1;
                     if (v->ph2[k] >= 1) v->ph2[k] -= 1;
@@ -679,6 +789,7 @@ void synth_voice_render(SynthVoice *v, float *out, int n, int add)
         if (v->filt) {
             if ((pos & (v->mode == 1 ? 15 : 7)) == 0) {
                 double oct = v->p.fsweep * t / v->secs + v->p.wobble * lfo;
+                if (newmod && mod_cut != 0) oct += mod_cut;
                 if (v->p.fenv != 0 && v->p.fdecay > 0) oct += v->p.fenv * exp(-t / (v->p.fdecay / 3));
                 double fc = clampd(v->cur_cut * (v->mode == 1 ? exp2(oct) : pow(2.0, oct)), 20, SR * 0.45);
                 double g = v->mode == 1 ? fast_tan(PI * fc / SR) : tan(PI * fc / SR);
@@ -730,8 +841,19 @@ void synth_voice_render(SynthVoice *v, float *out, int n, int add)
         }
         v->env = env;
         int let_go = v->mode == 1 && !v->releasing && v->sus < 1e-4 && pos >= v->att && env < 3.2e-5;
+        if (newmod && mod_vol != 0) {
+            double k = 1 + mod_vol;
+            if (k < 0) k = 0;
+            L *= k;
+            R *= k;
+        }
         L *= env;
         R *= env;
+        if (newmod && mod_pan != 0) {
+            double p = clampd(mod_pan, -1, 1);
+            L *= sqrt(0.5 * (1 - p));
+            R *= sqrt(0.5 * (1 + p));
+        }
 
         if (v->p.crush > 0) {
             if (pos % v->hold == 0) {
@@ -841,6 +963,7 @@ float *render_synth(const SynthSound *s, long *frames)
 int sample_generate_synth(Project *p, const SynthSound *s, const char *name)
 {
     long n;
+    synth_set_bpm(p->bpm);
     float *d = render_synth(s, &n);
     if (!d) return -1;
     int idx = sample_add(p, name, d, n);
@@ -872,6 +995,24 @@ void synth_patch_text(const SynthPatch *p, char *buf, size_t n)
     PATCH_DOUBLES(PUT_D)
 #undef PUT_I
 #undef PUT_D
+    for (int i = 0; i < 2; i++) {
+        int used = p->lfo[i].target || p->lfo[i].shape || p->lfo[i].sync || p->lfo[i].retrigger || p->lfo[i].div ||
+                   p->lfo[i].rate || p->lfo[i].depth || p->lfo[i].fade;
+        if (!used) continue;
+        if (k < n) k += (size_t)snprintf(buf + k, n - k,
+            " lfo%d_target=%d lfo%d_shape=%d lfo%d_sync=%d lfo%d_div=%d lfo%d_retrig=%d"
+            " lfo%d_rate=%.9g lfo%d_depth=%.9g lfo%d_fade=%.9g",
+            i + 1, p->lfo[i].target, i + 1, p->lfo[i].shape, i + 1, p->lfo[i].sync,
+            i + 1, p->lfo[i].div, i + 1, p->lfo[i].retrigger, i + 1, p->lfo[i].rate,
+            i + 1, p->lfo[i].depth, i + 1, p->lfo[i].fade);
+    }
+    if (p->modenv.target || p->modenv.bipolar || p->modenv.attack || p->modenv.decay ||
+        p->modenv.sustain || p->modenv.release || p->modenv.amount) {
+        if (k < n) k += (size_t)snprintf(buf + k, n - k,
+            " mod_target=%d mod_bipolar=%d mod_attack=%.9g mod_decay=%.9g mod_sustain=%.9g mod_release=%.9g mod_amount=%.9g",
+            p->modenv.target, p->modenv.bipolar, p->modenv.attack, p->modenv.decay,
+            p->modenv.sustain, p->modenv.release, p->modenv.amount);
+    }
 }
 
 void synth_patch_parse(const char *s, SynthPatch *p)
@@ -891,6 +1032,25 @@ void synth_patch_parse(const char *s, SynthPatch *p)
         PATCH_DOUBLES(GET_D)
 #undef GET_I
 #undef GET_D
+        for (int i = 0; i < 2; i++) {
+            char key[32];
+#define LK(suffix) (snprintf(key, sizeof key, "lfo%d_" suffix, i + 1), (int)strlen(key))
+#define GET_LI(suffix, field) if (len == (size_t)LK(suffix) && !strncmp(s, key, len)) p->lfo[i].field = (int)v;
+#define GET_LD(suffix, field) if (len == (size_t)LK(suffix) && !strncmp(s, key, len)) p->lfo[i].field = v;
+            GET_LI("target", target) GET_LI("shape", shape) GET_LI("sync", sync)
+            GET_LI("div", div) GET_LI("retrig", retrigger)
+            GET_LD("rate", rate) GET_LD("depth", depth) GET_LD("fade", fade)
+#undef LK
+#undef GET_LI
+#undef GET_LD
+        }
+        if (len == 10 && !strncmp(s, "mod_target", len)) p->modenv.target = (int)v;
+        else if (len == 11 && !strncmp(s, "mod_bipolar", len)) p->modenv.bipolar = (int)v;
+        else if (len == 10 && !strncmp(s, "mod_attack", len)) p->modenv.attack = v;
+        else if (len == 9 && !strncmp(s, "mod_decay", len)) p->modenv.decay = v;
+        else if (len == 11 && !strncmp(s, "mod_sustain", len)) p->modenv.sustain = v;
+        else if (len == 11 && !strncmp(s, "mod_release", len)) p->modenv.release = v;
+        else if (len == 10 && !strncmp(s, "mod_amount", len)) p->modenv.amount = v;
         s = end;
     }
     if (p->wave < 0 || p->wave >= SW_COUNT) p->wave = SW_SAW;
@@ -898,4 +1058,13 @@ void synth_patch_parse(const char *s, SynthPatch *p)
     if (p->filter < SF_NONE || p->filter > SF_BAND) p->filter = SF_NONE;
     if (p->vowel < 0 || p->vowel > 5) p->vowel = 0;
     if (p->vowel2 < 0 || p->vowel2 > 5) p->vowel2 = 0;
+    for (int i = 0; i < 2; i++) {
+        if (p->lfo[i].target < 0 || p->lfo[i].target >= LFO_TARGETS) p->lfo[i].target = LFO_TARGET_OFF;
+        if (p->lfo[i].shape < 0 || p->lfo[i].shape >= LFO_SHAPES) p->lfo[i].shape = LFO_SHAPE_SINE;
+        if (p->lfo[i].div < 0 || p->lfo[i].div >= LFO_DIVS) p->lfo[i].div = 0;
+        p->lfo[i].sync = p->lfo[i].sync != 0;
+        p->lfo[i].retrigger = p->lfo[i].retrigger != 0;
+    }
+    if (p->modenv.target < 0 || p->modenv.target >= LFO_TARGETS) p->modenv.target = LFO_TARGET_OFF;
+    p->modenv.bipolar = p->modenv.bipolar != 0;
 }

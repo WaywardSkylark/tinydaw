@@ -691,6 +691,7 @@ static int synth_start(Mixer *m, Project *p, int t, int note, float vel, int liv
     SynthVoice *v = &st->v[best];
     double a4 = y->a4 > 0 ? y->a4 : 440.0;
     double freq = a4 * pow(2.0, (note - 69) / 12.0);
+    synth_set_bpm(p->bpm);
     synth_voice_init(v, q, freq, sclamp(y->seconds, 0.05, 30), note, vel, live);
     v->age = ++st->age;
     v->gain0 = v->gain1 = gain;
@@ -730,7 +731,8 @@ static void synth_bank_block(Mixer *m, Project *p, int t, int n, int live)
     if (live)
         for (int i = 0; i < SYNTH_VOICES; i++)
             if (st->v[i].active) {
-                synth_voice_update(&st->v[i], &q, gain);
+                synth_set_bpm(p->bpm);
+            synth_voice_update(&st->v[i], &q, gain);
                 st->v[i].bend = st->v[i].live ? bend : 1;
             }
     int ev = 0, pos = 0;

@@ -8209,8 +8209,8 @@ int selftest(void)
         sel_track = 0;
         show_panel(RI_SYNTH);
         frame();
-        check(synth_open && ws_dock_of(RI_SYNTH) >= 0 && synth_knob_count == 31,
-              "the Synth page is a rail page with 31 knobs in its ten sections");
+        check(synth_open && ws_dock_of(RI_SYNTH) >= 0 && synth_knob_count == 42,
+              "the Synth page is a rail page with 42 knobs in its thirteen sections");
         int t = sel_track;
         sim(synth_enable_r.x + synth_enable_r.w / 2, synth_enable_r.y + synth_enable_r.h / 2, 1, 0, 0, 0);
         sim(synth_enable_r.x + synth_enable_r.w / 2, synth_enable_r.y + synth_enable_r.h / 2, 0, 1, 0, 0);
@@ -8245,7 +8245,7 @@ int selftest(void)
         check(synth_simple_view == 1 && synth_knob_count == 0, "Simple shows the five macros, not the knobs");
         sim(synth_full_r.x + synth_full_r.w / 2, synth_full_r.y + synth_full_r.h / 2, 1, 0, 0, 0);
         sim(synth_full_r.x + synth_full_r.w / 2, synth_full_r.y + synth_full_r.h / 2, 0, 1, 0, 0);
-        check(synth_simple_view == 0 && synth_knob_count == 31, "Full brings the ten sections back");
+        check(synth_simple_view == 0 && synth_knob_count == 42, "Full brings the thirteen sections back");
 
         P.tracks[t].synth_sound.patch.pw = 0.3;
         frame();
@@ -8310,7 +8310,7 @@ int selftest(void)
 
         pane_pop_open(RI_SYNTH);
         pane_pops_frame();
-        check(pops[POP_SYNTH].win && synth_knob_count == 31, "the Synth page opens in a window of its own");
+        check(pops[POP_SYNTH].win && synth_knob_count == 42, "the Synth page opens in a window of its own");
         pop_close(POP_SYNTH);
         pane_pops_frame();
 
@@ -8323,7 +8323,7 @@ int selftest(void)
         ws.splitL = 0.30f;
         layout();
         frame();
-        check(synth_content_h > 300 && synth_knob_count == 31,
+        check(synth_content_h > 300 && synth_knob_count == 42,
               "a narrow dock wraps the sections and scrolls instead of clipping them");
         ws = keepws;
         ws_sync();

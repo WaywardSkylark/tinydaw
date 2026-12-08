@@ -234,8 +234,8 @@ static void knob_drag_run(void)
 
 /* ---- the sections */
 
-enum { SG_NONE, SG_WAVE, SG_FILTER, SG_ADSR };
-typedef struct { const char *title; int n, cols, graph; Knob k[6]; } SynthSection;
+enum { SG_NONE, SG_WAVE, SG_FILTER, SG_ADSR, SG_LFO };
+typedef struct { const char *title; int n, cols, graph, mod, midx; Knob k[6]; } SynthSection;
 #define KN(name, field, lo, hi, def, kind, log) \
     {name, &p->field, NULL, lo, hi, def, log, kind, NULL, NULL, 0, {0, 0, 0, 0}}
 #define KNI(name, field, lo, hi, def, kind, log) \
@@ -253,7 +253,7 @@ static int filter_at(int v)
 
 static void sections_build(SynthSection *s, SynthPatch *p, SynthSound *sound)
 {
-    memset(s, 0, sizeof(SynthSection) * 10);
+    memset(s, 0, sizeof(SynthSection) * 13);
     s[0].title = "OSC 1";
     s[0].n = 5;
     s[0].k[0] = (Knob)KNC("Wave", wave, 0, 3, SW_SAW, WAVES, 4, NULL);
@@ -290,11 +290,33 @@ static void sections_build(SynthSection *s, SynthPatch *p, SynthSound *sound)
     s[5].k[1] = (Knob)KN("Decay", decay, 0, 5, 0.4, KV_MS, 0);
     s[5].k[2] = (Knob)KN("Sustain", sustain, 0, 1, 0.7, KV_PCT, 0);
     s[5].k[3] = (Knob)KN("Release", release, 0, 5, 0.25, KV_MS, 0);
-    s[6].title = "LFO";
+    s[6].title = "VIBRATO / WOBBLE";
     s[6].n = 3;
     s[6].k[0] = (Knob)KN("Rate", lfo_hz, 0.05, 20, 4, KV_HZ, 1);
     s[6].k[1] = (Knob)KN("Vibrato", vibrato, 0, 100, 0, KV_CENTS, 0);
     s[6].k[2] = (Knob)KN("Wobble", wobble, 0, 8, 0, KV_OCT, 0);
+    s[10].title = "LFO 1";
+    s[10].n = 3;
+    s[10].mod = 1;
+    s[10].midx = 0;
+    s[10].k[0] = (Knob){.name = "Rate", .dv = &p->lfo[0].rate, .lo = 0.05, .hi = 20, .def = 4, .kind = KV_HZ, .log = 1};
+    s[10].k[1] = (Knob)KN("Depth", lfo[0].depth, 0, 1, 0, KV_PCT, 0);
+    s[10].k[2] = (Knob)KN("Fade", lfo[0].fade, 0, 5, 0, KV_MS, 0);
+    s[11].title = "LFO 2";
+    s[11].n = 3;
+    s[11].mod = 1;
+    s[11].midx = 1;
+    s[11].k[0] = (Knob){.name = "Rate", .dv = &p->lfo[1].rate, .lo = 0.05, .hi = 20, .def = 4, .kind = KV_HZ, .log = 1};
+    s[11].k[1] = (Knob)KN("Depth", lfo[1].depth, 0, 1, 0, KV_PCT, 0);
+    s[11].k[2] = (Knob)KN("Fade", lfo[1].fade, 0, 5, 0, KV_MS, 0);
+    s[12].title = "MOD ENV";
+    s[12].n = 5;
+    s[12].mod = 2;
+    s[12].k[0] = (Knob)KN("Attack", modenv.attack, 0, 5, 0.01, KV_MS, 0);
+    s[12].k[1] = (Knob)KN("Decay", modenv.decay, 0, 5, 0.3, KV_MS, 0);
+    s[12].k[2] = (Knob)KN("Sustain", modenv.sustain, 0, 1, 0.5, KV_PCT, 0);
+    s[12].k[3] = (Knob)KN("Release", modenv.release, 0, 5, 0.3, KV_MS, 0);
+    s[12].k[4] = (Knob)KN("Amount", modenv.amount, -8, 8, 0, KV_NUM, 0);
     s[7].title = "PITCH";
     s[7].n = 2;
     s[7].k[0] = (Knob)KN("Drop", pitch_drop, -48, 48, 0, KV_SEMI, 0);
@@ -307,8 +329,9 @@ static void sections_build(SynthSection *s, SynthPatch *p, SynthSound *sound)
     s[9].n = 1;
     s[9].k[0] = (Knob){.name = "Volume", .dv = &sound->volume, .lo = 0, .hi = 1, .def = 0.8, .kind = KV_PCT};
     /* every section is two rows of cells, so a row of sections is one even strip like a hardware panel */
-    static const int COLS[10] = {3, 2, 2, 2, 3, 3, 2, 1, 1, 1};
-    for (int i = 0; i < 10; i++) s[i].cols = COLS[i];
+    static const int COLS[13] = {3, 2, 2, 2, 3, 3, 2, 1, 1, 1, 3, 3, 3};
+    for (int i = 0; i < 13; i++) s[i].cols = COLS[i];
+    s[10].graph = s[11].graph = SG_LFO;
     s[0].graph = SG_WAVE;
     s[4].graph = SG_FILTER;
     s[5].graph = SG_ADSR;
@@ -376,6 +399,121 @@ static void draw_filter(SDL_Rect r, const SynthPatch *p)
     }
 }
 
+static const char *const MOD_TARGET_NAMES[] = {"Off", "Pitch", "Cutoff", "Pulse width", "Volume", "Pan", "FM amount"};
+static const char *const LFO_SHAPE_NAMES[] = {"Sine", "Triangle", "Saw", "Square", "S & H"};
+
+static double lfo_shape_value(int shape, double ph)
+{
+    switch (shape) {
+    case LFO_SHAPE_TRI: return 1 - 4 * fabs(ph - 0.5);
+    case LFO_SHAPE_SAW: return 2 * ph - 1;
+    case LFO_SHAPE_SQUARE: return ph < 0.5 ? 1 : -1;
+    case LFO_SHAPE_SH: return 0;
+    default: return sin(2 * 3.14159265358979323846 * ph);
+    }
+}
+
+static void draw_lfo_shape(SDL_Rect r, const SynthLfo *l)
+{
+    fill(r, PANEL3);
+    int px = r.x, py = r.y + r.h / 2;
+    for (int i = 0; i <= r.w - 2; i++) {
+        double ph = (double)i / (r.w - 2);
+        double y = lfo_shape_value(l->shape, ph);
+        int yy = r.y + 2 + (int)lround((1 - y) * 0.5 * (r.h - 4));
+        if (i) line(px, py, r.x + i, yy, ACCENT);
+        px = r.x + i;
+        py = yy;
+    }
+    outline(r, LINE);
+}
+
+static void mod_dropdown(SDL_Rect r, const char *prefix, const char *const *names, int n, int *v)
+{
+    int tmp = *v;
+    if (dropdown(r, prefix, names, n, &tmp, 0)) {
+        LOCK();
+        *v = tmp;
+        UNLOCK();
+    }
+}
+static void mod_target_dropdown(SDL_Rect r, SynthLfo *l)
+{
+    int tmp = l->target;
+    if (dropdown(r, "Target: ", MOD_TARGET_NAMES, LFO_TARGETS, &tmp, 0)) {
+        LOCK();
+        int was = l->target;
+        l->target = tmp;
+        if (was == LFO_TARGET_OFF && tmp != LFO_TARGET_OFF) {
+            if (l->rate <= 0) l->rate = 4;
+            if (l->depth <= 0) l->depth = 1;
+        }
+        UNLOCK();
+    }
+}
+
+static void mod_env_target_dropdown(SDL_Rect r, SynthModEnv *m)
+{
+    int tmp = m->target;
+    if (dropdown(r, "Target: ", MOD_TARGET_NAMES, LFO_TARGETS, &tmp, 0)) {
+        LOCK();
+        int was = m->target;
+        m->target = tmp;
+        if (was == LFO_TARGET_OFF && tmp != LFO_TARGET_OFF) {
+            if (m->amount == 0) m->amount = 1;
+            if (m->attack <= 0) m->attack = 0.01;
+            if (m->decay <= 0) m->decay = 0.3;
+            if (m->sustain <= 0) m->sustain = 0.5;
+            if (m->release <= 0) m->release = 0.3;
+        }
+        UNLOCK();
+    }
+}
+
+static void draw_mod_section(SynthSection *s, SDL_Rect r, SynthPatch *p)
+{
+    int x = r.x + 4, w = r.w - 8, y = r.y + 26;
+    if (s->mod == 1) {
+        SynthLfo *l = &p->lfo[s->midx];
+        mod_target_dropdown((SDL_Rect){x, y, w, 24}, l);
+        y += 28;
+        int hw = (w - 4) / 2;
+        mod_dropdown((SDL_Rect){x, y, hw, 24}, "", LFO_SHAPE_NAMES, LFO_SHAPES, &l->shape);
+        if (button((SDL_Rect){x + hw + 4, y, w - hw - 4, 24}, l->sync ? "Sync: on" : "Sync: free", l->sync)) {
+            LOCK();
+            l->sync = !l->sync;
+            UNLOCK();
+        }
+        y += 28;
+        mod_dropdown((SDL_Rect){x, y, hw, 24}, "", SYNTH_LFO_DIV_NAMES, LFO_DIVS, &l->div);
+        if (button((SDL_Rect){x + hw + 4, y, w - hw - 4, 24},
+                   l->retrigger ? "Retrigger: on" : "Retrigger: off", l->retrigger)) {
+            LOCK();
+            l->retrigger = !l->retrigger;
+            UNLOCK();
+        }
+        y += 30;
+    } else {
+        SynthModEnv *m = &p->modenv;
+        mod_env_target_dropdown((SDL_Rect){x, y, w, 24}, m);
+        y += 28;
+        if (button((SDL_Rect){x, y, w, 24}, m->bipolar ? "Bipolar: on" : "Bipolar: off", m->bipolar)) {
+            LOCK();
+            m->bipolar = !m->bipolar;
+            UNLOCK();
+        }
+        y += 30;
+    }
+    int cols = s->cols, x0 = r.x + (r.w - cols * SYNTH_CELL_W) / 2;
+    for (int i = 0; i < s->n; i++) {
+        int col = i % cols, row = i / cols;
+        SDL_Rect cell = {x0 + col * SYNTH_CELL_W, y + row * SYNTH_CELL_H, SYNTH_CELL_W, SYNTH_CELL_H};
+        knob_input(nknobs, &s->k[i], cell);
+        knob_draw(&s->k[i], cell, nknobs);
+    }
+    if (s->mod == 1) draw_lfo_shape((SDL_Rect){r.x + r.w - 52, r.y + 3, 46, 16}, &p->lfo[s->midx]);
+}
+
 static int section_width(const SynthSection *s)
 {
     int w = 12 + s->cols * SYNTH_CELL_W;
@@ -384,7 +522,8 @@ static int section_width(const SynthSection *s)
 
 static int section_height(const SynthSection *s)
 {
-    (void)s;
+    if (s->mod == 1) return 26 + 82 + SYNTH_CELL_H + 8;
+    if (s->mod == 2) return 26 + 58 + 2 * SYNTH_CELL_H + 8;
     return 24 + 2 * SYNTH_CELL_H + 6;
 }
 
@@ -394,6 +533,7 @@ static void section_draw(SynthSection *s, SDL_Rect r, SynthPatch *patch)
     fill((SDL_Rect){r.x, r.y, r.w, 22}, PANEL3);     /* a title band, as on a hardware panel */
     outline(r, LINE);
     text(r.x + 8, r.y + 4, s->title, ACCENT);
+    if (s->mod) { draw_mod_section(s, r, patch); return; }
     int cols = s->cols, x0 = r.x + (r.w - cols * SYNTH_CELL_W) / 2;
     for (int i = 0; i < s->n; i++) {
         int col = i % cols, row = i / cols;
@@ -926,13 +1066,13 @@ void synth_pane(void)
         }
         synth_content_h = MACROS * row + 4;
     } else {
-        SynthSection sec[10];
+        SynthSection sec[13];
         SynthPatch *pat = &snd->patch;
         sections_build(sec, pat, snd);
         (void)filter_at;
         int sy = body_top - synth_scroll, sx = x, row_h = 0;
         int avail = pane.w - 40;
-        for (int i = 0; i < 10; i++) {
+        for (int i = 0; i < 13; i++) {
             int sw = section_width(&sec[i]), sh = section_height(&sec[i]);
             if (sx > x && sx + sw > x + avail) {
                 sx = x;

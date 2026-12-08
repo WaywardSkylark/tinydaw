@@ -753,8 +753,19 @@ int main(int argc, char **argv)
             my = cy + 60;
         }
         if (getenv("TINYDAW_SHOT_CONSOLE")) {    /* the mixing console window */
+            int add_tracks = getenv("TINYDAW_SHOT_CONSOLE_TRACKS") ? atoi(getenv("TINYDAW_SHOT_CONSOLE_TRACKS")) : 0;
+            LOCK();
+            while (P.ntracks < add_tracks && project_add_track(&P, "Track") >= 0) {}
+            UNLOCK();
+            if (add_tracks > 0 && P.ntracks > 0) sel_track = P.ntracks - 1;
             mixwin_open();
             if (pops[POP_MIXER].win) {
+                int cw = 0, ch = 0;
+                if (getenv("TINYDAW_SHOT_CONSOLE_SIZE") &&
+                    sscanf(getenv("TINYDAW_SHOT_CONSOLE_SIZE"), "%dx%d", &cw, &ch) == 2 && cw > 0 && ch > 0) {
+                    SDL_SetWindowSize(pops[POP_MIXER].win, cw, ch);
+                    SDL_RenderSetLogicalSize(pops[POP_MIXER].ren, cw, ch);
+                }
                 for (int t = 0; t < P.ntracks; t++) track_meter[t].level = track_meter[t].peak = 0.3f + 0.05f * t;
                 P.tracks[1].comp_on = 1;
                 P.tracks[4].width = 1.6f;
@@ -764,6 +775,28 @@ int main(int argc, char **argv)
                 ren = pops[POP_MIXER].ren;
                 logical_size(ren, &ew, &eh);
                 SDL_GetRendererOutputSize(ren, &ow, &oh);
+                if (cw > 0 && ch > 0) {          /* a real 1600px console, not a window-sized crop */
+                    SDL_Texture *ct = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, cw, ch);
+                    int ok = ct != NULL;
+                    if (ct) {
+                        SDL_SetRenderTarget(ren, ct);
+                        SDL_SetRenderDrawColor(ren, BG.r, BG.g, BG.b, 255);
+                        SDL_RenderClear(ren);
+                        W = cw;
+                        H = ch;
+                        console_draw();
+                        SDL_Surface *es = SDL_CreateRGBSurfaceWithFormat(0, cw, ch, 32, SDL_PIXELFORMAT_ARGB8888);
+                        ok = ok && es && SDL_RenderReadPixels(ren, NULL, SDL_PIXELFORMAT_ARGB8888, es->pixels, es->pitch) == 0;
+                        if (es) { ok = ok && SDL_SaveBMP(es, shot) == 0; SDL_FreeSurface(es); }
+                        SDL_SetRenderTarget(ren, NULL);
+                        SDL_DestroyTexture(ct);
+                    }
+                    ren = m;
+                    W = sw;
+                    H = sh;
+                    SDL_Quit();
+                    return ok ? 0 : 1;
+                }
                 W = ew;
                 H = eh;
                 console_draw();

@@ -572,9 +572,11 @@ it opens in its own window you can put anywhere, even another screen, and keeps 
 (Off / Glue / Loud, how hard it is working, the loudness and the master fader) on screen whatever
 page it is on. Its pages are:
 
-- **Channels**: a wide strip a track, side by side, with EQ, compressor, width and sends labelled,
+- **Channels**: a strip per track, side by side, with EQ, compressor, width and sends labelled,
   pan, a tall fader and meter, mute and solo, and an **FX** button to open that channel's whole rack;
-  a strip a bus after them.
+  a strip per bus after them. Strips shrink to 128 px; when tracks and buses still do not fit, the
+  bar along the bottom scrolls them (mouse wheel, or Shift+wheel) and a newly selected track scrolls
+  into view. The header says so rather than promising that every strip is on screen at once.
 - **Buses**: every bus, and the selected bus's level, pan, mute, sends and effect rack.
 - **Racks**: the target track's whole channel (strip, instrument, output, rack and macros) with room
   for every knob. It is the Mixer's Track page, in the bigger window.

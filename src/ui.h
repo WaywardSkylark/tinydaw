@@ -602,7 +602,9 @@ enum {
 
 /* the console's own pages: strips, buses, the complete channel (rack included), and shared effects */
 enum { CONSOLE_CHANNELS, CONSOLE_BUSES, CONSOLE_RACKS, CONSOLE_EFFECTS, CONSOLE_PAGES };
-extern int console_page, console_strip_w, console_content_h;
+extern int console_page, console_strip_w, console_content_h, console_scroll_max;
+extern SDL_Rect console_scrollbar_r, console_scroll_thumb_r;
+extern SDL_Rect console_track_r[MAX_TRACKS], console_bus_r[MAX_BUSES];
 extern SDL_Rect console_master_r;
 
 extern SDL_Rect cb_box;

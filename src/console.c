@@ -363,6 +363,10 @@ int console_strip_w = 136;              /* a strip is wide enough for labels and
 int console_content_h;
 SDL_Rect console_master_r;
 int console_scroll;                    /* channels page: horizontal */
+int console_scroll_max;
+static int console_last_sel = -2;
+SDL_Rect console_scrollbar_r, console_scroll_thumb_r;
+SDL_Rect console_track_r[MAX_TRACKS], console_bus_r[MAX_BUSES];
 static int console_page_scroll[CONSOLE_PAGES];
 
 /* One channel strip: name and its Rack button, EQ, compressor, width and sends, pan, a tall fader
@@ -540,7 +544,7 @@ void master_strip(SDL_Rect r)
 static const char *console_about(int page)
 {
     switch (page) {
-    case CONSOLE_CHANNELS: return "A wide strip for every track and bus, with the master always on the right.";
+    case CONSOLE_CHANNELS: return "A strip for every track and bus, with the master on the right. Scroll for the rest.";
     case CONSOLE_BUSES: return "Every bus, and the selected bus's level, pan, sends and rack, with room to read.";
     case CONSOLE_RACKS: return "The target track in full: strip, instrument, output, rack and macros.";
     case CONSOLE_EFFECTS: return "The delay, reverb, sidechain and master, shared by every track.";
@@ -572,24 +576,40 @@ void console_draw(void)
     int mw = console_strip_w + 18, h = H - top - 12;
     console_master_r = (SDL_Rect){W - mw - 10, top, mw, h};
     if (console_page == CONSOLE_CHANNELS) {
-        int sw = console_strip_w, gap = 8;
-        int avail = W - mw - 3 * gap - 24, total = (P.ntracks + P.nbuses) * (sw + gap);
-        int maxs = total - avail > 0 ? total - avail : 0;
-        if (wheel_y && my > top && my < top + 22 + font_h) {   /* the wheel over the names scrolls the strips */
-            console_scroll -= wheel_y * (sw + gap);
-            wheel_y = 0;
+        int gap = 8, n = P.ntracks + P.nbuses;
+        int sw = console_strip_w;
+        if (n > 0) {                             /* shrink before scrolling; 96 px is still usable */
+            int room = (W - 42 - 3 * gap - n * gap) / (n + 1);
+            if (room > 136) room = 136;
+            if (room < 128) room = 128;
+            sw = room;
         }
-        if (wheel_x) {
-            console_scroll -= wheel_x * (sw + gap);
-            wheel_x = 0;
+        console_strip_w = sw;
+        mw = sw + 18;
+        console_master_r = (SDL_Rect){W - mw - 10, top, mw, h};
+        int avail = W - mw - 3 * gap - 24, total = n * (sw + gap);
+        int maxs = total > avail ? total - avail : 0;
+        if ((wheel_y || wheel_x) && my > top && my < H - 12) {   /* wheel anywhere over the strips */
+            int d = wheel_y ? wheel_y : wheel_x;
+            console_scroll -= d * (sw + gap);
+            wheel_y = wheel_x = 0;
         }
         console_scroll = console_scroll < 0 ? 0 : console_scroll > maxs ? maxs : console_scroll;
+        if (sel_track >= 0 && sel_track < P.ntracks && sel_track != console_last_sel) {
+            int sx = 14 + sel_track * (sw + gap);               /* a new selection scrolls into view */
+            if (sx - console_scroll < 14) console_scroll = sx - 14;
+            if (sx + sw - console_scroll > 14 + avail) console_scroll = sx + sw - 14 - avail;
+            console_scroll = console_scroll < 0 ? 0 : console_scroll > maxs ? maxs : console_scroll;
+            console_last_sel = sel_track;
+        }
+        console_scroll_max = maxs;
         SDL_Rect area = {14, top, avail, h};
         MixTarget tg;
         mix_target(&tg);
         SDL_RenderSetClipRect(ren, &area);
         for (int t = 0; t < P.ntracks; t++) {
             SDL_Rect r = {14 + t * (sw + gap) - console_scroll, top, sw, h};
+            console_track_r[t] = r;
             if (r.x + r.w < area.x || r.x > area.x + area.w) continue;
             int savedp = lpress;                 /* strips scrolled out of view take no clicks */
             if (mx < area.x || mx >= area.x + area.w) lpress = 0;
@@ -598,6 +618,7 @@ void console_draw(void)
         }
         for (int b = 0; b < P.nbuses; b++) {     /* the buses, after the tracks */
             SDL_Rect r = {14 + (P.ntracks + b) * (sw + gap) - console_scroll, top, sw, h};
+            console_bus_r[b] = r;
             if (r.x + r.w < area.x || r.x > area.x + area.w) continue;
             int savedp = lpress;
             if (mx < area.x || mx >= area.x + area.w) lpress = 0;
@@ -605,10 +626,15 @@ void console_draw(void)
             if (mx < area.x || mx >= area.x + area.w) lpress = savedp;
         }
         SDL_RenderSetClipRect(ren, NULL);
-        if (maxs > 0) {                          /* a scrollbar under the strips */
-            int bw = area.w * area.w / total, bx = area.x + (int)((long)(area.w - bw) * console_scroll / maxs);
-            fill((SDL_Rect){area.x, H - 8, area.w, 4}, PANEL3);
-            fill((SDL_Rect){bx, H - 8, bw, 4}, DIM);
+        console_scrollbar_r = (SDL_Rect){area.x, H - 14, area.w, 8};
+        console_scroll_thumb_r = (SDL_Rect){0, 0, 0, 0};
+        if (maxs > 0 && total > 0) {             /* a visible horizontal scrollbar */
+            int bw = (int)((long)area.w * area.w / total);
+            if (bw < 24) bw = 24;
+            int bx = area.x + (int)((long)(area.w - bw) * console_scroll / maxs);
+            fill(console_scrollbar_r, PANEL3);
+            console_scroll_thumb_r = (SDL_Rect){bx, H - 14, bw, 8};
+            fill(console_scroll_thumb_r, ACCENT);
         }
         console_content_h = h;
     } else {

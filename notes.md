@@ -16,6 +16,14 @@ way they are.
   **New from style** and puts the primary action beside it in the same row. `drum_from_grid()` keeps
   Create's edited grid (not just the style) when it creates the pattern.
 
+- **Part 2, console fit.** `console_draw` computes a strip width from the window and the number of
+  tracks+buses: at most 136, at least 128, and writes `console_strip_w`. If that still overflows it
+  keeps a visible horizontal scrollbar (`console_scrollbar_r`/thumb) and the wheel over the strip
+  area scrolls; Shift+wheel uses the same axis. A change of `sel_track` scrolls that channel into
+  view once (`console_last_sel`), so the wheel is not pulled back every frame. `console_track_r[]`/
+  `console_bus_r[]` expose the strip rects for the test, and the Channels header now says “Scroll
+  for the rest” instead of promising every strip.
+
 ## 0.12.0 (released 2026-12-07)
 
 ### 2026-12-07: Pads dock, Use wording, track menu, session start, examples

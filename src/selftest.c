@@ -3975,13 +3975,42 @@ int selftest(void)
                              console_master_r.y + console_master_r.h <= H;
             }
             check(master_ok, "Channels, Buses, Racks and Effects all keep the master strip on screen");
-            check(console_strip_w >= 120, "a console strip is wider than the old 96, with room for its labels");
+            check(console_strip_w >= 128, "a console strip shrinks to a sensible minimum before scrolling");
             console_page = CONSOLE_RACKS;
             console_draw();
             check(console_content_h > 600, "the Racks page draws the whole channel, with room for its rack");
             console_page = CONSOLE_BUSES;
             console_draw();
             check(console_content_h > 200, "the Buses page draws every bus and the selected bus's controls");
+            /* 16 tracks at the 1080px console: shrink, scroll, and bring the selected track into view */
+            new_project();
+            while (P.ntracks < 16 && project_add_track(&P, "Track") >= 0) {}
+            console_page = CONSOLE_CHANNELS;
+            sel_track = 15;
+            console_scroll = 0;
+            console_draw();
+            int track_seen = console_track_r[15].x >= 14 && console_track_r[15].x + console_track_r[15].w <= console_master_r.x;
+            check(P.ntracks == 16 && console_strip_w >= 128 && console_scroll_max > 0 &&
+                      console_scroll_thumb_r.w > 0 && console_scroll_thumb_r.h > 0 && track_seen,
+                  "the 16-track console shrinks, scrolls and shows the selected track");
+            sel_track = 0;
+            console_draw();                       /* settle the selection view */
+            console_scroll = console_scroll_max;
+            console_draw();
+            int bus_seen = P.nbuses > 0 && console_bus_r[P.nbuses - 1].x + console_bus_r[P.nbuses - 1].w <= console_master_r.x;
+            check(bus_seen, "the horizontal scrollbar reaches the last bus");
+            int w0 = W, h0 = H;
+            W = 1600;
+            H = 900;
+            sel_track = 15;
+            console_scroll = 0;
+            console_draw();
+            int full_seen = console_track_r[15].x >= 14 && console_track_r[15].x + console_track_r[15].w <= console_master_r.x &&
+                            console_master_r.x + console_master_r.w <= W;
+            check(full_seen && console_strip_w >= 128 && console_master_r.h > 500,
+                  "the console also fits the selected track and master at full screen");
+            W = w0;
+            H = h0;
             pop_close(POP_MIXER);
         }
         mixer_smart = 1;

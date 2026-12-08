@@ -4002,6 +4002,17 @@ int selftest(void)
             console_draw();
             int bus_seen = P.nbuses > 0 && console_bus_r[P.nbuses - 1].x + console_bus_r[P.nbuses - 1].w <= console_master_r.x;
             check(bus_seen, "the horizontal scrollbar reaches the last bus");
+            sel_track = 0;
+            console_scroll = 0;
+            console_draw();
+            int sx = console_scrollbar_r.x + console_scrollbar_r.w - 2;
+            int sy = console_scrollbar_r.y + console_scrollbar_r.h / 2;
+            sim(sx, sy, 1, 0, 0, 0);
+            console_draw();
+            sim(sx, sy, 0, 1, 0, 0);
+            console_draw();
+            check(console_scroll == console_scroll_max,
+                  "dragging the console scrollbar to its right end reaches the end");
             int w0 = W, h0 = H;
             W = 1600;
             H = 900;

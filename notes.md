@@ -19,8 +19,9 @@ way they are.
 - **Part 2, console fit.** `console_draw` computes a strip width from the window and the number of
   tracks+buses: at most 136, at least 128, and writes `console_strip_w`. If that still overflows it
   keeps a visible horizontal scrollbar (`console_scrollbar_r`/thumb) and the wheel over the strip
-  area scrolls; Shift+wheel uses the same axis. A change of `sel_track` scrolls that channel into
-  view once (`console_last_sel`), so the wheel is not pulled back every frame. `console_track_r[]`/
+  area scrolls; Shift+wheel uses the same axis. The scrollbar thumb can be dragged. A change of
+  `sel_track` scrolls that channel into view once (`console_last_sel`), so the wheel is not pulled
+  back every frame. `console_track_r[]`/
   `console_bus_r[]` expose the strip rects for the test, and the Channels header now says “Scroll
   for the rest” instead of promising every strip.
 

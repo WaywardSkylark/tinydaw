@@ -755,7 +755,11 @@ int main(int argc, char **argv)
         if (getenv("TINYDAW_SHOT_CONSOLE")) {    /* the mixing console window */
             int add_tracks = getenv("TINYDAW_SHOT_CONSOLE_TRACKS") ? atoi(getenv("TINYDAW_SHOT_CONSOLE_TRACKS")) : 0;
             LOCK();
-            while (P.ntracks < add_tracks && project_add_track(&P, "Track") >= 0) {}
+            while (P.ntracks < add_tracks) {
+                char tn[32];
+                snprintf(tn, sizeof tn, "Track %d", P.ntracks + 1);
+                if (project_add_track(&P, tn) < 0) break;
+            }
             UNLOCK();
             if (add_tracks > 0 && P.ntracks > 0) sel_track = P.ntracks - 1;
             mixwin_open();

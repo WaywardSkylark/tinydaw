@@ -379,7 +379,7 @@ void mix_strip(SDL_Rect r, int t, int target)
     fill(r, sel_track == t ? tone(PANEL2, 1.12f) : PANEL2);
     outline(r, is_target ? ACCENT : LINE);
     fill((SDL_Rect){r.x, r.y, r.w, 4}, TRACK_COL[t]);
-    int fxw = 46;
+    int fxw = 38;                           /* leave room for the track number beside FX */
     SDL_Rect name = {r.x + 4, r.y + 6, r.w - 8 - fxw - 4, font_h + 6};
     text_clip(name, r.x + 6, r.y + 7, tr->name, sel_track == t || is_target ? HEAD : TEXT);
     if (is_target) text(r.x + 6, r.y + 7 + font_h + 2, "target", ACCENT);

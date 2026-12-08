@@ -2378,7 +2378,7 @@ void file_menu(void)
         {"Follow the playhead", "Shift+F", M_FOLLOW, 0},
         {"Import a MIDI file...", NULL, M_MIDIIN, 0},
         {"Export MIDI...", NULL, M_MIDIOUT, 0},
-        {"Export", "Ctrl+E", M_EXPORT, 0},
+        {"Export...", "Ctrl+E", M_EXPORT, 0},
         {"VIEW", NULL, -1, 1},
         {"Full-screen show", "F11", M_SHOW, 0},
         {"Workspace: Compose", "Ctrl+Alt+1", M_WS_COMPOSE, 0},

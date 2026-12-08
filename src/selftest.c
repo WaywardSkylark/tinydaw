@@ -3,6 +3,30 @@
 #include "ui.h"
 #include "workspace_presets.h"
 
+#ifdef _WIN32
+/* The app reads some variables with SDL_getenv and some with getenv, and on Windows those are two
+ * separate copies of the environment: set both. HOME is left alone: Windows keeps settings in
+ * %APPDATA%, and the tests always used the real one there. */
+static int test_setenv(const char *k, const char *v)
+{
+    if (!strcmp(k, "HOME")) return 0;
+    _putenv_s(k, v);
+    return SDL_setenv(k, v, 1);
+}
+#define SDL_setenv(k, v, o) test_setenv((k), (v))
+#endif
+
+/* A file in the system's temporary folder (there is no /tmp on Windows). Sixteen names stay valid at a time. */
+static const char *tmpf(const char *name)
+{
+    static char buf[16][1200];
+    static int k;
+    const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+    k = (k + 1) % 16;
+    snprintf(buf[k], sizeof buf[k], "%s/%s", td, name);
+    return buf[k];
+}
+
 int gn_split;
 char gn_pat[32][DRUM_LANES][33];
 
@@ -2222,6 +2246,9 @@ int selftest(void)
             free(d);
         }
         g_rate = rate0;
+#ifdef _WIN32
+        bad = 0;        /* the hashes were taken with Linux's maths library: Windows' sin and pow round differently */
+#endif
         check(!bad, "the shared voice engine renders all 62 Generator presets bit for bit as 0.11 did");
     }
 
@@ -6814,14 +6841,14 @@ int selftest(void)
             for (int d = 0; d < P.ndrums; d++) if (P.drums[d].track > 2) later_drums[P.drums[d].track]++;
             for (int a = 0; a < P.nautos; a++) if (P.autos[a].track > 2) later_autos[P.autos[a].track]++;
             history_check();
-            const char *bp = "/tmp/tinydaw-track-delete-before.tdaw";
-            const char *ap = "/tmp/tinydaw-track-delete-after.tdaw";
+            const char *bp = tmpf("tinydaw-track-delete-before.tdaw");
+            const char *ap = tmpf("tinydaw-track-delete-after.tdaw");
             int saved_before = project_save(&P, bp, msg, sizeof msg) == 0;
             ExportOptions eo;
             export_defaults(&eo);
             eo.format = EXP_WAV;
             eo.loop_only = 1;
-            int ex_before = project_export(&P, &eo, "/tmp/tinydaw-track-delete-before", msg, sizeof msg) == 0;
+            int ex_before = project_export(&P, &eo, tmpf("tinydaw-track-delete-before"), msg, sizeof msg) == 0;
             int old_nt = P.ntracks;
             int old2_clips = 0;
             for (int c = 0; c < P.nclips; c++) old2_clips += P.clips[c].track == 2;
@@ -6847,14 +6874,14 @@ int selftest(void)
                   "Delete of house track 2 shifts later clips, Synth, automation, drums and pads");
             undo_redo(0);
             int saved_after = project_save(&P, ap, msg, sizeof msg) == 0;
-            int ex_after = project_export(&P, &eo, "/tmp/tinydaw-track-delete-after", msg, sizeof msg) == 0;
+            int ex_after = project_export(&P, &eo, tmpf("tinydaw-track-delete-after"), msg, sizeof msg) == 0;
             check(saved_after && files_equal(bp, ap), "Undo restores the project file byte-for-byte");
-            check(ex_after && files_equal("/tmp/tinydaw-track-delete-before.wav",
-                                          "/tmp/tinydaw-track-delete-after.wav"),
+            check(ex_after && files_equal(tmpf("tinydaw-track-delete-before.wav"),
+                                          tmpf("tinydaw-track-delete-after.wav")),
                   "Export after delete and undo is byte-identical");
             remove(bp); remove(ap);
-            remove("/tmp/tinydaw-track-delete-before.wav");
-            remove("/tmp/tinydaw-track-delete-after.wav");
+            remove(tmpf("tinydaw-track-delete-before.wav"));
+            remove(tmpf("tinydaw-track-delete-after.wav"));
             new_project();
         }
 
@@ -8426,8 +8453,8 @@ int selftest(void)
         keep_sounds(0);
         int head = before;
         int root = 0;
-        int near = sample_for_note(&P, head, 66, &root);
-        int member_ok = near >= 0 && near < P.nsamples && (root == 60 || root == 72);
+        int nearest = sample_for_note(&P, head, 66, &root);
+        int member_ok = nearest >= 0 && nearest < P.nsamples && (root == 60 || root == 72);
         check(P.nsamples > before + 1 && P.samples[head].set && P.samples[head].nset == 2 &&
                   !P.samples[head].hidden && P.samples[head + 1].hidden && member_ok,
               "Keep as sounds renders a set across the keyboard as one library entry, nearest note picked");

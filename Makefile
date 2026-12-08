@@ -98,6 +98,7 @@ clean:
 .PHONY: clean
 
 # ---- Windows, cross-compiled with llvm-mingw against MSYS2's libraries (see win/README.md)
+# The 8 MB stack: the self-test is one function with about 1 MB of locals, and Windows gives 1 MB by default.
 LLVM_MINGW ?= $(HOME)/.local/opt/llvm-mingw
 WINCC     = $(LLVM_MINGW)/bin/x86_64-w64-mingw32-clang
 WINRC     = $(LLVM_MINGW)/bin/x86_64-w64-mingw32-windres
@@ -134,7 +135,7 @@ win/build/tinydaw.exe: $(SRC) $(HDR) src/compat.h VERSION win/tinydaw.rc win/tin
 	$(WINRC) -I win -DVER_STR='\"$(VERSION)\"' -DVER_MAJ=$(word 1,$(VERNUM)) -DVER_MIN=$(word 2,$(VERNUM)) \
 	    -DVER_PAT=$(word 3,$(VERNUM)) win/tinydaw.rc -O coff -o win/build/resources.o
 	$(WINCC) -O2 -std=gnu11 -Wall -Wextra -Ithird_party/clap/include -Ithird_party/vst3 -DTINYDAW_VERSION='"$(VERSION)"' $(shell $(WINPC) --cflags $(WINPKGS)) \
-	    -o $@ $(SRC) win/build/resources.o $(shell $(WINPC) --libs $(WINPKGS)) -lwinmm -lcomdlg32 -ladvapi32 -mwindows
+	    -o $@ $(SRC) win/build/resources.o $(shell $(WINPC) --libs $(WINPKGS)) -lwinmm -lcomdlg32 -ladvapi32 -mwindows -Wl,--stack,8388608
 
 dist-windows: windows
 	python3 -I win/package.py $(VERSION)

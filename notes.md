@@ -24,6 +24,12 @@ way they are.
   `console_bus_r[]` expose the strip rects for the test, and the Channels header now says “Scroll
   for the rest” instead of promising every strip.
 
+- **Part 3, review repairs.** The plain 0.12 leftovers were repaired: `Open console window`, a
+  `SOUNDS` heading with its drag hint as a tooltip, two-line `Computer keyboard` input row, wrapping
+  key descriptions, a shortened GitHub URL, the `Export` menu label, a shorter piano-roll status,
+  and a 32 px Pads tile minimum so all 16 pads fit the default 1280x720 dock. `nav2-report.md` lists
+  every nav-review finding as fixed in 0.12, fixed now, or left for a user design decision.
+
 ## 0.12.0 (released 2026-12-07)
 
 ### 2026-12-07: Pads dock, Use wording, track menu, session start, examples

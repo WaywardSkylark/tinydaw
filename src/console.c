@@ -279,9 +279,9 @@ int levels_tab(int x, int y, int w)
 {
     char buf[48];
     mix_controls |= 1u << MIXCTL_LEVELS_CONSOLE;
-    if (button((SDL_Rect){x, y, w, 28}, pops[POP_MIXER].win ? "The mixing console is open (in its own window)"
-                                                             : "Open the mixing console in its own window", 0))
+    if (button((SDL_Rect){x, y, w, 28}, pops[POP_MIXER].win ? "Console window is open" : "Open console window", 0))
         mixwin_open();
+    tip((SDL_Rect){x, y, w, 28}, "The mixing console: wide strips for every track and bus, in its own window");
     y += 38;
     int narrow = w < 420;                      /* a dock can be narrower than the old fixed pane */
     int nw = narrow ? 70 : 92, panw = narrow ? 0 : 104;

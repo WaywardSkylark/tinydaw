@@ -48,7 +48,7 @@ void roll_open(int c)
     view_start = (double)cl->start / SR - 20 / pps;
     if (view_start < 0) view_start = 0;
     sel_only(c);
-    status("Piano roll: click to add a note, drag to move, drag its end to stretch, right-click deletes. Esc closes");
+    status("Piano roll: click add, drag move, drag end stretch");
 }
 
 /* The top bar's Roll: show the selected note clip, or write a new one on the selected track. */

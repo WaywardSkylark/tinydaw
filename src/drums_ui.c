@@ -618,7 +618,9 @@ int drums_content(int x, int y, int w)
     }
 
     /* sounds to drag in */
-    if (section_begin(x, &y, w, "SOUNDS: DRAG ONTO A ROW OR A STEP")) {
+    int sounds_y = y;
+    if (section_begin(x, &y, w, "SOUNDS")) {
+    tip((SDL_Rect){x, sounds_y, w, font_h + 2}, "Drag a sound onto a row or a step");
     int shown = 0;
     for (int i = 0; i < P.nsamples; i++) {
         const Sample *sm = &P.samples[i];

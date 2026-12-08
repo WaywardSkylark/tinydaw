@@ -1161,6 +1161,9 @@ int selftest(void)
                       pad_rects[15].y + pad_rects[15].h <= pads_dock_y + pads_view_h &&
                       pad_rects[15].x + pad_rects[15].w <= pads_dock_x + pads_dock_w,
                   "the default Pads dock is tall enough for the 4x4 grid");
+            check(pad_rects[15].y + pad_rects[15].h <= pads_dock_y + pads_view_h - 0 &&
+                      pad_rects[15].h >= 30,
+                  "all 16 pads, including the fourth row, are fully visible at 1280x720");
             int lw0 = ws_cell[WS_LEFT].w;
             int sx = ws_split[WS_SP_LEFT].x + 1, sy = ws_cell[WS_LEFT].y + 100;
             sim_drag(sx, sy, sx + 70, sy, 0);
@@ -7657,7 +7660,7 @@ int selftest(void)
             has_draw |= strstr(l, "Draw your music") != NULL;
             has_roll |= strstr(l, "Piano roll") != NULL;
             has_plugins |= !strcmp(l, "Plugins");
-            has_export |= strstr(l, "Export audio") != NULL;
+            has_export |= strstr(l, "Export") != NULL;
             has_save |= !strcmp(l, "Save");
             has_console |= strstr(l, "Mixing console") != NULL;
             has_settings |= !strcmp(l, "Settings");

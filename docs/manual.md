@@ -611,6 +611,8 @@ Drag library sounds onto the pads, press **Fill** from the library, or pick a **
   a MIDI note, or a click.
 - **Modes:** **One-shot** plays to the end, **Hold** plays while you hold it, **Loop** starts and
   stops on each press.
+- **All 16 on screen:** in the default bottom dock at 1280x720 the grid tiles shrink to 32 px so the
+  fourth row is fully visible; the selected pad's settings scroll below it.
 - **Note pads:** a pad can play a note on a track's Synth or instrument plugin instead of a library
   sound. Select the pad and press **Play a note on a track's instrument instead**, then choose the
   **Note** and the **Track**; it plays while held, and recording a take writes its notes into a note

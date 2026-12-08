@@ -2189,12 +2189,10 @@ int settings_content(int x, int y, int w)
             if (kw > w / 2) {                   /* a long shortcut gets its own line */
                 text(x, y, KEYS[i][0], TEXT);
                 y += font_h + 2;
-                text(x + 12, y, KEYS[i][1], DIM);
-                y += font_h + 6;
+                y = wrapped(x + 12, y, w - 12, KEYS[i][1], DIM) + 4;
             } else {
                 text(x, y, KEYS[i][0], TEXT);
-                text_clip((SDL_Rect){x + w / 2, y, w / 2, font_h + 2}, x + w / 2, y, KEYS[i][1], DIM);
-                y += font_h + 7;
+                y = wrapped(x + w / 2, y, w / 2, KEYS[i][1], DIM) + 4;
             }
         }
         y += 6;
@@ -2224,10 +2222,9 @@ int settings_content(int x, int y, int w)
         section_end(&y);
         }
         if (section_begin(x, &y, w, "BUILT WITH")) {
-        text(x, y, "SDL2, SDL2_ttf, libsndfile, libsamplerate,", DIM);
-        text(x, y + font_h + 2, "ALSA (MIDI on Linux), DejaVu fonts.", DIM);
-        y += 2 * font_h + 10;
-        text(x, y, "github.com/WaywardSkylark/tinydaw", TEXT);
+        y = wrapped(x, y, w, "SDL2, SDL2_ttf, libsndfile, libsamplerate, ALSA (MIDI on Linux), DejaVu fonts.", DIM) + 8;
+        text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, "github.com/.../tinydaw", TEXT);
+        tip((SDL_Rect){x, y, w, font_h + 2}, "github.com/WaywardSkylark/tinydaw");
         y += font_h + 10;
         section_end(&y);
         }

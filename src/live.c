@@ -1384,8 +1384,9 @@ int devices_section(int x, int y, int w)
     char buf[160];
     text(x, y, "MIDI INPUT AND INPUT DEVICES", DIM);
     y += font_h + 8;
-    device_row(x, y, w, "Computer keyboard (plays pads)", key_flash, ACCENT);
-    y += font_h + 6;
+    device_row(x, y, w, "Computer keyboard", key_flash, ACCENT);
+    text(x + 16, y + font_h + 2, "plays pads", DIM);
+    y += 2 * font_h + 8;
     if (button((SDL_Rect){x, y, w, 26}, synth_keys ? "Synth keys: on (takes the letter keys)" : "Synth keys: off",
                synth_keys)) {
         synth_keys = !synth_keys;
@@ -1394,8 +1395,7 @@ int devices_section(int x, int y, int w)
                           : "The letter keys are shortcuts again");
     }
     y += 26 + 4;
-    text_clip((SDL_Rect){x + 4, y, w - 4, font_h + 2}, x + 4, y, "Z and Q rows: 24 notes from the track's note", DIM);
-    y += font_h + 6;
+    y = wrapped(x + 4, y, w - 4, "Z and Q rows: 24 notes from the track's note", DIM) + 4;
     for (int i = 0; i < njoys; i++) {
         snprintf(buf, sizeof buf, "%.90s  (%.30s)", joy_name[i][0] ? joy_name[i] : SDL_JoystickName(joys[i]),
                  ctrl_style_name(joy_style[i]));
@@ -1534,7 +1534,7 @@ int pads_content(int x, int y, int w)
     int body_top = pads_dock_y + 12;
     int avail = pads_view_h - (y - body_top) - 18;
     int ph = (avail - 3 * gap) / 4;
-    if (ph < 38) ph = 38;
+    if (ph < 32) ph = 32;                    /* all four rows in the default 1280x720 dock */
     if (ph > 76) ph = 76;
     int grid_top = y + 4;
     y = grid_top;
@@ -2378,7 +2378,7 @@ void file_menu(void)
         {"Follow the playhead", "Shift+F", M_FOLLOW, 0},
         {"Import a MIDI file...", NULL, M_MIDIIN, 0},
         {"Export MIDI...", NULL, M_MIDIOUT, 0},
-        {"Export audio...", "Ctrl+E", M_EXPORT, 0},
+        {"Export", "Ctrl+E", M_EXPORT, 0},
         {"VIEW", NULL, -1, 1},
         {"Full-screen show", "F11", M_SHOW, 0},
         {"Workspace: Compose", "Ctrl+Alt+1", M_WS_COMPOSE, 0},

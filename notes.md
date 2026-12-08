@@ -31,6 +31,19 @@ way they are.
   and a 32 px Pads tile minimum so all 16 pads fit the default 1280x720 dock. `nav2-report.md` lists
   every nav-review finding as fixed in 0.12, fixed now, or left for a user design decision.
 
+### 2026-12-08: Synth modulation (0.13 phase 1)
+
+- Added two configurable LFOs and a Mod envelope to `SynthPatch`, with per-voice phase, retrigger,
+  fade, tempo sync and a single target each (pitch, cutoff, pulse width, volume, pan, FM). The old
+  fixed Vibrato/Wobble path is untouched; new fields default off and `synth_patch_text` writes them
+  only when used. `mod_rate_hz`/`mod_shape`/`mod_env_level` are control-rate in `synth_voice_render`,
+  and live/offline still share `SynthVoice`.
+- The Synth page adds LFO 1, LFO 2 and MOD ENV sections with target/shape/sync/retrigger controls
+  and the existing knob style. Macros and automation do not target the new depth/rate controls: the
+  TP scheme covers track parameters, not SynthPatch fields, and extending it is not a small repair.
+- Tests: each target changes the render, LFO 2, tempo-synced rate, retrigger, Mod envelope,
+  old/new patch text and project save/load; the 62-preset hash and old exports stay unchanged.
+
 ## 0.12.0 (released 2026-12-07)
 
 ### 2026-12-07: Pads dock, Use wording, track menu, session start, examples

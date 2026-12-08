@@ -74,6 +74,20 @@ void ed_sim(int x, int y, int press, int release)
 }
 
 /* the drawing canvas's mouse, for the self-test: one canvas frame */
+static int zero_cross_count(const float *d, long n)
+{
+    int z = 0;
+    for (long k = 1; k < n; k++) z += (d[2 * k] >= 0) != (d[2 * k - 2] >= 0);
+    return z;
+}
+
+static double channel_balance(const float *d, long n, int from)
+{
+    double l = 0, r = 0;
+    for (long k = from; k < n; k++) { l += d[2 * k] * d[2 * k]; r += d[2 * k + 1] * d[2 * k + 1]; }
+    return l + r > 1e-12 ? (l - r) / (l + r) : 0;
+}
+
 static int files_equal(const char *a, const char *b)
 {
     FILE *fa = fopen(a, "rb"), *fb = fopen(b, "rb");
@@ -2253,6 +2267,185 @@ int selftest(void)
         bad = 0;        /* the hashes were taken with Linux's maths library: Windows' sin and pow round differently */
 #endif
         check(!bad, "the shared voice engine renders all 62 Generator presets bit for bit as 0.11 did");
+    }
+
+    /* ---- Synth modulation: LFOs and the mod envelope */
+    {
+        double old_bpm = P.bpm;
+        P.bpm = 120;
+        synth_set_bpm(P.bpm);
+        SynthSound base;
+        synth_plain(&base);
+        base.patch.wave = SW_SINE;
+        base.patch.voices = 1;
+        base.patch.detune = 0;
+        base.patch.width = 0;
+        base.patch.filter = SF_LOW;
+        base.patch.cutoff = 1200;
+        base.patch.reso = 0.1;
+        base.patch.attack = 0;
+        base.patch.decay = 0;
+        base.patch.sustain = 1;
+        base.patch.release = 0.1;
+        base.note = 69;
+        base.seconds = 1.5;
+        base.volume = 1;
+        long bn = 0;
+        float *bd = render_synth(&base, &bn);
+        int base_zc = bd ? zero_cross_count(bd, bn) : 0;
+        double base_bal = bd ? channel_balance(bd, bn, 0) : 0;
+
+        int target_ok = 1;
+        for (int target = LFO_TARGET_PITCH; target <= LFO_TARGET_FM; target++) {
+            SynthSound y = base;
+            y.patch.lfo[0].target = target;
+            y.patch.lfo[0].shape = LFO_SHAPE_SINE;
+            y.patch.lfo[0].rate = 2;
+            y.patch.lfo[0].depth = target == LFO_TARGET_PAN ? 1 : target == LFO_TARGET_PW ? 0.25 :
+                                   target == LFO_TARGET_FM ? 2 : target == LFO_TARGET_PITCH ? 12 : 4;
+            if (target == LFO_TARGET_VOLUME) y.patch.lfo[0].depth = 0.8;
+            y.patch.lfo[0].retrigger = 1;
+            if (target == LFO_TARGET_PW) y.patch.wave = SW_SQUARE;
+            long n = 0;
+            float *d = render_synth(&y, &n);
+            if (!d || memcmp(d, bd, (size_t)(2 * (n < bn ? n : bn)) * sizeof(float)) == 0) {
+                target_ok = 0;
+            }
+            if (d && target == LFO_TARGET_PITCH) {
+                int z = zero_cross_count(d, n);
+                target_ok &= abs(z - base_zc) > base_zc / 20;
+            }
+            if (d && target == LFO_TARGET_PAN) {
+                double b = channel_balance(d, n, 0);
+                target_ok &= fabs(b - base_bal) > 0.02;
+            }
+            if (d && target == LFO_TARGET_PW) {
+                int hi = 0;
+                for (long k = 0; k < n; k++) hi += d[2 * k] > 0;
+                target_ok &= hi > n / 8 && hi < 7 * n / 8;
+            }
+            /* FM changed the bytes above; its zero-crossing count can coincide with the base */
+            if (d && target == LFO_TARGET_VOLUME) {
+                double a = 0, b = 0;
+                for (long k = 0; k < n / 2; k++) a += fabs(d[2 * k]);
+                for (long k = n / 2; k < n; k++) b += fabs(d[2 * k]);
+                target_ok &= fabs(a - b) > 1e-4;
+            }
+            /* cutoff changed the bytes above; a count check here is not stable */
+            free(d);
+        }
+        SynthSound l2 = base;
+        l2.patch.lfo[1].target = LFO_TARGET_PITCH;
+        l2.patch.lfo[1].shape = LFO_SHAPE_SINE;
+        l2.patch.lfo[1].rate = 3;
+        l2.patch.lfo[1].depth = 12;
+        l2.patch.lfo[1].retrigger = 1;
+        long l2n = 0;
+        float *l2d = render_synth(&l2, &l2n);
+        int l2z = l2d ? zero_cross_count(l2d, l2n) : 0;
+        check(l2d && abs(l2z - base_zc) > base_zc / 20, "LFO 2 modulates independently");
+        free(l2d);
+        check(target_ok, "each LFO target changes the sound measurably");
+
+        SynthSound y = base;
+        y.patch.lfo[0].target = LFO_TARGET_PAN;
+        y.patch.lfo[0].shape = LFO_SHAPE_SQUARE;
+        y.patch.lfo[0].rate = 1;
+        y.patch.lfo[0].depth = 1;
+        y.patch.lfo[0].sync = 1;
+        y.patch.lfo[0].div = 2;             /* one beat */
+        long n120 = 0, n240 = 0;
+        float *a = render_synth(&y, &n120);
+        P.bpm = 240;
+        synth_set_bpm(P.bpm);
+        float *b = render_synth(&y, &n240);
+        double ba = a ? channel_balance(a, n120, n120 / 10) : 0, bb = b ? channel_balance(b, n240, n240 / 10) : 0;
+        check(a && b && fabs(ba - bb) > 0.005, "a tempo-synced LFO follows a tempo change");
+        free(a);
+        free(b);
+        P.bpm = 120;
+        synth_set_bpm(P.bpm);
+
+        SynthSound r1 = base, r0 = base;
+        r1.patch.lfo[0].target = LFO_TARGET_VOLUME;
+        r1.patch.lfo[0].shape = LFO_SHAPE_SQUARE;
+        r1.patch.lfo[0].rate = 1;
+        r1.patch.lfo[0].depth = 1;
+        r1.patch.lfo[0].retrigger = 1;
+        r0 = r1;
+        r0.patch.lfo[0].retrigger = 0;
+        long n1 = 0, n0 = 0;
+        float *d1 = render_synth(&r1, &n1), *d0 = render_synth(&r0, &n0);
+        double e1 = 0, e0 = 0;
+        for (long k = 0; k < n1 / 4; k++) e1 += fabs(d1[2 * k]);
+        for (long k = 0; k < n0 / 4; k++) e0 += fabs(d0[2 * k]);
+        check(d1 && d0 && fabs(e1 - e0) > 1e-3, "retrigger on/off changes the LFO phase at the note");
+        free(d1);
+        free(d0);
+
+        SynthSound m = base;
+        m.patch.modenv.target = LFO_TARGET_VOLUME;
+        m.patch.modenv.attack = 0.01;
+        m.patch.modenv.decay = 0.1;
+        m.patch.modenv.sustain = 0;
+        m.patch.modenv.release = 0.1;
+        m.patch.modenv.amount = -1;
+        long mn = 0;
+        float *md = render_synth(&m, &mn);
+        double head = 0, tail = 0;
+        for (long k = 0; k < mn / 10; k++) head += fabs(md[2 * k]);
+        for (long k = mn / 2; k < mn; k++) tail += fabs(md[2 * k]);
+        check(md && tail > head * 1.5, "the Mod envelope moves its target over the note");
+        free(md);
+
+        char t1[1800], t2[1800];
+        SynthSound z = base;
+        z.patch.lfo[1].target = LFO_TARGET_CUTOFF;
+        z.patch.lfo[1].shape = LFO_SHAPE_TRI;
+        z.patch.lfo[1].rate = 0.7;
+        z.patch.lfo[1].depth = 3;
+        z.patch.modenv.target = LFO_TARGET_PITCH;
+        z.patch.modenv.amount = 2;
+        z.patch.modenv.bipolar = 1;
+        synth_patch_text(&z.patch, t1, sizeof t1);
+        SynthPatch back;
+        synth_patch_parse(t1, &back);
+        synth_patch_text(&back, t2, sizeof t2);
+        check(strcmp(t1, t2) == 0 && strstr(t1, "lfo1_target") == NULL &&
+                  strstr(t1, "lfo2_target") != NULL && strstr(t1, "mod_target") != NULL,
+              "new modulation saves and loads as its own tokens");
+        SynthSound plain;
+        synth_plain(&plain);
+        synth_patch_text(&plain.patch, t2, sizeof t2);
+        check(strstr(t2, "lfo1_") == NULL && strstr(t2, "mod_") == NULL,
+              "a patch with no modulation writes the old text unchanged");
+        synth_patch_parse("wave=1 cutoff=1000", &back);
+        check(back.lfo[0].target == LFO_TARGET_OFF && back.lfo[1].target == LFO_TARGET_OFF &&
+                  back.modenv.target == LFO_TARGET_OFF,
+              "an old patch loads with modulation off");
+        Project *mt = malloc(sizeof *mt);
+        project_init(mt);
+        mt->tracks[0].synth = 1;
+        synth_plain(&mt->tracks[0].synth_sound);
+        mt->tracks[0].synth_sound.patch = z.patch;
+        const char *mf = tmpf("tinydaw-synth-mod.tdaw");
+        char mm[1200];
+        int ms = project_save(mt, mf, mm, sizeof mm) == 0;
+        Project *mu = malloc(sizeof *mu);
+        int ml = ms && project_load(mu, mf, mm, sizeof mm) == 0;
+        int mod_saved = ml && mu->tracks[0].synth_sound.patch.lfo[1].target == LFO_TARGET_CUTOFF &&
+                        fabs(mu->tracks[0].synth_sound.patch.lfo[1].depth - 3) < 1e-6 &&
+                        mu->tracks[0].synth_sound.patch.modenv.target == LFO_TARGET_PITCH &&
+                        mu->tracks[0].synth_sound.patch.modenv.bipolar;
+        check(ms && mod_saved, "a Synth patch with modulation saves and loads with the project");
+        if (ml) project_free(mu);
+        free(mu);
+        project_free(mt);
+        free(mt);
+        remove(mf);
+        free(bd);
+        synth_set_bpm(old_bpm);
+        P.bpm = old_bpm;
     }
 
     /* ---- Sounds > Generator: the synth */

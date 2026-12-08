@@ -329,7 +329,8 @@ snare or hat. Then set the note, length, volume and envelope (attack, release), 
 ### The Synth page
 
 The rail's **Synth** page (Ctrl+8) is the selected track's own instrument: a traditional panel with
-OSC 1, OSC 2, SUB + NOISE, FM, FILTER, AMP ENVELOPE, LFO, PITCH, TONE and OUT, from left to right.
+OSC 1, OSC 2, SUB + NOISE, FM, FILTER, AMP ENVELOPE, VIBRATO / WOBBLE, LFO 1, LFO 2, MOD ENV,
+PITCH, TONE and OUT, from left to right.
 Your notes play it, live keys play it, and changing a knob changes it while it sounds. Nothing is
 rendered in advance, so a sound is never "as it was when you pressed play".
 
@@ -347,7 +348,11 @@ the knobs; both edit the same sound, and the choice is remembered between runs.
 **Hear C4** (it names the patch's Note) is beside the **Note** field: hold it to hear just that note.
 The track's own note clips play through the Synth when you press **Play track**. A green light on the
 rail's Synth icon says the selected track plays its Synth. OSC 1 draws its wave, FILTER its response
-and AMP ENVELOPE its shape as you turn the knobs.
+and AMP ENVELOPE its shape as you turn the knobs. LFO 1 and LFO 2 each have a target
+(**Pitch**, **Cutoff**, **Pulse width**, **Volume**, **Pan** or **FM amount**), a shape, a free rate
+or a tempo-synced division from 1/16 to 4 bars, depth, fade-in and retrigger-on-note; **MOD ENV** is
+a third ADSR with an amount that can be bipolar. The old **Vibrato** and **Wobble** controls stay
+as they were. All new modulation starts off, so old sounds and presets are unchanged.
 
 The Synth's window, under the sections, has a small piano roll of the selected track's real note clips
 and the playhead, with **Open roll** to edit the clip. When the track has no notes it says **No notes
@@ -365,7 +370,8 @@ dock or in a window of its own (double-click its rail entry). A narrow dock wrap
 scrolls; the top strip stays in place.
 
 A knob that changes the tone - cutoff, resonance, the oscillator levels, detune and semitones, pulse
-width, FM, the LFO, pitch drop and OUT - follows a note that is already sounding, smoothly. A held
+width, FM, the LFOs, the Mod envelope, pitch drop and OUT - follows a note that is already sounding,
+smoothly. A held
 one-shot that has faded to silence lets go of its voice. Knobs that
 change the shape (the waves, the unison count, the filter type, the envelope times, drive, crush and the
 vocal formants) take effect on the next note, because there is no click-free way to swap them under a

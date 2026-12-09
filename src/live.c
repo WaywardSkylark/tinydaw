@@ -3027,7 +3027,8 @@ static char rec_choice_label[MAX_CAPTURE_CH * 2][48];
 static void rec_choices_build(const Track *t)
 {
     int n = 0, f = track_rec_first(t), c = track_rec_channels(t);
-    int lim = cap_channels > 1 ? cap_channels : 2;
+    int lim = cap_dev ? cap_channels : MAX_CAPTURE_CH;
+    if (lim < 2) lim = 2;
     if (lim > MAX_CAPTURE_CH) lim = MAX_CAPTURE_CH;
     rec_choices = 0;
     for (int i = 1; i <= lim && n < MAX_CAPTURE_CH * 2; i++) {

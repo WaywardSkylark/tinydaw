@@ -4786,7 +4786,7 @@ int selftest(void)
         UNLOCK();
         rec_toggle();                            /* Rec: plays, and the armed track records */
         frame();
-        int recording = mic.on;
+        int recording = mic[2].on;
         float chunk[512];
         long fed = 0;
         for (int k = 0; k < 94; k++) {           /* about a second of a 440 Hz tone at -12 dB */
@@ -4826,7 +4826,7 @@ int selftest(void)
         frame();
         for (int k = 0; k < 20; k++) cap_cb(NULL, (Uint8 *)chunk, (int)sizeof chunk);
         frame();
-        int on = mic.on;
+        int on = mic[0].on;
         rec_toggle();
         LOCK();
         P.playing = 0;
@@ -4836,6 +4836,114 @@ int selftest(void)
         MET.countin = keep_countin;
         cap_fake = 0;
         cap_channels = 2;
+        in_gain_db = 0;
+        if (dev && !was_paused) SDL_PauseAudioDevice(dev, 0);
+        new_project();
+        make_demo();
+    }
+
+    /* ---- recording several inputs at once (one fake 4-channel interface) */
+    {
+        new_project();
+        make_demo();
+        int was_paused = !dev || SDL_GetAudioDeviceStatus(dev) == SDL_AUDIO_PAUSED;
+        if (dev) SDL_PauseAudioDevice(dev, 1);
+        close_input();
+        cap_fake = 1;
+        cap_channels = 4;
+        float *nr = realloc(cap_ring, (size_t)CAP_RING * 4 * sizeof(float));
+        if (nr) cap_ring = nr;
+        cap_buffer = 128;
+        out_buffer = 128;
+        rec_offset_ms = -1;
+        in_gain_db = 0;
+        memset(track_arm, 0, sizeof track_arm);
+        track_arm[0] = track_arm[1] = track_arm[2] = 1;
+        LOCK();
+        P.tracks[0].rec_first = 1; P.tracks[0].rec_ch = 1;
+        P.tracks[1].rec_first = 2; P.tracks[1].rec_ch = 1;
+        P.tracks[2].rec_first = 3; P.tracks[2].rec_ch = 2;
+        UNLOCK();
+        frame();
+        history_check();
+        int u0 = nundo, nc = P.nclips;
+        int keep_countin = MET.countin;
+        MET.countin = 0;
+        long at = 2 * 4 * beat_frames();
+        LOCK(); P.loop = 0; P.playhead = at; UNLOCK();
+        rec_toggle();
+        frame();
+        float chunk[4 * 512];
+        long fed = 0;
+        for (int k = 0; k < 80; k++) {
+            for (int i = 0; i < 512; i++, fed++) {
+                chunk[4 * i] = 0.2f * (float)sin(2 * 3.14159265358979 * 220 * fed / SR);
+                chunk[4 * i + 1] = 0.2f * (float)sin(2 * 3.14159265358979 * 330 * fed / SR);
+                chunk[4 * i + 2] = 0.2f * (float)sin(2 * 3.14159265358979 * 440 * fed / SR);
+                chunk[4 * i + 3] = 0.2f * (float)sin(2 * 3.14159265358979 * 550 * fed / SR);
+            }
+            cap_cb(NULL, (Uint8 *)chunk, (int)sizeof chunk);
+            LOCK(); P.playhead += 512; UNLOCK();
+            if (k % 4 == 3) frame();
+        }
+        rec_toggle();
+        LOCK(); P.playing = 0; UNLOCK();
+        frame();
+        int c0 = -1, c1 = -1, c2 = -1;
+        for (int i = nc; i < P.nclips; i++) {
+            if (P.clips[i].track == 0) c0 = i;
+            if (P.clips[i].track == 1) c1 = i;
+            if (P.clips[i].track == 2) c2 = i;
+        }
+        long start0 = c0 >= 0 ? P.clips[c0].start : -1;
+        int zc[4] = {0, 0, 0, 0};
+        if (c0 >= 0 && c1 >= 0 && c2 >= 0) {
+            const Sample *s0 = &P.samples[P.clips[c0].sample], *s1 = &P.samples[P.clips[c1].sample], *s2 = &P.samples[P.clips[c2].sample];
+            for (long k = 1; k < s2->frames; k++) {
+                if ((s2->data[2 * k] >= 0) != (s2->data[2 * k - 2] >= 0)) zc[2]++;
+                if ((s2->data[2 * k + 1] >= 0) != (s2->data[2 * k - 1] >= 0)) zc[3]++;
+            }
+            zc[0] = zero_cross_count(s0->data, s0->frames);
+            zc[1] = zero_cross_count(s1->data, s1->frames);
+        }
+        check(P.nclips == nc + 3 && c0 >= 0 && c1 >= 0 && c2 >= 0 &&
+                  P.clips[c1].start == start0 && P.clips[c2].start == start0 && start0 == at - (long)llround((256.0 / SR) * SR),
+              "three armed tracks record three takes from one 4-channel input, at the same start");
+        check(zc[0] > 0 && abs(zc[1] - zc[0] * 330 / 220) < zc[0] / 5 &&
+                  abs(zc[2] - zc[0] * 440 / 220) < zc[0] / 5 &&
+                  abs(zc[3] - zc[0] * 550 / 220) < zc[0] / 5,
+              "each take records its own input channel(s), and a stereo pair records both sides");
+        check(c2 >= 0 && P.samples[P.clips[c2].sample].frames > 0 && P.samples[P.clips[c2].sample].frames > 100 &&
+                  P.samples[P.clips[c2].sample].data[200] != P.samples[P.clips[c2].sample].data[201] && nundo == u0 + 1,
+              "the stereo take is one file and the whole 3-input take is one undo step");
+        char paths[4][1024] = {{0}};
+        int np = 0;
+        for (int i = nc; i < P.nclips && np < 4; i++)
+            snprintf(paths[np++], sizeof paths[0], "%s", P.samples[P.clips[i].sample].path);
+        undo_redo(0);
+        check(P.nclips == nc, "undo removes all three takes together");
+        for (int i = 0; i < np; i++) remove(paths[i]);
+        memset(track_arm, 0, sizeof track_arm);
+        LOCK();
+        P.tracks[0].rec_first = 3; P.tracks[0].rec_ch = 2;
+        UNLOCK();
+        {
+            char msg[1200];
+            const char *rp = tmpf("tinydaw-rec-input.tdaw");
+            int sv = project_save(&P, rp, msg, sizeof msg) == 0;
+            Project *RU = malloc(sizeof *RU);
+            int ld = sv && project_load(RU, rp, msg, sizeof msg) == 0;
+            check(ld && RU->tracks[0].rec_first == 3 && RU->tracks[0].rec_ch == 2,
+                  "a track's recording input saves and loads with the project");
+            if (ld) project_free(RU);
+            free(RU);
+            remove(rp);
+        }
+        MET.countin = keep_countin;
+        cap_fake = 0;
+        cap_channels = 2;
+        float *nr2 = realloc(cap_ring, (size_t)CAP_RING * 2 * sizeof(float));
+        if (nr2) cap_ring = nr2;
         in_gain_db = 0;
         if (dev && !was_paused) SDL_PauseAudioDevice(dev, 0);
         new_project();

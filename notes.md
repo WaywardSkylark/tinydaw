@@ -94,6 +94,21 @@ way they are.
 - Tests build tiny SF2 and SFZ/WAV fixtures, check presets/zones/root/pitch/loops/release/choke/
   stereo/velocity, project save/load, missing file and truncation/corruption fuzzing. 3x selftest.
 
+### 2026-12-09: Recording several inputs (0.13 phase 5)
+
+- The capture device opens with as many channels as SDL offers (up to 16); the ring stores every
+  channel and is allocated outside the callback. Each armed track has `rec_first`/`rec_ch` (mono
+  input or stereo pair), default Inputs 1+2, saved as `trackrec`; old projects keep the default.
+- Every armed track drains its chosen channels into its own take buffer. One Rec starts all of them
+  at the same song start with the same latency offset; each becomes a WAV named with its track and
+  a clip on its track. The whole set is one undo step. Two tracks may share an input.
+- Input choice is in the track menu (**Record from**) and Mixer > Track; the arm dot shows its
+  chosen input's level. Settings > Input draws one meter per channel. Monitor plays each armed
+  track's input through that track's fader and pan, not all channels summed.
+- Tests feed a fake 4-channel interface with four tones, arm tracks on 1, 2 and 3+4, and check the
+  three takes, their pitches/channels, the same start and one undo. The existing mono microphone
+  test stays.
+
 ## 0.12.0 (released 2026-12-07)
 
 ### 2026-12-07: Pads dock, Use wording, track menu, session start, examples

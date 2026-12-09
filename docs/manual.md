@@ -663,12 +663,16 @@ Drag library sounds onto the pads, press **Fill** from the library, or pick a **
   A timer runs beside the transport; when you stop, the take is on an open track (a new one if
   none is free). Pad hits become clips; MIDI keys become notes in a note clip you can edit in the
   piano roll, quantized to the Snap grid unless you turn that off beside **Rec**. One Ctrl+Z undoes a take.
-- **Microphone:** click a track's red dot to arm it, then press **Rec**. What the microphone hears
-  becomes a clip on that track, from where you started, and is saved as a WAV in
-  Music/tinydaw/Recordings. The armed dot shows the input level. Settings > Audio picks the input,
-  its gain, **Hear yourself** (use headphones) and the offset, which moves takes earlier to make up
-  for the audio system's delay (automatic by default). On Windows, Settings > Privacy > Microphone
-  must allow apps to use it.
+- **Microphone / line inputs:** one audio interface may offer several inputs. Click a track's red
+  dot to arm it, then press **Rec**; every armed track records its own take at the same time, from
+  the same start, each as a WAV in Music/tinydaw/Recordings named with its track. Settings > Audio
+  picks the interface, its gain, **Hear yourself** (use headphones) and the offset, which moves
+  every take earlier to make up for the audio system's delay (automatic by default). Settings >
+  Input shows one meter per channel; an armed track's dot shows the input chosen for it. Choose
+  **Input 1**, **Input 2**, ... or a stereo pair **Inputs 1+2**, **3+4**, ... from **Record from**
+  in the track's right-click menu or Mixer > Track; the default is Inputs 1+2. Two tracks may
+  record the same input. Several interfaces at once are not supported. On Windows, Settings >
+  Privacy > Microphone must allow apps to use it.
 
 Controllers and MIDI devices are picked up when they're plugged in, even while tinydaw is running.
 Pads play through their track's effects.
@@ -799,7 +803,8 @@ Linux and `%APPDATA%\tinydaw` on Windows.
 ## Limits
 
 A song holds up to 64 tracks, and far more sounds, clips and notes than a song needs (16,384
-sounds, 262,144 clips, about a million notes). It records one microphone at a time. Recording notes from the keyboard into a clip needs an instrument sound chosen,
+sounds, 262,144 clips, about a million notes). Recording uses one audio interface with several
+inputs; two separate interfaces at once are not supported. Recording notes from the keyboard into a clip needs an instrument sound chosen,
 even when a plugin plays the track. Plugins are found and run inside tinydaw itself, so one that crashes
 takes tinydaw with it. A clip that spans a tempo change gets one time-stretch ratio for the whole clip, not a true
 per-segment warp. SF2 filter, modulation-envelope and LFO generators are ignored in this version. The drum patterns are approximations of each style, meant as a starting point,

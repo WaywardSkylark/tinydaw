@@ -308,9 +308,13 @@ int main(int argc, char **argv)
         binds_load();
         midi_ok = midi_start(midi_in, NULL) == 0;
         midi_out_start();
-        for (int t = 0; t < P.ntracks; t++)
+        for (int t = 0; t < P.ntracks; t++) {
             if (P.tracks[t].midi_out[0] && !midi_out_has_port(P.tracks[t].midi_out))
                 status("%s: MIDI out \"%s\" is not connected (the setting is kept)", P.tracks[t].name, P.tracks[t].midi_out);
+            if (P.tracks[t].sf_path[0] && !P.tracks[t].sf)
+                status("%s: %s file \"%s\" is missing (the setting is kept; the track is silent)",
+                       P.tracks[t].name, P.tracks[t].sf_kind == 2 ? "SFZ" : "SF2", P.tracks[t].sf_path);
+        }
         if (getenv("TINYDAW_DEBUG_INPUT")) {
             char names[MIDI_MAX_DEVICES][64];
             int n = midi_ok ? midi_devices(names, MIDI_MAX_DEVICES) : 0;
@@ -738,6 +742,7 @@ int main(int argc, char **argv)
                 track_menu(t);
             }
         }
+        if (getenv("TINYDAW_SHOT_SF2")) sf_path_chosen(0, getenv("TINYDAW_SHOT_SF2"));
         if (getenv("TINYDAW_SHOT_TRACKINST")) {  /* the instrument submenu, with its tick */
             int t = atoi(getenv("TINYDAW_SHOT_TRACKINST"));
             if (t >= 0 && t < P.ntracks) {

@@ -2,6 +2,7 @@
 /* tinydaw: pads, live input, the library, the Generator, the Singer, tones. */
 #include "ui.h"
 #include "midi_out.h"
+#include "sf.h"
 
 #include "workspace_presets.h"
 #include <SDL_syswm.h>
@@ -447,6 +448,7 @@ void pad_hit(int pad, int vel, int down)
                 midi_out_note(P.tracks[t].midi_out, P.tracks[t].midi_ch ? P.tracks[t].midi_ch : 1,
                               pd->note, vel, 1, 0);
             if (P.tracks[t].synth) synth_live_note(MX, &P, t, pd->note, vel / 127.0f, 1);
+            else if (P.tracks[t].sf) sf_live_note(MX, &P, t, pd->note, vel / 127.0f, 1);
             else if (P.tracks[t].instrument > 0) {
                 PlugInst *pi = mixer_plugin(MX, P.tracks[t].instrument - 1);
                 if (pi) plug_note_ui(pi, pd->note, vel / 127.0f, 1);
@@ -459,6 +461,7 @@ void pad_hit(int pad, int vel, int down)
                 midi_out_note(P.tracks[t].midi_out, P.tracks[t].midi_ch ? P.tracks[t].midi_ch : 1,
                               pd->note, 0, 0, 0);
             if (P.tracks[t].synth) synth_live_note(MX, &P, t, pd->note, 0, 0);
+            else if (P.tracks[t].sf) sf_live_note(MX, &P, t, pd->note, 0, 0);
             else if (P.tracks[t].instrument > 0) {
                 PlugInst *pi = mixer_plugin(MX, P.tracks[t].instrument - 1);
                 if (pi) plug_note_ui(pi, pd->note, 0, 0);
@@ -524,6 +527,12 @@ void inst_note(int note, int vel, int down)
         synth_live_note(MX, &P, st, note, vel / 127.0f, down);
         if (down) rec_push_vel(-1, note, 1, vel);
         else rec_push(-1, note, 0);
+        return;
+    }
+    int sft = P.inst_track;
+    if (sft >= 0 && sft < P.ntracks && P.tracks[sft].sf) {
+        sf_live_note(MX, &P, sft, note, vel / 127.0f, down);
+        if (down) rec_push_vel(-1, note, 1, vel); else rec_push(-1, note, 0);
         return;
     }
     PlugInst *pi = live_instrument();
@@ -2917,6 +2926,68 @@ void metronome_menu(void)
     if (hit(m)) lpress = rpress = 0;
 }
 
+int sf_picker_track = -1;
+static char sf_picker_path[1024];
+static SfPreset sf_presets[128];
+static int sf_npresets, sf_ppick;
+
+static void sf_assign(int track, const char *path, int kind, int bank, int prog)
+{
+    if (track < 0 || track >= P.ntracks) return;
+    char err[240];
+    int ok = sf_track_set(&P, track, path, kind, bank, prog, err, sizeof err) == 0;
+    if (ok) {
+        const SfInstrument *s = (const SfInstrument *)P.tracks[track].sf;
+        if (s && s->unsupported)
+            status("%s plays %s: %s (%d opcodes not supported)", P.tracks[track].name, kind == 2 ? "SFZ" : "SF2",
+                   sf_name(s), s->unsupported);
+        else
+            status("%s plays %s: %s", P.tracks[track].name, kind == 2 ? "SFZ" : "SF2", s ? sf_name(s) : path);
+        history_check();
+    } else status("%s: %s (the setting is kept; it will load when the file returns)", P.tracks[track].name, err);
+}
+
+void sf_path_chosen(int track, const char *path)
+{
+    if (track < 0 || track >= P.ntracks || !path) return;
+    size_t n = strlen(path);
+    int sfz = n > 4 && !strcasecmp(path + n - 4, ".sfz");
+    if (sfz) { sf_assign(track, path, 2, 0, 0); return; }
+    char err[240];
+    int np = sf2_presets(path, sf_presets, 128, err, sizeof err);
+    if (np <= 0) { status("Cannot read that SoundFont: %s", err); return; }
+    sf_picker_track = track;
+    snprintf(sf_picker_path, sizeof sf_picker_path, "%s", path);
+    sf_npresets = np;
+    sf_ppick = 0;
+}
+
+void sf_picker_dialog(void)
+{
+    if (sf_picker_track < 0 || sf_picker_track >= P.ntracks) { sf_picker_track = -1; return; }
+    fill((SDL_Rect){0, 0, W, H}, alpha(DARK, 170));
+    int w = 600, h = 190, n = sf_npresets;
+    SDL_Rect d = {(W - w) / 2, (H - h) / 2, w, h};
+    fill(d, PANEL); outline(d, LINE);
+    char title[160];
+    snprintf(title, sizeof title, "\"%.60s\" SoundFont preset", P.tracks[sf_picker_track].name);
+    text(d.x + 20, d.y + 18, title, TEXT);
+    static char labels[128][96];
+    static const char *ptrs[128];
+    for (int i = 0; i < n; i++) {
+        snprintf(labels[i], sizeof labels[i], "Bank %d  Program %d  %.63s", sf_presets[i].bank, sf_presets[i].program,
+                 sf_presets[i].name);
+        ptrs[i] = labels[i];
+    }
+    if (n > 0) dropdown((SDL_Rect){d.x + 20, d.y + 46, w - 40, 30}, "Preset: ", ptrs, n, &sf_ppick, 0);
+    if (button((SDL_Rect){d.x + 20, d.y + h - 50, 120, 32}, "Cancel", 0)) sf_picker_track = -1;
+    if (button((SDL_Rect){d.x + w - 150, d.y + h - 50, 130, 32}, "Use", 0) && n > 0) {
+        int t = sf_picker_track;
+        sf_picker_track = -1;
+        sf_assign(t, sf_picker_path, 1, sf_presets[sf_ppick].bank, sf_presets[sf_ppick].program);
+    }
+}
+
 int midi_picker_track = -1;
 static int midi_picker_port, midi_picker_ch = 1;
 
@@ -4813,6 +4884,13 @@ void keep_sounds(int track)
 void track_instrument_label(const Track *t, char *buf, size_t n)
 {
     if (!t) { snprintf(buf, n, "Library sound"); return; }
+    if (t->sf_path[0]) {
+        const char *b = strrchr(t->sf_path, '/');
+        b = b ? b + 1 : t->sf_path;
+        const char *nm = t->sf ? sf_name((const SfInstrument *)t->sf) : b;
+        snprintf(buf, n, "%s: %.48s%s", t->sf_kind == 2 ? "SFZ" : "SF2", nm, t->sf ? "" : " (missing)");
+        return;
+    }
     if (t->midi_out[0]) {
         snprintf(buf, n, "MIDI: %.42s, ch %d%s", t->midi_out, t->midi_ch ? t->midi_ch : 1,
                  midi_out_has_port(t->midi_out) ? "" : " (missing)");
@@ -4836,6 +4914,7 @@ void track_instrument_choose(int track, int act)
         t->synth = 0;
         t->instrument = 0;
         t->synth_prev_instrument = 0;
+        t->sf = NULL; t->sf_path[0] = 0; t->sf_kind = 0; t->sf_bank = t->sf_program = 0;
         UNLOCK();
         status("%s plays its library sound again", t->name);
         history_check();
@@ -4845,8 +4924,13 @@ void track_instrument_choose(int track, int act)
         track_midi_picker(track);
         return;
     }
+    if (act == TI_SF) {
+        sf_file_dialog(track);
+        return;
+    }
     if (act == TI_SYNTH) {
         LOCK();
+        t->sf = NULL; t->sf_path[0] = 0; t->sf_kind = 0; t->sf_bank = t->sf_program = 0;
         track_synth_on(&P, track);
         UNLOCK();
         status("%s plays the Synth: its note clips and live keys use it", t->name);
@@ -4870,6 +4954,7 @@ void track_instrument_choose(int track, int act)
     t->synth = 0;
     t->instrument = ref + 1;
     t->synth_prev_instrument = 0;
+    t->sf = NULL; t->sf_path[0] = 0; t->sf_kind = 0; t->sf_bank = t->sf_program = 0;
     UNLOCK();
     status("%s plays %s now: its note clips and live keys use it", t->name, pl->name);
     history_check();
@@ -4890,6 +4975,11 @@ void track_instrument_menu(int track)
     labels[n] = tick[n]; acts[n] = TI_LIBRARY; en[n++] = 1;
     snprintf(tick[n], sizeof tick[n], "%sSynth", synth_on ? "\xE2\x9C\x93 " : "");
     labels[n] = tick[n]; acts[n] = TI_SYNTH; en[n++] = 1;
+    if (track >= 0 && track < P.ntracks && P.tracks[track].sf_path[0]) {
+        const char *b = strrchr(P.tracks[track].sf_path, '/'); b = b ? b + 1 : P.tracks[track].sf_path;
+        snprintf(tick[n], sizeof tick[n], "\xE2\x9C\x93 %.96s", b);
+    } else snprintf(tick[n], sizeof tick[n], "SoundFont / SFZ...");
+    labels[n] = tick[n]; acts[n] = TI_SF; en[n++] = 1;
     if (track >= 0 && track < P.ntracks && P.tracks[track].midi_out[0]) {
         snprintf(tick[n], sizeof tick[n], "\xE2\x9C\x93 MIDI: %.76s, ch %d", P.tracks[track].midi_out,
                  P.tracks[track].midi_ch ? P.tracks[track].midi_ch : 1);

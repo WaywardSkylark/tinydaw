@@ -10,6 +10,7 @@
 #include "daw.h"
 #include "plugin.h"
 #include "midi_out.h"
+#include "sf.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -85,6 +86,7 @@ struct Mixer {
     int bg_ready[MAX_BUSES];
     float bus_peak[MAX_BUSES][2];
     SynthTrack *synth[MAX_TRACKS];             /* the track Synths (made once, never in the callback) */
+    SfTrack *sf[MAX_TRACKS];                  /* SoundFont/SFZ voices, one pool a track */
 };
 
 static const int COMB_TUNING[NCOMB] = {1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617};
@@ -101,7 +103,9 @@ Mixer *mixer_new(void)
     int ok = 1;
     for (int t = 0; t < MAX_TRACKS; t++) {
         m->synth[t] = calloc(1, sizeof *m->synth[t]);
-        ok &= m->synth[t] != NULL;
+        m->sf[t] = calloc(1, sizeof *m->sf[t]);
+        if (m->sf[t]) sf_track_init(m->sf[t]);
+        ok &= m->synth[t] != NULL && m->sf[t] != NULL;
     }
     for (int c = 0; c < 2; c++) {
         m->dl[c] = calloc((size_t)m->dlen, sizeof(float));
@@ -137,6 +141,7 @@ void mixer_free(Mixer *m)
     for (int t = 0; t < MAX_TRACKS; t++) {
         free(m->pdc[t]);
         free(m->synth[t]);
+        free(m->sf[t]);
     }
     free(m->preroll);
     for (int c = 0; c < 2; c++) {
@@ -648,6 +653,24 @@ static void synth_ev_add(SynthTrack *st, int frame, int note, float vel, int on)
     st->ev[k] = (SynthEv){frame, note, vel, (unsigned char)on};
 }
 
+/* A note clip's notes on a track with a SoundFont/SFZ: queued at their frame. */
+static void sf_clip_events(Mixer *m, const Project *p, const Clip *cl, long start, int n)
+{
+    if (cl->track < 0 || cl->track >= p->ntracks || !p->tracks[cl->track].sf || !m->sf[cl->track]) return;
+    SfTrack *st = m->sf[cl->track];
+    long cend = cl->start + cl->length, origin = cl->start - cl->offset;
+    if (start >= cend + 1 || start + n <= cl->start) return;
+    for (int k = 0; k < p->nnotes; k++) {
+        const Note *nt = &p->notes[k];
+        if (nt->pattern != cl->pattern) continue;
+        long ns = origin + nt->start, ne = ns + nt->length;
+        if (ns < cl->start || ns >= cend) continue;
+        if (ne > cend) ne = cend;
+        if (ns >= start && ns < start + n) sf_track_event(st, (int)(ns - start), nt->note, (int)lroundf(nt->vel * 127), 1);
+        if (ne >= start && ne < start + n) sf_track_event(st, (int)(ne - start), nt->note, 0, 0);
+    }
+}
+
 /* A track's MIDI-out copy of a note clip. The sample frame gives the event's time; the sender
  * thread does the actual MIDI call. */
 static _Thread_local int midi_send;     /* this thread's mixer_run is the live one */
@@ -850,6 +873,15 @@ int mixer_synth_active(const Mixer *m, int track)
 }
 
 /* A live note from the keyboard, MIDI or the piano roll. Call holding the audio device lock. */
+void sf_live_note(Mixer *m, Project *p, int t, int note, float vel, int on)
+{
+    if (!m || !p || t < 0 || t >= p->ntracks || !m->sf[t]) return;
+    const SfInstrument *s = (const SfInstrument *)p->tracks[t].sf;
+    if (!s) return;
+    m->sf[t]->inst = s;
+    sf_track_note(m->sf[t], s, note, on ? (int)lroundf(vel * 127) : 0, on);
+}
+
 void synth_live_note(Mixer *m, Project *p, int t, int note, float vel, int on)
 {
     if (!m || !p || t < 0 || t >= p->ntracks || !p->tracks[t].synth || !m->synth[t]) return;
@@ -957,6 +989,7 @@ static long automation_time(const Project *p, int t, long at, int clips, int voi
 static void add_clip(Mixer *m, const Project *p, const Clip *cl, long start, int n)
 {
     if (cl->pattern > 0) {
+        sf_clip_events(m, p, cl, start, n);
         midi_clip_events(p, cl, start, n);
         if (cl->track >= 0 && cl->track < p->ntracks && p->tracks[cl->track].synth) {
             synth_clip_events(m, p, cl, start, n);
@@ -1793,12 +1826,23 @@ void mixer_run(Mixer *m, Project *p, long start, int clips, float *out, int fram
             if (st->next != here) synth_release_clips(st);
             st->next = clips ? start + done + n : -1;
         }
+        for (int t = 0; t < p->ntracks; t++) {   /* SF2/SFZ voices: a jump or stop releases the clip notes */
+            if (!m->sf[t]) continue;
+            long here = clips ? start + done : -1;
+            if (m->sf[t]->next != here) sf_track_clear(m->sf[t]);
+            m->sf[t]->next = clips ? start + done + n : -1;
+        }
         if (clips) add_clips(m, p, start + done, n, voices);
         if (voices) add_voices(m, p, n);
         synth_set_bpm(meter_bpm_at(p, clips ? start + done : p->playhead));   /* the tempo here, for synced LFOs */
         if (midi_send) midi_out_set_bpm(meter_bpm_at(p, clips ? start + done : p->playhead));
         for (int t = 0; t < p->ntracks; t++)
             if (p->tracks[t].synth && (clips || voices)) synth_bank_block(m, p, t, n, voices);
+        for (int t = 0; t < p->ntracks; t++)
+            if (p->tracks[t].sf && m->sf[t]) {
+                m->sf[t]->inst = (const SfInstrument *)p->tracks[t].sf;
+                sf_track_render(m->sf[t], m->trk[t], n, 0.5);
+            }
         for (int t = 0; t < p->ntracks; t++) {   /* then each instrument plays into its track */
             struct PlugInst *pi = track_instrument(m, p, t);
             if (!pi) continue;

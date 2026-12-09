@@ -232,7 +232,7 @@ typedef struct {
 } T_take;
 enum { CM_LIB, CM_PAD, CM_INST, CM_SEC, CM_CHD, CM_CHDS, CM_SESS, CM_TRACKINST, CM_TRACKMENU };   /* what a right-click menu is for */
 /* "Play this track with..." actions, besides a scanned plugin's index */
-enum { TI_LIBRARY = -1, TI_SYNTH = -2, TI_WINDOW = -3, TI_MORE = -4, TI_MIDI = -5 };
+enum { TI_LIBRARY = -1, TI_SYNTH = -2, TI_WINDOW = -3, TI_MORE = -4, TI_MIDI = -5, TI_SF = -6 };
 enum { TRA_INSTRUMENT = -10, TRA_RENAME = -11, TRA_DUPLICATE = -12, TRA_DELETE = -13 };
 extern int track_renaming, track_delete_pending;
 void track_rename_begin(int track);
@@ -1459,6 +1459,10 @@ void track_instrument_label(const Track *t, char *buf, size_t n);
 void track_instrument_choose(int track, int act);
 void track_instrument_menu(int track);
 void track_midi_picker(int track);
+void sf_file_dialog(int track);
+void sf_path_chosen(int track, const char *path);
+void sf_picker_dialog(void);
+extern int sf_picker_track;
 void track_midi_dialog(void);
 extern int midi_picker_track;
 void track_menu(int track);

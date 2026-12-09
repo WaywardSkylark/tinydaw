@@ -28,7 +28,8 @@ SDL_Rect roll_grid, roll_keys, roll_vel, roll_fade, roll_ruler;
 int roll_voice = -1;             /* the note being heard while clicking or dragging */
 static int roll_synth_track = -1;  /* the track whose Synth is hearing it, or -1 */
 static int roll_plugin_track = -1; /* the track whose plugin instrument is hearing it, or -1 */
-static int roll_midi_track = -1;   /* a track whose MIDI out is hearing this audition */
+static int roll_midi_track = -1;
+static int roll_sf_track = -1;   /* a track whose MIDI out is hearing this audition */
 T_norig norig[MAX_NOTES];
 unsigned char nband_base[MAX_NOTES];
 
@@ -86,7 +87,8 @@ void roll_quiet(void)
         int ref = roll_plugin_track < P.ntracks ? P.tracks[roll_plugin_track].instrument - 1 : -1;
         PlugInst *pi = ref >= 0 ? mixer_plugin(MX, ref) : NULL;
         if (pi) plug_note_ui(pi, roll_voice, 0, 0);
-    } else if (roll_synth_track >= 0) synth_live_note(MX, &P, roll_synth_track, roll_voice, 0, 0);
+    } else if (roll_sf_track >= 0) sf_live_note(MX, &P, roll_sf_track, roll_voice, 0, 0);
+    else if (roll_synth_track >= 0) synth_live_note(MX, &P, roll_synth_track, roll_voice, 0, 0);
     else voice_stop(&P, -1, 1000 + roll_voice);
     if (roll_midi_track >= 0 && roll_midi_track < P.ntracks && P.tracks[roll_midi_track].midi_out[0] &&
         !P.tracks[roll_midi_track].synth)
@@ -98,6 +100,7 @@ void roll_quiet(void)
     roll_synth_track = -1;
     roll_plugin_track = -1;
     roll_midi_track = -1;
+    roll_sf_track = -1;
 }
 
 void roll_close(void)
@@ -118,6 +121,14 @@ void roll_hear(int note)                 /* plays a note through the clip's soun
     if (P.tracks[t].midi_out[0] && !P.tracks[t].synth) {
         midi_out_note(P.tracks[t].midi_out, P.tracks[t].midi_ch ? P.tracks[t].midi_ch : 1, note, 114, 1, 0);
         roll_midi_track = t;
+    }
+    if (P.tracks[t].sf) {
+        LOCK();
+        sf_live_note(MX, &P, t, note, 0.9f, 1);
+        UNLOCK();
+        roll_voice = note;
+        roll_sf_track = t;
+        return;
     }
     if (P.tracks[t].synth) {              /* the track's own Synth: the same voices a key plays */
         LOCK();

@@ -12,6 +12,7 @@
 #include "daw.h"
 #include "compat.h"
 #include "theory.h"
+#include "sf.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -21,6 +22,18 @@
 #define MAGIC "tinydaw-project 1"
 
 /* plugin state in the file: base64, a line at a time (the reader's lines are 2 KB) */
+static const char *path_dirname(const char *path)
+{
+    static char buf[1024];
+    snprintf(buf, sizeof buf, "%s", path ? path : ".");
+    char *a = strrchr(buf, '/'), *b = strrchr(buf, '\\');
+    if (b > a) a = b;
+    if (!a) snprintf(buf, sizeof buf, ".");
+    else if (a == buf) a[1] = 0;
+    else *a = 0;
+    return buf;
+}
+
 static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 /* the longest line a reader takes: a drawn wave's, "drawn N" and up to 16 characters a value ("%.9g":
  * "-1.17549435e-38" and its space), with room to spare */
@@ -130,6 +143,13 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
         const Track *tr = &p->tracks[t];
         fprintf(f, "track %.9g %d %d %s\n", tr->volume, tr->mute, tr->solo, tr->name);
         if (tr->midi_out[0]) fprintf(f, "trackmidi %d %s\n", tr->midi_ch ? tr->midi_ch : 1, tr->midi_out);
+        if (tr->sf_path[0]) {
+            const char *dir = path_dirname(path);
+            const char *sp = tr->sf_path;
+            size_t dl = dir ? strlen(dir) : 0;
+            if (dl && !strncmp(sp, dir, dl) && sp[dl] == '/') sp += dl + 1;
+            fprintf(f, "tracksf %d %d %d %s\n", tr->sf_kind, tr->sf_bank, tr->sf_program, sp);
+        }
         if (tr->synth) {                            /* its own built-in Synth, right after the track */
             const SynthSound *y = &tr->synth_sound;
             char pt[1500];
@@ -587,6 +607,20 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
                 snprintf(t->midi_out, sizeof t->midi_out, "%s", nm ? nm : "");
                 t->midi_ch = ch < 1 ? 1 : ch > 16 ? 16 : ch;
             }
+        } else if (!strcmp(word, "tracksf") && ntracks > 0) {
+            Track *t = &p->tracks[ntracks - 1];
+            int kind = 0, bank = 0, prog = 0;
+            const char *nm = rest_after(line, 4);
+            if (sscanf(line, "tracksf %d %d %d", &kind, &bank, &prog) == 3 && nm && nm[0]) {
+                if (nm[0] == '/') snprintf(t->sf_path, sizeof t->sf_path, "%s", nm);
+                else {
+                    const char *dir = path_dirname(path);
+                    snprintf(t->sf_path, sizeof t->sf_path, "%s/%s", dir ? dir : ".", nm);
+                }
+                t->sf_kind = kind == 2 ? 2 : 1;
+                t->sf_bank = bank;
+                t->sf_program = prog;
+            }
         } else if (!strcmp(word, "track")) {
             if (ntracks < MAX_TRACKS) {
                 Track *t = &p->tracks[ntracks];
@@ -945,6 +979,7 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
     int listed = 0;                              /* the sounds the library shows (not layers or copies) */
     for (int i = 0; i < p->nsamples; i++)
         listed += !p->samples[i].hidden && !p->samples[i].removed && (!p->samples[i].pitched || p->samples[i].listed);
+    sf_track_reload(p);
     int n = snprintf(msg, msglen, "Opened %s (%d clips, %d sounds)", base, p->nclips, listed);
     if (missing && n > 0 && (size_t)n < msglen)
         n += snprintf(msg + n, msglen - n, " - %d audio file%s missing, playing as silence", missing, missing == 1 ? "" : "s");

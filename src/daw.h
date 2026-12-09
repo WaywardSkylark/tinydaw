@@ -421,6 +421,10 @@ typedef struct {
     int synth_prev_instrument;  /* the plugin it had before the Synth, put back when the Synth goes */
     char midi_out[64];          /* MIDI destination port name, "" = none */
     int midi_ch;                /* MIDI channel 1..16 (1 when unset) */
+    void *sf;                   /* loaded SoundFont/SFZ instrument (not saved; see sf.h) */
+    char sf_path[1024];         /* its file, as saved */
+    int sf_kind;                /* 0 none, 1 SF2, 2 SFZ */
+    int sf_bank, sf_program;    /* SF2 preset */
     SynthSound synth_sound; /* its patch, root note, length and level (saved as tracksynth/trackpatch) */
     float send[MAX_BUSES];  /* to each bus, post-fader (the delay and reverb use delay_send and reverb_send) */
 } Track;
@@ -745,6 +749,7 @@ int project_has_tails(const Project *p);        /* any delay or reverb in use */
 /* A live note on a track's built-in Synth (the computer keyboard, MIDI, the piano roll). Call with the
  * audio device locked: it starts or releases a voice in the live mixer's bank. */
 void synth_live_note(Mixer *m, Project *p, int track, int note, float vel, int on);
+void sf_live_note(Mixer *m, Project *p, int track, int note, float vel, int on);
 void synth_track_silence(Mixer *m, Project *p, int track);   /* release everything it is playing */
 void mixer_track_delete(Mixer *m, int track);   /* drop one track's per-track state, under the lock */
 int mixer_synth_active(const Mixer *m, int track);   /* voices sounding on a track's Synth (tests) */

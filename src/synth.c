@@ -925,6 +925,9 @@ void track_synth_on(Project *p, int t)
     if (!p->tracks[t].synth) p->tracks[t].synth_prev_instrument = p->tracks[t].instrument;
     p->tracks[t].synth = 1;
     p->tracks[t].instrument = 0;             /* one instrument at a time: the Synth plays the notes */
+    p->tracks[t].sf = NULL;
+    p->tracks[t].sf_path[0] = 0;
+    p->tracks[t].sf_kind = 0;
 }
 
 void track_synth_off(Project *p, int t)

@@ -9742,7 +9742,7 @@ int selftest(void)
         check(fabs(tuning_ratio(T, 67, 60) - 1.5) < 1e-9, "just intonation's fifth is 3/2");
         tuning_builtin(&t, 5);
         T->tuning = t;
-        tuning_set_current(&T->tuning);
+        tuning_set_current(&T->tuning, T->key_root);
         SynthSound sy;
         synth_plain(&sy);
         sy.seconds = 0.5;
@@ -9758,7 +9758,7 @@ int selftest(void)
         int zb = zero_cross_count(b, nb);
         check(a && b && abs(zb - za) < za / 3 && zb > za, "24-TET moves one MIDI key by a quarter tone in the Synth");
         free(a); free(b);
-        tuning_set_current(NULL);
+        tuning_set_current(NULL, 0);
         char err[160];
         const char *scl = "! test\nA scale\n12\n100.0\n200.0\n300.0\n400.0\n500.0\n600.0\n700.0\n800.0\n900.0\n1000.0\n1100.0\n1200.0\n";
         check(tuning_parse_scl(scl, &t, err, sizeof err) == 0 && t.n == 12 && fabs(t.cents[7] - 700) < 1e-9,
@@ -9778,6 +9778,40 @@ int selftest(void)
         check(xok == 0 && tuning_hz(&(Project){.a4 = 440, .tuning = x}, 0) == 0 &&
                   tuning_degree(&(Project){.a4 = 440, .tuning = x}, 0) < 0,
               "an x key in a keyboard mapping is unmapped");
+        {   /* without a mapping the scale's 1/1 is the song's key root, sounding where equal
+             * temperament (at the song's A4) puts it */
+            Tuning keep = T->tuning;
+            int kr = T->key_root;
+            double ka4 = T->a4;
+            tuning_builtin(&T->tuning, 5);           /* 24-TET */
+            T->key_root = 2;                         /* D */
+            T->a4 = 432;
+            double d = tuning_hz(T, 62), up = tuning_hz(T, 63);
+            check(fabs(d - 432 * pow(2.0, (62 - 69) / 12.0)) < 1e-9 && fabs(up / d - pow(2.0, 50 / 1200.0)) < 1e-12,
+                  "a scale starts on the song's key (D here) at the song's A4, and goes up a quarter tone a key");
+            /* a key the mapping leaves out plays nothing: no click, no DC */
+            T->tuning = x;
+            T->key_root = 0;
+            T->a4 = 440;
+            GenParams g = {WAVE_SINE, 60, 0.5, 0.5, 2, 20, 440};
+            int smp = sample_generate(T, &g);
+            int pat = pattern_new_id(T);
+            T->clips[T->nclips] = (Clip){0};
+            T->clips[T->nclips].sample = smp;
+            T->clips[T->nclips].length = SR / 2;
+            T->clips[T->nclips].pattern = pat;
+            T->clips[T->nclips].root = 60;
+            int ci = T->nclips++;
+            T->notes[T->nnotes++] = (Note){pat, 12, 0, SR / 4, 1.0f, 0, 0};   /* 12 % 12 = the x key */
+            float *ub = test_render(T, 0, SR / 2, -1);
+            check(ub && test_rms(ub, 0, SR / 2, 2) < 1e-6, "a note on an unmapped key is silent");
+            free(ub);
+            T->nnotes--;
+            T->nclips = ci;
+            T->tuning = keep;
+            T->key_root = kr;
+            T->a4 = ka4;
+        }
         /* project save/load keeps the parsed scale */
         Tuning sc;
         tuning_parse_scl(scl, &sc, err, sizeof err);

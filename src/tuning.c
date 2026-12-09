@@ -237,33 +237,54 @@ static double scale_degree_cents(const Tuning *t, int degree)
     return c + oct * 1200.0;
 }
 
-double tuning_ratio(const struct Project *p, int note, int root)
+/* A key's scale degree. With a keyboard mapping, the mapping decides; without one, the scale's 1/1
+ * sits on `anchor` (the song's key root in the middle octave) and each key is one degree. */
+static int degree_of(const Tuning *t, int note, int anchor, int *ok)
 {
-    if (!p || p->tuning.kind == 0) return pow(2.0, (note - root) / 12.0);
-    int ok1 = 0, ok2 = 0;
-    int d1 = kbm_degree(&p->tuning, note, &ok1), d2 = kbm_degree(&p->tuning, root, &ok2);
-    if (!ok1 || !ok2) return 0;
-    return pow(2.0, (scale_degree_cents(&p->tuning, d1) - scale_degree_cents(&p->tuning, d2)) / 1200.0);
+    if (t->has_kbm) return kbm_degree(t, note, ok);
+    *ok = 1;
+    return note - anchor;
 }
+static int anchor_of(int key_root) { return 60 + (key_root >= 0 && key_root < 12 ? key_root : 0); }
 
-double tuning_hz_a4(const struct Project *p, double a4, int note)
+/* The one conversion. Equal temperament (no tuning) is today's formula, bit for bit. 0 = the key
+ * is unmapped: callers play nothing for it. */
+static double hz_of(const Tuning *t, double a4, int key_root, int note)
 {
-    if (!p || p->tuning.kind == 0) return (a4 > 0 ? a4 : 440.0) * pow(2.0, (note - 69) / 12.0);
-    const Tuning *t = &p->tuning;
-    int ok = 0;
-    int d = kbm_degree(t, note, &ok);
+    double ref = a4 > 0 ? a4 : 440.0;
+    if (!t || t->kind == 0) return ref * pow(2.0, (note - 69) / 12.0);
+    int anchor = anchor_of(key_root), ok = 0;
+    int d = degree_of(t, note, anchor, &ok);
     if (!ok) return 0;
     if (t->has_kbm && t->ref_hz > 0) {
         int okr = 0;
         int dr = kbm_degree(t, t->ref_note, &okr);
         if (okr) return t->ref_hz * pow(2.0, (scale_degree_cents(t, d) - scale_degree_cents(t, dr)) / 1200.0);
     }
-    int root = 60 + (p->key_root >= 0 && p->key_root < 12 ? p->key_root : 0);
-    int okr = 0;
-    int dr = kbm_degree(t, root, &okr);
-    double base = 261.6255653005986;
-    if (!okr) return 0;
-    return base * pow(2.0, (scale_degree_cents(t, d) - scale_degree_cents(t, dr)) / 1200.0);
+    /* the 1/1 sounds where equal temperament (at this A4) puts the anchor key */
+    int oka = 0;
+    int da = degree_of(t, anchor, anchor, &oka);
+    if (!oka) return 0;
+    return ref * pow(2.0, (anchor - 69) / 12.0) * pow(2.0, (scale_degree_cents(t, d) - scale_degree_cents(t, da)) / 1200.0);
+}
+
+static double ratio_of(const Tuning *t, int key_root, int note, int root)
+{
+    if (!t || t->kind == 0) return pow(2.0, (note - root) / 12.0);
+    int anchor = anchor_of(key_root), ok1 = 0, ok2 = 0;
+    int d1 = degree_of(t, note, anchor, &ok1), d2 = degree_of(t, root, anchor, &ok2);
+    if (!ok1 || !ok2) return 0;
+    return pow(2.0, (scale_degree_cents(t, d1) - scale_degree_cents(t, d2)) / 1200.0);
+}
+
+double tuning_ratio(const struct Project *p, int note, int root)
+{
+    return p ? ratio_of(&p->tuning, p->key_root, note, root) : pow(2.0, (note - root) / 12.0);
+}
+
+double tuning_hz_a4(const struct Project *p, double a4, int note)
+{
+    return p ? hz_of(&p->tuning, a4, p->key_root, note) : (a4 > 0 ? a4 : 440.0) * pow(2.0, (note - 69) / 12.0);
 }
 
 double tuning_hz(const struct Project *p, int note) { return tuning_hz_a4(p, p ? p->a4 : 440.0, note); }
@@ -281,18 +302,13 @@ int tuning_degree(const struct Project *p, int note)
 }
 
 static Tuning current;
-static int have_current;
-void tuning_set_current(const Tuning *t)
+static int have_current, current_root;
+void tuning_set_current(const Tuning *t, int key_root)
 {
-    if (t && t->kind) { current = *t; have_current = 1; }
+    if (t && t->kind) { current = *t; have_current = 1; current_root = key_root; }
     else have_current = 0;
 }
 double tuning_hz_current(double a4, int note)
 {
-    if (!have_current) return (a4 > 0 ? a4 : 440.0) * pow(2.0, (note - 69) / 12.0);
-    struct Project fake;
-    memset(&fake, 0, sizeof fake);
-    fake.a4 = a4;
-    fake.tuning = current;
-    return tuning_hz_a4(&fake, a4, note);
+    return hz_of(have_current ? &current : NULL, a4, current_root, note);
 }

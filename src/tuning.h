@@ -30,6 +30,6 @@ double tuning_ratio(const struct Project *p, int note, int root);
 double tuning_hz_a4(const struct Project *p, double a4, int note);
 int tuning_degree(const struct Project *p, int note);       /* 0-based scale degree, -1 unmapped */
 /* For offline renders that have no Project: the current song's tuning, or equal. */
-void tuning_set_current(const Tuning *t);
+void tuning_set_current(const Tuning *t, int key_root);
 double tuning_hz_current(double a4, int note);
 #endif

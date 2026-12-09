@@ -531,6 +531,7 @@ static void add_pattern(Mixer *m, const Project *p, const Clip *cl, long start, 
         long a = ca > ns ? ca : ns, b = cb < ne + rel_f ? cb : ne + rel_f;
         if (a >= b) continue;
         double step = tuning_ratio(p, nt->note, root);
+        if (!(step > 0)) continue;                   /* a key the tuning leaves unmapped: silent */
         long last = ns + (long)((s->frames - 1) / step);     /* where the sound runs out */
         if (b > last && !bm) b = last;
         double w0 = bm ? bend_warp(bm, (double)(ns - origin)) : 0;
@@ -742,6 +743,7 @@ static int synth_start(Mixer *m, Project *p, int t, int note, float vel, int liv
     SynthVoice *v = &st->v[best];
     double a4 = y->a4 > 0 ? y->a4 : 440.0;
     double freq = tuning_hz_a4(p, a4, note);
+    if (!(freq > 0)) return -1;                  /* unmapped in the tuning: no voice */
     synth_voice_init(v, q, freq, sclamp(y->seconds, 0.05, 30), note, vel, live);
     v->age = ++st->age;
     v->gain0 = v->gain1 = gain;

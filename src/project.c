@@ -1023,7 +1023,7 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
     for (int i = 0; i < p->nsamples; i++)
         listed += !p->samples[i].hidden && !p->samples[i].removed && (!p->samples[i].pitched || p->samples[i].listed);
     sf_track_reload(p);
-    tuning_set_current(p->tuning.kind ? &p->tuning : NULL);
+    tuning_set_current(p->tuning.kind ? &p->tuning : NULL, p->key_root);
     int n = snprintf(msg, msglen, "Opened %s (%d clips, %d sounds)", base, p->nclips, listed);
     if (missing && n > 0 && (size_t)n < msglen)
         n += snprintf(msg + n, msglen - n, " - %d audio file%s missing, playing as silence", missing, missing == 1 ? "" : "s");

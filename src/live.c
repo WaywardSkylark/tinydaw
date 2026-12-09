@@ -3000,7 +3000,7 @@ static void tuning_install(const Tuning *t, const char *msg)
     LOCK();
     P.tuning = *t;
     UNLOCK();
-    tuning_set_current(P.tuning.kind ? &P.tuning : NULL);
+    tuning_set_current(P.tuning.kind ? &P.tuning : NULL, P.key_root);
     status("%s", msg);
 }
 

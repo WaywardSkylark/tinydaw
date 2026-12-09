@@ -738,7 +738,7 @@ void frame(void)
     vis_update();
     tempo_check();
     tempo_capture_if_idle();
-    tuning_set_current(P.tuning.kind ? &P.tuning : NULL);
+    tuning_set_current(P.tuning.kind ? &P.tuning : NULL, P.key_root);
     key_sync();
     sess_track();
     if (drag.kind == D_NONE) bends_update();   /* (a curve being drawn is heard once let go) */

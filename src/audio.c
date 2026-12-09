@@ -340,7 +340,7 @@ static float *render_gen(const GenParams *g, double bpm, long *frames)
 int sample_generate(Project *p, const GenParams *g)
 {
     long n;
-    tuning_set_current(p->tuning.kind ? &p->tuning : NULL);
+    tuning_set_current(p->tuning.kind ? &p->tuning : NULL, p->key_root);
     float *d = render_gen(g, p->bpm, &n);
     if (!d) return -1;
     char name[96], nn[16];
@@ -388,7 +388,7 @@ float *render_notes(const GenParams *g, double bpm, const int *notes, int n, lon
 
 int sample_generate_notes(Project *p, const GenParams *g, const int *notes, int n, const char *name)
 {
-    tuning_set_current(p->tuning.kind ? &p->tuning : NULL);
+    tuning_set_current(p->tuning.kind ? &p->tuning : NULL, p->key_root);
     if (n < 1 || n > 6) return -1;
     long len;
     float *d = render_notes(g, p->bpm, notes, n, &len);
@@ -453,7 +453,7 @@ float *render_drawn(const GenParams *g, double bpm, const float *cycle, int ncyc
 
 int sample_generate_wave(Project *p, const GenParams *g, const float *cycle, int ncycle, const char *name)
 {
-    tuning_set_current(p->tuning.kind ? &p->tuning : NULL);
+    tuning_set_current(p->tuning.kind ? &p->tuning : NULL, p->key_root);
     if (ncycle < 2) return -1;
     if (ncycle > DRAWN_POINTS) ncycle = DRAWN_POINTS;
     long len;
@@ -832,7 +832,7 @@ int sample_variant(Project *p, int src, int semis, int reverse)
 
 int sample_variant_ex(Project *p, int src, int semis, int reverse, double stretch)
 {
-    tuning_set_current(p->tuning.kind ? &p->tuning : NULL);
+    tuning_set_current(p->tuning.kind ? &p->tuning : NULL, p->key_root);
     src = sample_base(p, src);
     if (src < 0 || src >= p->nsamples) return -1;
     if (fabs(stretch - 1) < 1e-6) stretch = 1;
@@ -866,7 +866,7 @@ int sample_variant_ex(Project *p, int src, int semis, int reverse, double stretc
  * reusing one made before. -1 when `s` isn't made at a tempo. */
 static int remake_at_bpm(Project *p, int s, double bpm)
 {
-    tuning_set_current(p->tuning.kind ? &p->tuning : NULL);
+    tuning_set_current(p->tuning.kind ? &p->tuning : NULL, p->key_root);
     const Sample *b = &p->samples[s];
     int kind = b->drawn ? 4 : b->vocal ? 3 : b->is_beat == 1 ? 1 : b->generated && !b->is_beat && b->gen.wave < WAVE_KICK ? 2 : 0;
     if (!kind) return -1;
@@ -963,7 +963,7 @@ int project_set_rate(Project *p, int rate, char *msg, size_t msglen)
     double ratio = (double)rate / g_rate;
     int old_rate = g_rate, rebuilt = 0, resampled = 0, failed = 0;
     g_rate = rate;                               /* render_gen and load_file use it */
-    tuning_set_current(p->tuning.kind ? &p->tuning : NULL);
+    tuning_set_current(p->tuning.kind ? &p->tuning : NULL, p->key_root);
 
     for (int i = 0; i < p->nsamples; i++) {
         Sample *s = &p->samples[i];

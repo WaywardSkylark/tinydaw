@@ -29,30 +29,42 @@ typedef struct {
     char port[64];
 } OutEv;
 
-static OutEv ring[OUT_RING];
-static _Atomic unsigned ring_head, ring_tail;
+typedef struct { _Atomic unsigned seq; OutEv ev; } OutSlot;
+static OutSlot ring[OUT_RING];
+static _Atomic unsigned ring_enq, ring_deq;
 static _Atomic int running, out_clock;
 static _Atomic double out_bpm = 120;
 static _Atomic double block_now;
 static _Atomic long block_frame;
 static _Atomic int out_live = 1, out_transport = -1;
 
+/* Multi-producer, single-consumer (the audio callback and live-note UI both push; the sender
+ * pops). A ticket reserves a slot, and the slot's sequence says when its event is complete, so a
+ * producer never blocks the audio thread. */
 static void ring_push(const OutEv *e)
 {
-    unsigned h = atomic_load_explicit(&ring_head, memory_order_relaxed);
-    unsigned t = atomic_load_explicit(&ring_tail, memory_order_acquire);
-    if (h - t >= OUT_RING) return;             /* full: drop, never block the audio thread */
-    ring[h % OUT_RING] = *e;
-    atomic_store_explicit(&ring_head, h + 1, memory_order_release);
+    unsigned pos;
+    for (;;) {
+        pos = atomic_load_explicit(&ring_enq, memory_order_relaxed);
+        unsigned d = atomic_load_explicit(&ring_deq, memory_order_acquire);
+        if (pos - d >= OUT_RING) return;       /* full: drop, never block */
+        if (atomic_compare_exchange_weak_explicit(&ring_enq, &pos, pos + 1, memory_order_acq_rel,
+                                                  memory_order_relaxed))
+            break;
+    }
+    OutSlot *s = &ring[pos % OUT_RING];
+    s->ev = *e;
+    atomic_store_explicit(&s->seq, pos + 1, memory_order_release);
 }
 
 static int ring_pop(OutEv *e)
 {
-    unsigned t = atomic_load_explicit(&ring_tail, memory_order_relaxed);
-    unsigned h = atomic_load_explicit(&ring_head, memory_order_acquire);
-    if (t == h) return 0;
-    *e = ring[t % OUT_RING];
-    atomic_store_explicit(&ring_tail, t + 1, memory_order_release);
+    unsigned pos = atomic_load_explicit(&ring_deq, memory_order_relaxed);
+    OutSlot *s = &ring[pos % OUT_RING];
+    if (atomic_load_explicit(&s->seq, memory_order_acquire) != pos + 1) return 0;
+    *e = s->ev;
+    atomic_store_explicit(&s->seq, pos + OUT_RING, memory_order_release);
+    atomic_store_explicit(&ring_deq, pos + 1, memory_order_release);
     return 1;
 }
 
@@ -436,8 +448,9 @@ int midi_out_has_port(const char *name) { (void)name; return 0; }
 
 void midi_out_test_clear(void)
 {
-    atomic_store(&ring_head, 0);
-    atomic_store(&ring_tail, 0);
+    atomic_store(&ring_enq, 0);
+    atomic_store(&ring_deq, 0);
+    for (unsigned i = 0; i < OUT_RING; i++) atomic_store(&ring[i].seq, i);
 }
 
 int midi_out_test_take(int *kind, char *port, int *channel, int *note, int *velocity, double *at)

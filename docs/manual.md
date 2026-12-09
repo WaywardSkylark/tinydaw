@@ -774,7 +774,17 @@ fills written by Create > Parts, from the command line (`--part`, `--fills`). Ea
   the screen has room for).
 - **Audio:** output device; the microphone input, its gain, hearing yourself and the recording
   offset; the project's sample rate (44.1 to 192 kHz) and master volume.
-- **Project:** the sample rate, master volume and **Clips follow tempo changes** (on by default).
+- **Project:** the sample rate, master volume, **Clips follow tempo changes** (on by default), and
+  **Tuning**. Tuning starts at 12-TET (equal); the menu has built-in Just intonation, Pythagorean,
+  quarter-comma meantone, 19-TET, 24-TET and 31-TET, plus **Load Scala file...** for a `.scl` and
+  **Load keyboard mapping...** for a `.kbm`. A loaded scale is saved in the song (its parsed
+  degrees, not a path), so it plays the same elsewhere. Without a `.kbm` the scale's 1/1 is on the
+  song's key root (C4 for C); the A4 number is the reference for 12-TET only, and is not used to
+  anchor other tunings. A `.kbm` can map keys to degrees, leave keys `x` silent, and name a
+  reference note and frequency. In the piano roll the rows still show MIDI notes, with their scale
+  degree beside them; a 19/24/31-TET lays the keys out one degree per MIDI key. Plugins and MIDI
+  out still receive plain MIDI notes (they cannot be retuned without MPE or per-note pitch bend).
+  The Singer, chord detection and Theory's note names remain 12-TET.
 - **Input:** MIDI input devices and controllers, MIDI input options (play pads or the instrument
   sound), **Send MIDI clock** (24 ppqn, off by default), and which stick bends pitch.
 - **Keys:** every shortcut.
@@ -807,5 +817,6 @@ sounds, 262,144 clips, about a million notes). Recording uses one audio interfac
 inputs; two separate interfaces at once are not supported. Recording notes from the keyboard into a clip needs an instrument sound chosen,
 even when a plugin plays the track. Plugins are found and run inside tinydaw itself, so one that crashes
 takes tinydaw with it. A clip that spans a tempo change gets one time-stretch ratio for the whole clip, not a true
-per-segment warp. SF2 filter, modulation-envelope and LFO generators are ignored in this version. The drum patterns are approximations of each style, meant as a starting point,
+per-segment warp. Microtonal tuning changes pitched playback, not plugin/MIDI note numbers; the
+Singer, chord detection and Theory's note names stay 12-TET. SF2 filter, modulation-envelope and LFO generators are ignored in this version. The drum patterns are approximations of each style, meant as a starting point,
 and the Singer sounds synthetic.

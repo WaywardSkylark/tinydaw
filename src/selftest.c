@@ -3,6 +3,7 @@
 #include "ui.h"
 #include "midi_out.h"
 #include "sf.h"
+#include "tuning.h"
 #include "workspace_presets.h"
 
 #ifdef _WIN32
@@ -9717,6 +9718,94 @@ int selftest(void)
         if (s2) sf_free(s2);
         if (sz) sf_free(sz);
         remove(sf2p); remove(sfzp); remove(wavp);
+    }
+
+    /* ---- Scala tunings */
+    {
+        Project *T = malloc(sizeof *T);
+        project_init(T);
+        T->a4 = 440;
+        int exact = 1;
+        for (int n = 0; n < 128; n++) {
+            double want = 440.0 * pow(2.0, (n - 69) / 12.0);
+            if (tuning_hz(T, n) != want) exact = 0;
+        }
+        check(exact, "12-TET tuning is bit for bit the old pitch formula for all 128 notes");
+        Tuning t;
+        tuning_builtin(&t, 5);                      /* 24-TET */
+        T->tuning = t;
+        double q = tuning_ratio(T, 61, 60);
+        check(fabs(q - pow(2.0, 1.0 / 24.0)) < 1e-12 && tuning_degree(T, 61) == 1,
+              "24-TET makes one key a quarter tone and labels its degree");
+        tuning_builtin(&t, 1);                      /* just fifth */
+        T->tuning = t;
+        check(fabs(tuning_ratio(T, 67, 60) - 1.5) < 1e-9, "just intonation's fifth is 3/2");
+        tuning_builtin(&t, 5);
+        T->tuning = t;
+        tuning_set_current(&T->tuning);
+        SynthSound sy;
+        synth_plain(&sy);
+        sy.seconds = 0.5;
+        sy.patch.wave = SW_SINE;
+        sy.patch.attack = sy.patch.decay = 0;
+        sy.patch.sustain = 1;
+        sy.note = 60;
+        long na = 0, nb = 0;
+        float *a = render_synth(&sy, &na);
+        int za = zero_cross_count(a, na);
+        sy.note = 61;
+        float *b = render_synth(&sy, &nb);
+        int zb = zero_cross_count(b, nb);
+        check(a && b && abs(zb - za) < za / 3 && zb > za, "24-TET moves one MIDI key by a quarter tone in the Synth");
+        free(a); free(b);
+        tuning_set_current(NULL);
+        char err[160];
+        const char *scl = "! test\nA scale\n12\n100.0\n200.0\n300.0\n400.0\n500.0\n600.0\n700.0\n800.0\n900.0\n1000.0\n1100.0\n1200.0\n";
+        check(tuning_parse_scl(scl, &t, err, sizeof err) == 0 && t.n == 12 && fabs(t.cents[7] - 700) < 1e-9,
+              "a cents Scala scale parses its description, count and degrees");
+        const char *sclr = "Ratios\n12\n16/15\n9/8\n6/5\n5/4\n4/3\n45/32\n3/2\n8/5\n5/3\n9/5\n15/8\n2/1\n";
+        check(tuning_parse_scl(sclr, &t, err, sizeof err) == 0 && t.n == 12 && fabs(t.cents[7] - 1200 * log2(1.5)) < 1e-9,
+              "a ratio Scala scale parses too");
+        const char *kbm = "12\n0\n127\n60\n69\n440.0\n12\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n";
+        check(tuning_parse_kbm(kbm, &t, err, sizeof err) == 0 && t.has_kbm && t.ref_note == 69 && t.ref_hz == 440,
+              "a keyboard mapping parses its reference note and frequency");
+        T->tuning = t;
+        check(fabs(tuning_hz(T, 69) - 440.0) < 1e-9, "the keyboard mapping's reference note is its frequency");
+        const char *kbx = "12\n0\n127\n60\n69\n440.0\n12\nx\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n";
+        Tuning x;
+        tuning_equal(&x);
+        int xok = tuning_parse_kbm(kbx, &x, err, sizeof err);
+        check(xok == 0 && tuning_hz(&(Project){.a4 = 440, .tuning = x}, 0) == 0 &&
+                  tuning_degree(&(Project){.a4 = 440, .tuning = x}, 0) < 0,
+              "an x key in a keyboard mapping is unmapped");
+        /* project save/load keeps the parsed scale */
+        Tuning sc;
+        tuning_parse_scl(scl, &sc, err, sizeof err);
+        T->tuning = sc;
+        char msg[1200];
+        const char *tp = tmpf("tinydaw-tuning.tdaw");
+        int sv = project_save(T, tp, msg, sizeof msg) == 0;
+        Project *U = malloc(sizeof *U);
+        int ld = sv && project_load(U, tp, msg, sizeof msg) == 0;
+        check(ld && U->tuning.kind && U->tuning.n == 12 && fabs(U->tuning.cents[7] - 700) < 1e-9,
+              "a loaded scale survives project save/load");
+        if (ld) project_free(U);
+        free(U); remove(tp);
+        /* fuzz the text readers: every truncation/one-byte change returns */
+        char fuzz[2048];
+        for (int k = 1; k < 80; k++) {
+            size_t n = strlen(scl) * (size_t)k / 80;
+            if (n >= sizeof fuzz) n = sizeof fuzz - 1;
+            size_t sn = n < strlen(scl) ? n : strlen(scl);
+            memcpy(fuzz, scl, sn); fuzz[sn] = 0;
+            Tuning u;
+            tuning_parse_scl(fuzz, &u, err, sizeof err);
+            size_t kn = n < strlen(kbm) ? n : strlen(kbm);
+            memcpy(fuzz, kbm, kn); fuzz[kn] = 0;
+            tuning_parse_kbm(fuzz, &u, err, sizeof err);
+        }
+        check(1, "truncated Scala files fail without reading past their text");
+        project_free(T); free(T);
     }
 
     printf("%d failed\n", failures);

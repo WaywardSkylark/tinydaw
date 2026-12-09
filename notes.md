@@ -109,6 +109,21 @@ way they are.
   three takes, their pitches/channels, the same start and one undo. The existing mono microphone
   test stays.
 
+### 2026-12-09: Microtonal tunings (0.13 phase 6)
+
+- New `src/tuning.c`: a bounds-checked Scala `.scl`/`.kbm` reader, built-ins (12-TET, just,
+  Pythagorean, quarter-comma meantone, 19/24/31-TET), and the single `tuning_hz`/`tuning_ratio`
+  conversion. With no tuning the old exact formula is returned bit for bit.
+- Wired into the Synth (live and offline), library-sample note playback, pads/keyboard, SF2/SFZ
+  (root-to-note step only; zone tuning still applies), Generator tones and Theory's audition.
+  Plugins and MIDI out keep plain MIDI notes. The Singer, chord detection and Theory's note names
+  remain 12-TET.
+- Settings > Project has the tuning menu and Scala/mapping file dialogs; loaded scales are saved
+  in the project. Piano-roll rows keep MIDI notes and show scale degrees. A4 remains the 12-TET
+  reference; `.kbm` reference note/frequency anchors other mappings.
+- Tests parse cents/ratio scales and a mapping with x keys, check 12-TET over all 128 notes, 24-TET
+  quarter-tone and just fifth ratios, project save/load, and fuzz truncated text.
+
 ## 0.12.0 (released 2026-12-07)
 
 ### 2026-12-07: Pads dock, Use wording, track menu, session start, examples

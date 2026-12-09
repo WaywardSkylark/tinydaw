@@ -182,14 +182,20 @@ static int any_mic_on(void)
     return 0;
 }
 
-static int ensure_cap_ring(void)
+/* The ring for `ch` channels. The playback callback reads it (Hear yourself) with cap_channels as
+ * its stride, so the two change together under the audio lock. */
+static int ensure_cap_ring(int ch)
 {
-    if (cap_channels < 1) cap_channels = 1;
-    if (cap_channels > MAX_CAPTURE_CH) cap_channels = MAX_CAPTURE_CH;
-    size_t want = (size_t)CAP_RING * (size_t)cap_channels;
-    float *p = realloc(cap_ring, want * sizeof(float));
+    if (ch < 1) ch = 1;
+    if (ch > MAX_CAPTURE_CH) ch = MAX_CAPTURE_CH;
+    float *p = calloc((size_t)CAP_RING * (size_t)ch, sizeof(float));
     if (!p) return 0;
+    LOCK();
+    float *old = cap_ring;
     cap_ring = p;
+    cap_channels = ch;
+    UNLOCK();
+    free(old);
     return 1;
 }
 
@@ -250,10 +256,8 @@ int open_input(void)
 #endif
         return 0;
     }
-    cap_channels = have.channels < 1 ? 1 : have.channels;
-    if (cap_channels > MAX_CAPTURE_CH) cap_channels = MAX_CAPTURE_CH;
     cap_buffer = have.samples;
-    if (!ensure_cap_ring()) {
+    if (!ensure_cap_ring(have.channels)) {
         SDL_CloseAudioDevice(cap_dev);
         cap_dev = 0;
         status("Not enough memory for the input ring");
@@ -347,6 +351,7 @@ void mic_track_removed(int t)
         if (mic[i].on && mic[i].track == t) { mic[i].on = 0; mic[i].track = -1; }
         else if (mic[i].track > t) mic[i].track--;
     }
+    if (t >= 0 && t < MAX_TRACKS) free(mic[t].buf);   /* the deleted track's take buffer */
     /* keep the public per-track array aligned with the project */
     if (t >= 0 && t < MAX_TRACKS - 1) memmove(&mic[t], &mic[t + 1], (size_t)(MAX_TRACKS - t - 1) * sizeof mic[0]);
     memset(&mic[MAX_TRACKS - 1], 0, sizeof mic[0]);
@@ -388,7 +393,10 @@ static int mic_save_one(int t)
     for (char *q = base; *q; q++) if (!isalnum((unsigned char)*q) && *q != '-') *q = '_';
     time_t now = time(NULL);
     strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", localtime(&now));
-    snprintf(path, sizeof path, "%s/%s-%s-take-%s-%d.wav", dir, base, P.tracks[t].name, stamp, take.number);
+    char tn[40];                                 /* the track name, safe in a file name on every system */
+    snprintf(tn, sizeof tn, "%.39s", P.tracks[t].name);
+    for (char *q = tn; *q; q++) if (!isalnum((unsigned char)*q) && *q != '-') *q = '_';
+    snprintf(path, sizeof path, "%s/%s-%s-take-%s-%d.wav", dir, base, tn, stamp, take.number);
     snprintf(name, sizeof name, "Mic take %d (%s)", take.number, P.tracks[t].name);
     int idx = sample_record(&P, m->buf + 2 * skip, m->n - skip, path, name, err, sizeof err);
     if (idx < 0) { status("Couldn't save the recording: %s", err); return -1; }

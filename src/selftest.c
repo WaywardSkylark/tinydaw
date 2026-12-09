@@ -4860,6 +4860,7 @@ int selftest(void)
         memset(track_arm, 0, sizeof track_arm);
         track_arm[0] = track_arm[1] = track_arm[2] = 1;
         LOCK();
+        snprintf(P.tracks[1].name, sizeof P.tracks[1].name, "Gtr/Vox: 1?");   /* not a safe file name */
         P.tracks[0].rec_first = 1; P.tracks[0].rec_ch = 1;
         P.tracks[1].rec_first = 2; P.tracks[1].rec_ch = 1;
         P.tracks[2].rec_first = 3; P.tracks[2].rec_ch = 2;
@@ -4909,6 +4910,12 @@ int selftest(void)
         check(P.nclips == nc + 3 && c0 >= 0 && c1 >= 0 && c2 >= 0 &&
                   P.clips[c1].start == start0 && P.clips[c2].start == start0 && start0 == at - (long)llround((256.0 / SR) * SR),
               "three armed tracks record three takes from one 4-channel input, at the same start");
+        {
+            const char *tp = c1 >= 0 ? P.samples[P.clips[c1].sample].path : "";
+            const char *tb = path_base(tp);
+            check(tp[0] && file_exists(tp) && strstr(tb, "Gtr_Vox__1_") && !strpbrk(tb, ":?"),
+                  "a take from a track named with / : ? is saved under a safe file name");
+        }
         check(zc[0] > 0 && abs(zc[1] - zc[0] * 330 / 220) < zc[0] / 5 &&
                   abs(zc[2] - zc[0] * 440 / 220) < zc[0] / 5 &&
                   abs(zc[3] - zc[0] * 550 / 220) < zc[0] / 5,

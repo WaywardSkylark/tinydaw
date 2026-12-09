@@ -116,6 +116,7 @@ void midi_out_set_bpm(double bpm) { if (bpm > 0) atomic_store(&out_bpm, bpm); }
 void midi_out_set_transport(int playing) { atomic_store(&out_transport, playing ? 1 : 0); }
 void midi_out_begin_block(long frame) { atomic_store(&block_frame, frame); atomic_store(&block_now, now_sec()); }
 void midi_out_set_live(int live) { atomic_store(&out_live, live != 0); }
+int midi_out_live(void) { return atomic_load(&out_live); }
 
 #if defined(_WIN32)
 
@@ -217,8 +218,13 @@ int midi_out_ports(char out[][64], int max)
 }
 int midi_out_has_port(const char *name)
 {
-    char names2[OUT_PORT_MAX][64];
-    int n = midi_out_ports(names2, OUT_PORT_MAX);
+    static char names2[OUT_PORT_MAX][64];
+    static int n;
+    static double at = -10;
+    if (now_sec() - at > 1.0) {                 /* asked every frame by the track headers */
+        n = midi_out_ports(names2, OUT_PORT_MAX);
+        at = now_sec();
+    }
     for (int i = 0; i < n; i++) if (!strcmp(names2[i], name)) return 1;
     return 0;
 }
@@ -302,8 +308,13 @@ static void send_event(const OutEv *e)
         pthread_mutex_unlock(&mu);
         return;
     }
+    static double last_miss = -10;
     int i = find_dest_locked(e->port);
-    if (i < 0) { scan_locked(); i = find_dest_locked(e->port); }
+    if (i < 0 && now_sec() - last_miss > 1.0) {   /* a missing port: look again, but not for every note */
+        last_miss = now_sec();
+        scan_locked();
+        i = find_dest_locked(e->port);
+    }
     if (i >= 0) {
         connect_locked(i);
         snd_seq_event_t ev;
@@ -420,8 +431,12 @@ const char *midi_out_error(void) { return error; }
 
 int midi_out_ports(char out[][64], int max)
 {
+    static double last_scan = -10;
     pthread_mutex_lock(&mu);
-    if (seq) scan_locked();
+    if (seq && now_sec() - last_scan > 1.0) {   /* the track headers ask every frame: once a second is plenty */
+        scan_locked();
+        last_scan = now_sec();
+    }
     int n = ndest < max ? ndest : max;
     for (int i = 0; i < n; i++) snprintf(out[i], 64, "%s", dest[i].name);
     pthread_mutex_unlock(&mu);

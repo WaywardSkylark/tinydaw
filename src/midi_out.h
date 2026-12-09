@@ -17,7 +17,8 @@ void midi_out_set_bpm(double bpm);
 void midi_out_set_transport(int playing);
 void midi_out_begin_block(long frame);  /* audio callback: the block's frame and wall-clock origin */
 void midi_out_note_frame(const char *port, int channel, int note, int velocity, int on, long frame);
-void midi_out_set_live(int live);       /* export/render tells it not to send */
+void midi_out_set_live(int live);       /* 0 turns all sending off (tests) */
+int midi_out_live(void);
 
 /* tests: these are the producer/consumer boundary, without a real port */
 void midi_out_test_clear(void);

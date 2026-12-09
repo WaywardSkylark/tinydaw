@@ -1014,6 +1014,12 @@ int selftest(void)
         mixer_run(om, &P, 0, 0, ob, 512, 0, 1);       /* stop: all notes off */
         check(midi_out_test_take(&kind, port, &ch, &note, &vel, &at) && kind == 1,
               "stopping the song queues all notes off");
+        Mixer *em = mixer_new();                       /* an export: voices off, on its own mixer */
+        midi_out_test_clear();
+        mixer_run(em, &P, 0, 1, ob, 512, -1, 0);
+        check(!midi_out_test_take(&kind, port, &ch, &note, &vel, &at),
+              "an export or a render sends no MIDI, even with a MIDI-out track");
+        mixer_free(em);
         mixer_free(om);
         P.tracks[0].midi_out[0] = 0;
         P.nclips = 0;

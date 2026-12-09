@@ -650,8 +650,11 @@ static void synth_ev_add(SynthTrack *st, int frame, int note, float vel, int on)
 
 /* A track's MIDI-out copy of a note clip. The sample frame gives the event's time; the sender
  * thread does the actual MIDI call. */
+static _Thread_local int midi_send;     /* this thread's mixer_run is the live one */
+
 static void midi_clip_events(const Project *p, const Clip *cl, long start, int n)
 {
+    if (!midi_send) return;
     if (cl->track < 0 || cl->track >= p->ntracks || !p->tracks[cl->track].midi_out[0]) return;
     const Track *tr = &p->tracks[cl->track];
     long cend = cl->start + cl->length, origin = cl->start - cl->offset;
@@ -1697,10 +1700,18 @@ static void bus_out(Mixer *m, const Project *p, long at, int b, float *in, float
 
 void mixer_run(Mixer *m, Project *p, long start, int clips, float *out, int frames, int only_track, int voices)
 {
-    midi_out_set_live(voices);
-    midi_out_begin_block(start);
-    midi_out_set_transport(clips && voices);
-    if (!m || m->rate != SR) return;             /* the rate changed: wait for a new mixer */
+    /* Only the live mixer sends MIDI. An export or a render runs mixer_run on another thread at the
+     * same time, so this is per thread (and saved round the pre-roll's nested call), not global. */
+    int midi_was = midi_send;
+    midi_send = voices && midi_out_live();
+    if (midi_send) {
+        midi_out_begin_block(start);
+        midi_out_set_transport(clips);
+    }
+    if (!m || m->rate != SR) {                   /* the rate changed: wait for a new mixer */
+        midi_send = midi_was;
+        return;
+    }
     int any_solo = 0;
     for (int t = 0; t < p->ntracks; t++) any_solo |= p->tracks[t].solo;
     int sc = p->fx.sc_source;
@@ -1757,7 +1768,7 @@ void mixer_run(Mixer *m, Project *p, long start, int clips, float *out, int fram
             }
         if ((!clips && m->next_start != -1) ||
             (clips && start + done != m->next_start && m->next_start != -1))
-            midi_out_all_notes_off();
+            if (midi_send) midi_out_all_notes_off();
         if (clips && start + done != m->next_start && m->pdc_cap)   /* a jump: nothing from before it is late now */
             for (int t = 0; t < MAX_TRACKS; t++)
                 if (m->pdc[t]) memset(m->pdc[t], 0, sizeof(float) * 2 * (size_t)m->pdc_cap);
@@ -1785,7 +1796,7 @@ void mixer_run(Mixer *m, Project *p, long start, int clips, float *out, int fram
         if (clips) add_clips(m, p, start + done, n, voices);
         if (voices) add_voices(m, p, n);
         synth_set_bpm(meter_bpm_at(p, clips ? start + done : p->playhead));   /* the tempo here, for synced LFOs */
-        midi_out_set_bpm(meter_bpm_at(p, clips ? start + done : p->playhead));
+        if (midi_send) midi_out_set_bpm(meter_bpm_at(p, clips ? start + done : p->playhead));
         for (int t = 0; t < p->ntracks; t++)
             if (p->tracks[t].synth && (clips || voices)) synth_bank_block(m, p, t, n, voices);
         for (int t = 0; t < p->ntracks; t++) {   /* then each instrument plays into its track */
@@ -1886,6 +1897,7 @@ void mixer_run(Mixer *m, Project *p, long start, int clips, float *out, int fram
             if (m->tail_left > 0) m->tail_left -= n;
         }
     }
+    midi_send = midi_was;
 }
 
 /* ---------------------------------------------------------------- the tempo map

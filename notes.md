@@ -44,6 +44,22 @@ way they are.
 - Tests: each target changes the render, LFO 2, tempo-synced rate, retrigger, Mod envelope,
   old/new patch text and project save/load; the 62-preset hash and old exports stay unchanged.
 
+### 2026-12-08: MIDI output (0.13 phase 2)
+
+- Each track may name a MIDI output port and channel (`Track.midi_out`, `Track.midi_ch`, saved as
+  `trackmidi <channel> <name>`; old files unchanged). Note clips queue note on/off at their absolute
+  frame times; the audio callback only pushes fixed events into an SPSC ring. A sender thread does
+  the ALSA sequencer or winmm calls. The output ALSA port is named `tinydaw`.
+- The piano roll, pads, live keyboard and MIDI input send through the same queue. All notes off
+  (CC 123) is queued on stop, jump/loop wrap, a port or channel change, and close. Missing ports are
+  reported and keep their setting.
+- Settings > Input has **Send MIDI clock** (off by default); clock ticks, start and stop use the
+  same port list. MIDI clock is not saved as a project property.
+- Tests drive the producer/scheduler directly (no virtual ALSA port exists here), check note times,
+  jump/stop all-notes-off, missing ports, track labels, and the saved port name/channel. The Windows
+  build could not be checked: the mingw sysroot dependencies are not installed (`make windows` asks
+  for `win/fetch-deps.py`).
+
 ## 0.12.0 (released 2026-12-07)
 
 ### 2026-12-07: Pads dock, Use wording, track menu, session start, examples

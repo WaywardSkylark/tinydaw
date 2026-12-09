@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* tinydaw: the self-test. */
 #include "ui.h"
+#include "midi_out.h"
 #include "workspace_presets.h"
 
 #ifdef _WIN32
@@ -970,6 +971,75 @@ int selftest(void)
     midi_in(MIDI_CCV + 1, 127, 0, NULL);
     check(P.modwheel > 0.99f && P.bend == 0, "the mod wheel is read, and the wheel springs back to centre");
     midi_in(MIDI_CCV + 1, 0, 0, NULL);
+
+    /* ---- MIDI output: scheduling, all-notes-off and the picker's saved port name */
+    {
+        midi_out_set_live(1);
+        midi_out_test_clear();
+        midi_out_note("Test port", 3, 60, 100, 1, 0.25);
+        int kind = -1, ch = 0, note = 0, vel = 0;
+        char port[64];
+        double at = 0;
+        int got = midi_out_test_take(&kind, port, &ch, &note, &vel, &at);
+        check(got && kind == 0 && ch == 3 && note == 60 && vel == 100 && !strcmp(port, "Test port") && at > 0,
+              "MIDI out queues a note with its port and channel");
+        midi_out_all_notes_off();
+        check(midi_out_test_take(&kind, port, &ch, &note, &vel, &at) && kind == 1,
+              "MIDI out queues all notes off");
+        check(!midi_out_has_port("no such port"), "a missing MIDI output is reported as missing");
+
+        new_project();
+        P.tracks[0].midi_out[0] = 0;
+        snprintf(P.tracks[0].midi_out, sizeof P.tracks[0].midi_out, "Test port");
+        P.tracks[0].midi_ch = 3;
+        int pat = pattern_new_id(&P);
+        P.clips[P.nclips++] = (Clip){.sample = 0, .track = 0, .start = 0, .length = SR / 2, .pattern = pat, .root = 60};
+        P.notes[P.nnotes++] = (Note){pat, 60, 100, 200, 1.0f, 0, 0};
+        Mixer *om = mixer_new();
+        float ob[1024];
+        midi_out_test_clear();
+        mixer_run(om, &P, 0, 1, ob, 512, 0, 1);
+        int on_kind = -1, off_kind = -1;
+        double on_at = 0, off_at = 0;
+        int n1 = midi_out_test_take(&on_kind, port, &ch, &note, &vel, &on_at);
+        int n2 = midi_out_test_take(&off_kind, port, &ch, &note, &vel, &off_at);
+
+        check(n1 && n2 && on_kind == 0 && n2 && note == 60 && on_at < off_at && (off_at - on_at) > 0.001,
+              "a note clip queues its on/off pair at its own frame times");
+        midi_out_test_clear();
+        mixer_run(om, &P, 0, 1, ob, 512, 0, 1);       /* a jump/loop wrap: all notes off */
+        check(midi_out_test_take(&kind, port, &ch, &note, &vel, &at) && kind == 1,
+              "a jump or loop wrap queues all notes off");
+        midi_out_test_clear();
+        mixer_run(om, &P, 0, 0, ob, 512, 0, 1);       /* stop: all notes off */
+        check(midi_out_test_take(&kind, port, &ch, &note, &vel, &at) && kind == 1,
+              "stopping the song queues all notes off");
+        mixer_free(om);
+        P.tracks[0].midi_out[0] = 0;
+        P.nclips = 0;
+        P.nnotes = 0;
+        snprintf(P.tracks[0].midi_out, sizeof P.tracks[0].midi_out, "Test port");
+        P.tracks[0].midi_ch = 5;
+        char mlab[96];
+        track_instrument_label(&P.tracks[0], mlab, sizeof mlab);
+        check(strstr(mlab, "MIDI: Test port, ch 5") != NULL, "the track label names its MIDI out and channel");
+        const char *mf = tmpf("tinydaw-midi-out.tdaw");
+        char mm[1200];
+        int saved = project_save(&P, mf, mm, sizeof mm) == 0;
+        Project *U = malloc(sizeof *U);
+        int loaded = saved && project_load(U, mf, mm, sizeof mm) == 0;
+
+        check(loaded && !strcmp(U->tracks[0].midi_out, "Test port") && U->tracks[0].midi_ch == 5,
+              "a track's MIDI port name and channel save and load");
+        if (loaded) project_free(U);
+        free(U);
+        remove(mf);
+        new_project();
+        make_demo();
+        frame();
+        history_check();
+    }
+
 
     /* clip edits through the UI helpers */
     frame();

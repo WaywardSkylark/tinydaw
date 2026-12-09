@@ -510,6 +510,13 @@ installed: `~/.clap`, `~/.vst3`, `/usr/lib/clap` and `/usr/lib/vst3` on Linux; `
 - **Instrument sounds:** Mixer > Track > **Instrument sound** picks one for the track (a virtual
   instrument plugin, not your keyboard). It then plays the track's note clips instead of pitching a
   sound, and your MIDI input when it's the instrument track.
+- **MIDI out:** the track's instrument menu also has **MIDI out...**. Choose an output port and
+  channel 1-16; the track header then reads **MIDI: port, ch 3**. Its note clips send note on/off at
+  their frames, and the piano roll, pads set to that track, and the live keyboard/MIDI input send
+  their notes too. The port name and channel are saved with the song. A port that is not connected
+  shows **(missing)** and the setting is kept; opening such a song says so on the status line.
+  **All notes off** is sent on stop, on a jump or loop wrap, when the setting changes, and when the
+  song closes, so no note hangs.
 - **In one step, from anywhere:** the Plugins page's **Use** list, a track's
   right-click menu, and the **Instrument sound** row in the Inspector all offer **Library sound**,
   **Synth**, and every instrument plugin found. Choosing one is one undoable step; **Use the library
@@ -754,7 +761,7 @@ fills written by Create > Parts, from the command line (`--part`, `--fills`). Ea
 - **Audio:** output device; the microphone input, its gain, hearing yourself and the recording
   offset; the project's sample rate (44.1 to 192 kHz) and master volume.
 - **Input:** MIDI input devices and controllers, MIDI input options (play pads or the instrument
-  sound), and which stick bends pitch.
+  sound), **Send MIDI clock** (24 ppqn, off by default), and which stick bends pitch.
 - **Keys:** every shortcut.
 - **About:** the version, and where projects, pad bindings and autosaves are kept.
 

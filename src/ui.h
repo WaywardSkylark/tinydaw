@@ -184,6 +184,9 @@ typedef struct {
     Pad pads[NPADS];
     int inst_sample, inst_root, inst_track;
     MasterFx fx;
+    int nsamples;
+    long playhead;
+    unsigned char sample_trim;          /* undo this state: drop samples made after it (tempo remap) */
     unsigned char removed[MAX_SAMPLES];  /* sounds taken out of the library */
     char label[48];
 } State;
@@ -449,6 +452,12 @@ extern unsigned char csel[MAX_CLIPS];
 extern int lib_scroll;
 extern Loud live_loud;
 extern double tempo_from;
+extern TempoMap tempo_snap;
+extern int tempo_snap_valid, tempo_pending;
+void tempo_capture(void);
+void tempo_capture_if_idle(void);
+void tempo_request(void);
+extern int clips_follow_tempo;
 extern Uint32 tempo_at;
 extern SDL_Rect lib_rects[MAX_SAMPLES];
 extern GenParams G;

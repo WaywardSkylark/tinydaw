@@ -482,6 +482,13 @@ typedef struct {
 #define MAX_METER 64
 typedef struct { int bar; double bpm; int num, den; } MeterChange;
 
+/* A frozen tempo/time-signature map, for remapping positions after a tempo edit. */
+typedef struct {
+    double bpm;
+    int ts_num, ts_den, nchanges;
+    MeterChange changes[MAX_METER];
+} TempoMap;
+
 /* A named section of the song (the arranger strip): bars [bar, bar + bars), 0-based. */
 #define MAX_SECTIONS 256
 typedef struct { int bar, bars; char name[24]; } Section;
@@ -775,6 +782,9 @@ long meter_bar_frame(const Project *p, double bar);
 /* What's in force at a frame: tempo, time signature, and the bar it's in (its index, start, length). */
 void meter_at(const Project *p, long frame, double *bpm, int *num, int *den, int *bar, long *bar_start, long *bar_len);
 double meter_bpm_at(const Project *p, long frame);   /* the end of its last note, in frames */
+void tempo_map_of(const Project *p, TempoMap *m);
+double tempo_map_beats(const TempoMap *m, long frame);
+long tempo_map_frame(const TempoMap *m, double beats);
 int pattern_new_id(const Project *p);
 long slot_frames(const Project *p, const Slot *s, long at);   /* how long a pass of a slot is, launched at `at` */
 void session_reset(Project *p);                  /* every track back on the timeline, nothing queued */

@@ -737,6 +737,7 @@ void frame(void)
     SDL_RenderClear(ren);
     vis_update();
     tempo_check();
+    tempo_capture_if_idle();
     key_sync();
     sess_track();
     if (drag.kind == D_NONE) bends_update();   /* (a curve being drawn is heard once let go) */
@@ -878,7 +879,7 @@ void frame(void)
     input_update();
     take_check();
     rec_drain();
-    if (drag.kind == D_NONE && !(pads_rec && P.playing) && !tempo_from)   /* a take, or a tempo change */
+    if (drag.kind == D_NONE && !(pads_rec && P.playing) && !tempo_from && !tempo_pending)   /* a take, or a tempo change */
         history_check();                                                    /* with its clips: one step */
     file_dialog_poll();
     if (learned >= 0) {

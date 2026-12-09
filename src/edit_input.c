@@ -290,6 +290,101 @@ void end_drag(void)
     drag.kind = D_NONE;
 }
 
+/* Whole-song remap after a tempo/meter edit. `tempo_snap` is the map from before the edit; the
+ * current project is the map after it. Audio stretching/remaking happens before the audio lock,
+ * as in tempo_apply. */
+int tempo_remap(void)
+{
+    if (!tempo_snap_valid) return 0;
+    committed.sample_trim = 1;             /* the pre-edit snapshot (pushed by the next history_check) keeps the old list */
+    double old_bpm = tempo_snap.bpm;
+    (void)old_bpm;
+    int n = P.nclips;
+    Clip *nc = n ? malloc(sizeof *nc * (size_t)n) : NULL;
+    int *nsm = n ? malloc(sizeof *nsm * (size_t)n) : NULL;
+    int maxpat = 0;
+    for (int i = 0; i < P.nclips; i++) if (P.clips[i].pattern > maxpat) maxpat = P.clips[i].pattern;
+    double *pratio = calloc((size_t)maxpat + 1, sizeof *pratio);
+    unsigned char *pseen = calloc((size_t)maxpat + 1, 1);
+    if ((n && (!nc || !nsm)) || !pratio || !pseen) {
+        free(nc); free(nsm); free(pratio); free(pseen);
+        return 0;
+    }
+    int stretched = 0, remade = 0;
+    for (int c = 0; c < n; c++) {
+        Clip cl = P.clips[c];
+        nc[c] = cl;
+        nsm[c] = cl.sample;
+        long old_start = cl.start, old_end = cl.start + cl.length, old_offset = cl.offset;
+        double b0 = tempo_map_beats(&tempo_snap, old_start), b1 = tempo_map_beats(&tempo_snap, old_end);
+        long new_start = meter_beats_frame(&P, b0), new_end = meter_beats_frame(&P, b1);
+        long new_len = new_end - new_start;
+        if (new_len < 1) new_len = 1;
+        double ratio = old_end > old_start ? (double)new_len / (double)(old_end - old_start) : 1;
+        int one_shot = 0;
+        if (cl.pattern > 0) {
+            long old_origin = old_start - old_offset;
+            double ob = tempo_map_beats(&tempo_snap, old_origin);
+            long new_origin = meter_beats_frame(&P, ob);
+            cl.start = new_start;
+            cl.length = new_len;
+            cl.offset = new_start - new_origin;
+            if (!pseen[cl.pattern]) { pseen[cl.pattern] = 1; pratio[cl.pattern] = ratio; }
+        } else {
+            int sid = sample_at_tempo(&P, cl.sample, ratio);
+            if (sid >= 0) {
+                const Sample *sm = &P.samples[sid];
+                if (sm->pitched && sm->stretch > 0 && fabs(sm->stretch - 1) > 1e-6) stretched++;
+                else remade++;
+                nsm[c] = sid;
+                cl.start = new_start;
+                cl.length = new_len;
+                cl.offset = (long)llround(old_offset * ratio);
+            } else {                             /* a one-shot keeps its own length, and just moves */
+                cl.start = new_start;
+                cl.length = old_end - old_start;
+                cl.offset = old_offset;
+                one_shot = 1;
+            }
+        }
+        if (!one_shot) {
+            cl.fade_in = (long)llround(cl.fade_in * ratio);
+            cl.fade_out = (long)llround(cl.fade_out * ratio);
+        }
+        cl.sample = nsm[c];
+        long room = P.samples[cl.sample].frames - cl.offset;
+        if (room > 0 && cl.length > room) cl.length = room;
+        if (cl.length < 1) cl.length = 1;
+        if (cl.fade_in + cl.fade_out > cl.length) cl.fade_in = cl.fade_out = 0;
+        nc[c] = cl;
+    }
+    long old_loop_a = P.loop_start, old_loop_b = P.loop_end;
+    long new_loop_a = meter_beats_frame(&P, tempo_map_beats(&tempo_snap, old_loop_a));
+    long new_loop_b = meter_beats_frame(&P, tempo_map_beats(&tempo_snap, old_loop_b));
+    long new_ph = meter_beats_frame(&P, tempo_map_beats(&tempo_snap, (long)P.playhead));
+    LOCK();
+    for (int c = 0; c < n; c++) P.clips[c] = nc[c];
+    for (int i = 0; i < P.nnotes; i++) {
+        int pat = P.notes[i].pattern;
+        double r = pat >= 0 && pat <= maxpat ? pratio[pat] : 1;
+        if (r <= 0) r = 1;
+        P.notes[i].start = (long)llround(P.notes[i].start * r);
+        P.notes[i].length = (long)llround(P.notes[i].length * r);
+        if (P.notes[i].length < 1) P.notes[i].length = 1;
+    }
+    for (int i = 0; i < P.nautos; i++)
+        P.autos[i].at = meter_beats_frame(&P, tempo_map_beats(&tempo_snap, P.autos[i].at));
+    P.loop_start = new_loop_a;
+    P.loop_end = new_loop_b;
+    P.playhead = new_ph;
+    UNLOCK();
+    auto_sort(&P);
+    free(nc); free(nsm); free(pratio); free(pseen);
+    if (n || P.nautos)
+        status("Tempo change: kept %d clip%s on the grid, stretched %d, remade %d", n, n == 1 ? "" : "s", stretched, remade);
+    return 1;
+}
+
 /* The tempo went from `from` to P.bpm: the selected clips keep their place in bars and beats
  * and play at the new speed. Recipes made at a tempo (beats, chords, tones, sung lines) are made
  * again at it, audio is time-stretched (same pitch), note clips' notes move with them, and
@@ -363,12 +458,19 @@ void tempo_apply(double from)
 /* in each frame: a tempo edit that has settled applies to the selection */
 void tempo_check(void)
 {
-    if (!tempo_from) return;
+    if (!tempo_from && !tempo_pending) return;
     if ((drag.kind == D_NUM && drag.num == &P.bpm) || (numedit.active && numedit.v == &P.bpm)) return;
     if (SDL_GetTicks() - tempo_at < 350) return;
     double from = tempo_from;
     tempo_from = 0;
-    if (sel_count()) tempo_apply(from);
+    tempo_pending = 0;
+    if (clips_follow_tempo) {
+        if (!tempo_snap_valid) tempo_capture();
+        tempo_remap();
+    } else if (from != 0 && sel_count()) {
+        tempo_apply(from);                       /* the old selected-clip behaviour */
+    }
+    tempo_snap_valid = 0;
 }
 
 /* ---------------------------------------------------------------- keyboard */

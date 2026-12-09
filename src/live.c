@@ -2529,12 +2529,14 @@ int change_add_here(void)
     meter_at(&P, P.playhead, &bpm, &num, &den, NULL, NULL, NULL);
     int k = P.nchanges;
     while (k > 0 && P.changes[k - 1].bar > bar) k--;
+    tempo_capture();
     LOCK();
     memmove(&P.changes[k + 1], &P.changes[k], (size_t)(P.nchanges - k) * sizeof(MeterChange));
     P.changes[k] = (MeterChange){bar, bpm, num, den};
     P.nchanges++;
     P.playhead = meter_bar_frame(&P, bar);
     UNLOCK();
+    tempo_request();
     status("A change at bar %d: set its tempo with BPM and its time signature in the box beside it", bar + 1);
     return k;
 }
@@ -2543,10 +2545,12 @@ void change_remove(int k)
 {
     if (k < 0 || k >= P.nchanges) return;
     int bar = P.changes[k].bar;
+    tempo_capture();
     LOCK();
     memmove(&P.changes[k], &P.changes[k + 1], (size_t)(P.nchanges - k - 1) * sizeof(MeterChange));
     P.nchanges--;
     UNLOCK();
+    tempo_request();
     status("Removed the change at bar %d", bar + 1);
 }
 

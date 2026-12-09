@@ -1908,14 +1908,14 @@ void mixer_run(Mixer *m, Project *p, long start, int clips, float *out, int fram
 
 typedef struct { double frame, beat, bar, qf, barq; double bpm; int num, den; } Sect;
 
-static int sections(const Project *p, Sect *out)
+static int sections_of(const TempoMap *m, Sect *out)
 {
     int n = 0;
-    double frame = 0, beat = 0, bar = 0, bpm = p->bpm > 0 ? p->bpm : 120;
-    int num = p->ts_num > 0 ? p->ts_num : 4, den = p->ts_den > 0 ? p->ts_den : 4;
-    for (int i = -1; i < p->nchanges && n < MAX_METER + 1; i++) {
+    double frame = 0, beat = 0, bar = 0, bpm = m->bpm > 0 ? m->bpm : 120;
+    int num = m->ts_num > 0 ? m->ts_num : 4, den = m->ts_den > 0 ? m->ts_den : 4;
+    for (int i = -1; i < m->nchanges && n < MAX_METER + 1; i++) {
         if (i >= 0) {
-            const MeterChange *c = &p->changes[i];
+            const MeterChange *c = &m->changes[i];
             if (c->bar <= bar) {                 /* out of order or at the same bar: it takes over */
                 if (n) n--;
                 bar = n ? out[n].bar : 0;
@@ -1933,6 +1933,38 @@ static int sections(const Project *p, Sect *out)
         out[n++] = (Sect){frame, beat, bar, 60.0 / bpm * g_rate, num * 4.0 / den, bpm, num, den};
     }
     return n;
+}
+
+static int sections(const Project *p, Sect *out)
+{
+    TempoMap m;
+    tempo_map_of(p, &m);
+    return sections_of(&m, out);
+}
+
+void tempo_map_of(const Project *p, TempoMap *m)
+{
+    m->bpm = p->bpm;
+    m->ts_num = p->ts_num;
+    m->ts_den = p->ts_den;
+    m->nchanges = p->nchanges;
+    memcpy(m->changes, p->changes, sizeof m->changes);
+}
+
+double tempo_map_beats(const TempoMap *m, long frame)
+{
+    Sect s[MAX_METER + 1];
+    int n = sections_of(m, s), k = 0;
+    while (k + 1 < n && frame >= s[k + 1].frame) k++;
+    return s[k].beat + (frame - s[k].frame) / s[k].qf;
+}
+
+long tempo_map_frame(const TempoMap *m, double beats)
+{
+    Sect s[MAX_METER + 1];
+    int n = sections_of(m, s), k = 0;
+    while (k + 1 < n && beats >= s[k + 1].beat) k++;
+    return (long)llround(s[k].frame + (beats - s[k].beat) * s[k].qf);
 }
 
 double meter_beats(const Project *p, long frame)

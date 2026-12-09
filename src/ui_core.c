@@ -519,13 +519,36 @@ Loud live_loud;                  /* the output's loudness, since play last start
 /* A tempo edit by hand (BPM box, its menu, tap tempo): the tempo it started from, and when it
  * last moved. Once it settles, the selected clips are matched to the new tempo (tempo_apply). */
 double tempo_from;
+TempoMap tempo_snap;
+int tempo_snap_valid, tempo_pending;
 
 Uint32 tempo_at;
+
+void tempo_capture(void)
+{
+    if (!tempo_snap_valid) {
+        tempo_map_of(&P, &tempo_snap);
+        tempo_snap_valid = 1;
+    }
+}
+
+void tempo_capture_if_idle(void)
+{
+    if (!tempo_from && !tempo_pending) { tempo_map_of(&P, &tempo_snap); tempo_snap_valid = 1; }
+}
 
 void tempo_touch(double before)
 {
     if (P.bpm == before) return;
+    if (!tempo_snap_valid) { tempo_map_of(&P, &tempo_snap); tempo_snap.bpm = before; tempo_snap_valid = 1; }
     if (tempo_from == 0) tempo_from = before;
+    tempo_at = SDL_GetTicks();
+}
+
+void tempo_request(void)
+{
+    tempo_capture();
+    tempo_pending = 1;
     tempo_at = SDL_GetTicks();
 }
 

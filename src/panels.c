@@ -1842,6 +1842,7 @@ void sounds_pane(void)
 /* ---- Settings */
 
 char audio_out[256];             /* output device name, "" = the system default */
+int clips_follow_tempo = 1;      /* a program setting: keep clips on the grid when the map changes */
 
 int settings_scroll, settings_content_h;
 SDL_Rect settings_theme_r[THEME_COUNT], settings_size_r[6], settings_rate_r[6];
@@ -2088,6 +2089,14 @@ int settings_content(int x, int y, int w)
         section_end(&y);
         }
         if (section_begin(x, &y, w, "PROJECT")) {
+        if (button((SDL_Rect){x, y, w, 28}, clips_follow_tempo ? "Clips follow tempo changes: on"
+                                                               : "Clips follow tempo changes: off", clips_follow_tempo)) {
+            clips_follow_tempo = !clips_follow_tempo;
+            settings_save();
+            status(clips_follow_tempo ? "Clips follow tempo changes: every clip keeps its bar and beat"
+                                      : "Clips follow tempo changes off: only the selected clips retime");
+        }
+        y += 36;
         text(x, y + 6, "Sample rate", DIM);
         y += 28;
         static const char *const RL[6] = {"44.1k", "48k", "88.2k", "96k", "176.4k", "192k"};
@@ -2267,6 +2276,7 @@ void settings_save(void)
     if (!f) return;
     fprintf(f, "# tinydaw settings\ntheme %d\naudio_output %s\npanel %d\n", theme_choice, audio_out, last_panel);
     fprintf(f, "ui_scale %d\ntooltips %d\nsynthview %d\n", ui_choice, tips_on, synth_simple_view != 0);
+    fprintf(f, "clips_follow_tempo %d\n", clips_follow_tempo);
     fprintf(f, "audio_input %s\ninput_gain %.2f\nmonitor %d\nrec_offset %.1f\n", audio_in, in_gain_db, monitor_on, rec_offset_ms);
     fprintf(f, "metronome %d %d %d %d %d %d %.3f\n", MET.on, MET.sound, MET.sub, MET.accent, MET.countin,
             MET.countin_rec_only, MET.volume);
@@ -2296,6 +2306,7 @@ void settings_load(void)
         else if (sscanf(line_, "ui_scale %d", &v) == 1 && (v == 0 || (v >= 50 && v <= 300))) ui_choice = v;
         else if (sscanf(line_, "tooltips %d", &v) == 1) tips_on = v != 0;
         else if (sscanf(line_, "synthview %d", &v) == 1) synth_simple_view = v != 0;
+        else if (sscanf(line_, "clips_follow_tempo %d", &v) == 1) clips_follow_tempo = v != 0;
         else if (!strncmp(line_, "audio_input ", 12)) snprintf(audio_in, sizeof audio_in, "%.255s", line_ + 12);
         else if (sscanf(line_, "input_gain %f", &in_gain_db) == 1) in_gain_db = in_gain_db < -24 ? -24 : in_gain_db > 24 ? 24 : in_gain_db;
         else if (sscanf(line_, "monitor %d", &v) == 1) monitor_on = v != 0;
@@ -2444,7 +2455,10 @@ void top_bar(void)
         int k = change_at(P.playhead);
         double *bp = k >= 0 ? &P.changes[k].bpm : &P.bpm, before = *bp;
         number(bpm_rect, k >= 0 ? "BPM*" : "BPM", bp, 40, 300, 0.25, "%.0f");
-        if (bp == &P.bpm && !P.nchanges) tempo_touch(before);   /* selected clips follow a one-tempo song */
+        if (*bp != before) {
+            if (bp == &P.bpm) tempo_touch(before);
+            else tempo_request();
+        }
         x += 104;
         int *pn = k >= 0 ? &P.changes[k].num : &P.ts_num, *pd = k >= 0 ? &P.changes[k].den : &P.ts_den;
         static int tsel;
@@ -2465,10 +2479,12 @@ void top_bar(void)
             if (hit(ts_rect) && lpress) tsel = 2;
         }
         if (tsel >= 0 && dropdown(ts_rect, "", items, NTS, &tsel, 0)) {
+            int oldn = *pn, oldd = *pd;
             LOCK();
             *pn = TS_NUM[tsel];
             *pd = TS_DEN[tsel];
             UNLOCK();
+            if (*pn != oldn || *pd != oldd) tempo_request();
         }
         x += 68;
     }

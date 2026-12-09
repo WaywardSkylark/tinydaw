@@ -85,6 +85,9 @@ void state_capture(State *s)
     s->inst_root = P.inst_root;
     s->inst_track = P.inst_track;
     s->fx = P.fx;
+    s->nsamples = P.nsamples;
+    s->playhead = P.playhead;
+    s->sample_trim = 0;
     for (int i = 0; i < MAX_SAMPLES; i++)   /* bit 1: removed, bit 2: listed */
         s->removed[i] = i < P.nsamples ? (P.samples[i].removed != 0) | (P.samples[i].listed != 0) << 1 : 0;
     s->label[0] = 0;
@@ -160,11 +163,14 @@ void state_restore(const State *s)
     P.a4 = s->a4;
     P.loop_start = s->loop_start;
     P.loop_end = s->loop_end;
+    P.playhead = s->playhead;
     memcpy(P.pads, s->pads, sizeof s->pads);
     P.inst_sample = s->inst_sample;
     P.inst_root = s->inst_root;
     P.inst_track = s->inst_track;
     P.fx = s->fx;
+    if (s->sample_trim && s->nsamples < P.nsamples) P.nsamples = s->nsamples;
+    else if (s->nsamples > P.nsamples) P.nsamples = s->nsamples;
     for (int i = 0; i < P.nsamples; i++) {
         P.samples[i].removed = s->removed[i] & 1;
         P.samples[i].listed = s->removed[i] >> 1 & 1;

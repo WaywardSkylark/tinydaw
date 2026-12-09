@@ -3578,6 +3578,23 @@ int selftest(void)
         P.clips[c_note].pattern = pat;
         P.clips[c_note].root = 36;
         note_add(pat, 60, beat, beat, 0.8f);
+        int c_note0 = clip_add(shot, 5, 0, 0, 2 * bar);   /* a copy of the same pattern BEFORE the change */
+        P.clips[c_note0].pattern = pat;
+        P.clips[c_note0].root = 36;
+        DrumPat dp;
+        memset(&dp, 0, sizeof dp);
+        dp.id = 77;
+        dp.track = 6;
+        dp.steps = 16;
+        dp.nrows = 1;
+        dp.sample[0] = shot;
+        dp.row_vol[0] = 1;
+        memset(dp.prob[0], 100, DRUM_STEPS);
+        dp.vel[0][0] = 100;
+        P.drums[P.ndrums++] = dp;
+        int c_drum = clip_add(shot, 6, 6 * bar, 0, bar);
+        P.clips[c_drum].pattern = -77;
+        P.clips[c_drum].length = bar;
         P.autos[0] = (AutoPoint){4, AUTO_VOLUME, 6 * bar, 0.7f};
         P.nautos = 1;
         P.loop = 1;
@@ -3613,6 +3630,13 @@ int selftest(void)
         for (int i = 0; i < P.nnotes; i++) if (P.notes[i].pattern == P.clips[c_note].pattern) ni = i;
         check(ni >= 0 && P.notes[ni].start != old_note && fabs(meter_bars(&P, P.clips[c_note].start + P.notes[ni].start) - 6.25) < 0.01,
               "a note after the change keeps its bar and beat");
+        int n0 = -1;
+        for (int i = 0; i < P.nnotes; i++) if (P.notes[i].pattern == P.clips[c_note0].pattern) n0 = i;
+        check(n0 >= 0 && P.notes[n0].start == beat && P.clips[c_note0].pattern != P.clips[c_note].pattern,
+              "copies of one note clip before and after the change each keep their notes on the grid");
+        check(fabs(meter_bars(&P, P.clips[c_drum].start) - 6) < 1e-6 &&
+                  fabs(meter_bars(&P, P.clips[c_drum].start + P.clips[c_drum].length) - 7) < 0.001,
+              "a drum pattern clip after the change still lasts one bar");
         check(fabs(meter_bars(&P, P.autos[0].at) - 6.0) < 1e-6 && P.autos[0].at != old_auto &&
                   fabs(meter_bars(&P, P.playhead) - 6.0) < 1e-6 && fabs(meter_bars(&P, P.loop_start) - 5.0) < 1e-6,
               "automation, the playhead and the loop region follow the new map");

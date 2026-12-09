@@ -304,8 +304,9 @@ int tempo_remap(void)
     int *nsm = n ? malloc(sizeof *nsm * (size_t)n) : NULL;
     int maxpat = 0;
     for (int i = 0; i < P.nclips; i++) if (P.clips[i].pattern > maxpat) maxpat = P.clips[i].pattern;
-    double *pratio = calloc((size_t)maxpat + 1, sizeof *pratio);
-    unsigned char *pseen = calloc((size_t)maxpat + 1, 1);
+    int cap = maxpat + n + 2;                    /* room for patterns split off below */
+    double *pratio = calloc((size_t)cap, sizeof *pratio);
+    unsigned char *pseen = calloc((size_t)cap, 1);
     if ((n && (!nc || !nsm)) || !pratio || !pseen) {
         free(nc); free(nsm); free(pratio); free(pseen);
         return 0;
@@ -322,14 +323,26 @@ int tempo_remap(void)
         if (new_len < 1) new_len = 1;
         double ratio = old_end > old_start ? (double)new_len / (double)(old_end - old_start) : 1;
         int one_shot = 0;
-        if (cl.pattern > 0) {
+        if (cl.pattern != 0) {                   /* note and drum clips: they play in beats, so just remap */
             long old_origin = old_start - old_offset;
             double ob = tempo_map_beats(&tempo_snap, old_origin);
             long new_origin = meter_beats_frame(&P, ob);
             cl.start = new_start;
             cl.length = new_len;
             cl.offset = new_start - new_origin;
-            if (!pseen[cl.pattern]) { pseen[cl.pattern] = 1; pratio[cl.pattern] = ratio; }
+            if (cl.pattern > 0 && pseen[cl.pattern] && fabs(pratio[cl.pattern] - ratio) > 1e-9) {
+                /* a copy of this pattern stretched differently (one before a change, one after):
+                 * it gets its own copy of the notes, or one of them would be off the grid */
+                int id = pattern_new_id(&P), nn = P.nnotes;
+                if (id < cap) {
+                    for (int i = 0; i < nn; i++)
+                        if (P.notes[i].pattern == cl.pattern)
+                            note_add_fades(id, P.notes[i].note, P.notes[i].start, P.notes[i].length, P.notes[i].vel,
+                                           P.notes[i].fade_in, P.notes[i].fade_out);
+                    cl.pattern = id;
+                }
+            }
+            if (cl.pattern > 0 && cl.pattern < cap && !pseen[cl.pattern]) { pseen[cl.pattern] = 1; pratio[cl.pattern] = ratio; }
         } else {
             int sid = sample_at_tempo(&P, cl.sample, ratio);
             if (sid >= 0) {
@@ -353,7 +366,7 @@ int tempo_remap(void)
         }
         cl.sample = nsm[c];
         long room = P.samples[cl.sample].frames - cl.offset;
-        if (room > 0 && cl.length > room) cl.length = room;
+        if (cl.pattern == 0 && room > 0 && cl.length > room) cl.length = room;   /* audio only: note and drum clips aren't bound to their sound's length */
         if (cl.length < 1) cl.length = 1;
         if (cl.fade_in + cl.fade_out > cl.length) cl.fade_in = cl.fade_out = 0;
         nc[c] = cl;
@@ -366,7 +379,7 @@ int tempo_remap(void)
     for (int c = 0; c < n; c++) P.clips[c] = nc[c];
     for (int i = 0; i < P.nnotes; i++) {
         int pat = P.notes[i].pattern;
-        double r = pat >= 0 && pat <= maxpat ? pratio[pat] : 1;
+        double r = pat > 0 && pat < cap && pseen[pat] ? pratio[pat] : 1;
         if (r <= 0) r = 1;
         P.notes[i].start = (long)llround(P.notes[i].start * r);
         P.notes[i].length = (long)llround(P.notes[i].length * r);

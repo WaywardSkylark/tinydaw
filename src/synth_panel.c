@@ -290,7 +290,7 @@ static void sections_build(SynthSection *s, SynthPatch *p, SynthSound *sound)
     s[5].k[1] = (Knob)KN("Decay", decay, 0, 5, 0.4, KV_MS, 0);
     s[5].k[2] = (Knob)KN("Sustain", sustain, 0, 1, 0.7, KV_PCT, 0);
     s[5].k[3] = (Knob)KN("Release", release, 0, 5, 0.25, KV_MS, 0);
-    s[6].title = "VIBRATO / WOBBLE";
+    s[6].title = "VIB / WOBBLE";
     s[6].n = 3;
     s[6].k[0] = (Knob)KN("Rate", lfo_hz, 0.05, 20, 4, KV_HZ, 1);
     s[6].k[1] = (Knob)KN("Vibrato", vibrato, 0, 100, 0, KV_CENTS, 0);
@@ -487,11 +487,12 @@ static void draw_mod_section(SynthSection *s, SDL_Rect r, SynthPatch *p)
         y += 28;
         mod_dropdown((SDL_Rect){x, y, hw, 24}, "", SYNTH_LFO_DIV_NAMES, LFO_DIVS, &l->div);
         if (button((SDL_Rect){x + hw + 4, y, w - hw - 4, 24},
-                   l->retrigger ? "Retrigger: on" : "Retrigger: off", l->retrigger)) {
+                   l->retrigger ? "Retrig: on" : "Retrig: off", l->retrigger)) {
             LOCK();
             l->retrigger = !l->retrigger;
             UNLOCK();
         }
+        tip((SDL_Rect){x + hw + 4, y, w - hw - 4, 24}, "Retrigger: on starts the LFO from the top at every note");
         y += 30;
     } else {
         SynthModEnv *m = &p->modenv;

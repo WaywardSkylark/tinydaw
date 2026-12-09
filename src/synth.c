@@ -851,8 +851,8 @@ void synth_voice_render(SynthVoice *v, float *out, int n, int add)
         R *= env;
         if (newmod && mod_pan != 0) {
             double p = clampd(mod_pan, -1, 1);
-            L *= sqrt(0.5 * (1 - p));
-            R *= sqrt(0.5 * (1 + p));
+            L *= sqrt(1 - p);           /* equal power around the centre: no level drop when it's at 0 */
+            R *= sqrt(1 + p);
         }
 
         if (v->p.crush > 0) {

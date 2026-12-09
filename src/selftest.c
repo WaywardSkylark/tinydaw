@@ -2361,6 +2361,46 @@ int selftest(void)
         float *b = render_synth(&y, &n240);
         double ba = a ? channel_balance(a, n120, n120 / 10) : 0, bb = b ? channel_balance(b, n240, n240 / 10) : 0;
         check(a && b && fabs(ba - bb) > 0.005, "a tempo-synced LFO follows a tempo change");
+        {   /* and in a song: a note after a tempo change in bar 3 gets that bar's tempo */
+            Project *T = malloc(sizeof *T);
+            project_init(T);
+            T->bpm = 120;
+            T->changes[0] = (MeterChange){2, 240, 4, 4};
+            T->nchanges = 1;
+            SynthSound ys = y;
+            ys.note = 60;
+            ys.seconds = 2;
+            ys.volume = 0.8;
+            ys.patch.lfo[0].retrigger = 1;
+            T->tracks[0].synth = 1;
+            T->tracks[0].synth_sound = ys;
+            GenParams g = {WAVE_SINE, 60, 0.05, 0.5, 2, 20, 440};
+            int smp = sample_generate(T, &g);
+            long at = meter_bar_frame(T, 2), len = SR * 2;
+            T->clips[0] = (Clip){0};
+            T->clips[0].sample = smp;
+            T->clips[0].start = at;
+            T->clips[0].length = len;
+            T->clips[0].pattern = 1;
+            T->clips[0].root = 60;
+            T->nclips = 1;
+            T->notes[0] = (Note){1, 60, 0, len, 1.0f, 0, 0};
+            T->nnotes = 1;
+            float *sb = test_render(T, at, SR, -1);
+            int flips = 0, side = 0;
+            for (long w = SR / 50; sb && w + SR / 100 <= SR; w += SR / 100) {   /* the square pan's side, per 10 ms */
+                double el = 0, er = 0;
+                for (long i = w; i < w + SR / 100; i++) el += sb[2 * i] * sb[2 * i], er += sb[2 * i + 1] * sb[2 * i + 1];
+                double d = el - er;
+                int now = d > 0.2 * (el + er) ? 1 : d < -0.2 * (el + er) ? -1 : 0;
+                if (now && side && now != side) flips++;
+                if (now) side = now;
+            }
+            check(flips >= 6 && flips <= 9, "a synced LFO in a song uses the tempo where its note plays (240 after a change)");
+            free(sb);
+            project_free(T);
+            free(T);
+        }
         free(a);
         free(b);
         P.bpm = 120;

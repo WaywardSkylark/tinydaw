@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include "tuning.h"
 /* tinydaw: the piano roll and the timeline. */
 #include "ui.h"
 #include "midi_out.h"
@@ -157,7 +158,7 @@ void roll_hear(int note)                 /* plays a note through the clip's soun
     int root = c->root, sbase = c->sample;
     if (sbase >= 0 && sbase < P.nsamples && P.samples[sbase].set) sbase = sample_for_note(&P, sbase, note, &root);
     LOCK();
-    int v = voice_start(&P, sample_pick(&P, sbase, 0.8f, live_rr++), pow(2.0, (note - root) / 12.0), 0.8f, 0, -1, 1000 + note);
+    int v = voice_start(&P, sample_pick(&P, sbase, 0.8f, live_rr++), tuning_ratio(&P, note, root), 0.8f, 0, -1, 1000 + note);
     if (v >= 0) P.voices[v].track = c->track;
     UNLOCK();
     roll_voice = note;
@@ -1076,6 +1077,13 @@ void piano_roll(void)
         fill((SDL_Rect){x0, y, roll_keys.w - 1, roll_kh - 1}, kc);
         if ((note % 12 == 0 || roll_kh >= 14) && !blk) {
             note_name(note, buf, sizeof buf);
+            if (P.tuning.kind && P.tuning.n != 12) {
+                int d = tuning_degree(&P, note);
+                char lb[200];
+                if (d < 0) snprintf(lb, sizeof lb, "%.120s x", buf);
+                else snprintf(lb, sizeof lb, "%.120s %d", buf, d + 1);
+                strncpy(buf, lb, sizeof buf - 1); buf[sizeof buf - 1] = 0;
+            }
             text(L.tl_x - text_w(buf) - 8, y + (roll_kh - font_h) / 2, buf, note % 12 == 0 ? rgb(20, 20, 26) : rgb(110, 110, 120));
         }
     }

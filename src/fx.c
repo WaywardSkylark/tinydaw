@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include "tuning.h"
 /* tinydaw mixer: clips and live voices, through each track's effects, into the shared delay
  * and reverb. Playback and export both run through here, so an exported file sounds exactly
  * like what you heard.
@@ -529,7 +530,7 @@ static void add_pattern(Mixer *m, const Project *p, const Clip *cl, long start, 
         long ns = origin + nt->start, ne = ns + nt->length;
         long a = ca > ns ? ca : ns, b = cb < ne + rel_f ? cb : ne + rel_f;
         if (a >= b) continue;
-        double step = pow(2.0, (nt->note - root) / 12.0);
+        double step = tuning_ratio(p, nt->note, root);
         long last = ns + (long)((s->frames - 1) / step);     /* where the sound runs out */
         if (b > last && !bm) b = last;
         double w0 = bm ? bend_warp(bm, (double)(ns - origin)) : 0;
@@ -740,7 +741,7 @@ static int synth_start(Mixer *m, Project *p, int t, int note, float vel, int liv
     }
     SynthVoice *v = &st->v[best];
     double a4 = y->a4 > 0 ? y->a4 : 440.0;
-    double freq = a4 * pow(2.0, (note - 69) / 12.0);
+    double freq = tuning_hz_a4(p, a4, note);
     synth_voice_init(v, q, freq, sclamp(y->seconds, 0.05, 30), note, vel, live);
     v->age = ++st->age;
     v->gain0 = v->gain1 = gain;
@@ -879,6 +880,7 @@ void sf_live_note(Mixer *m, Project *p, int t, int note, float vel, int on)
     const SfInstrument *s = (const SfInstrument *)p->tracks[t].sf;
     if (!s) return;
     m->sf[t]->inst = s;
+    m->sf[t]->p = p;
     sf_track_note(m->sf[t], s, note, on ? (int)lroundf(vel * 127) : 0, on);
 }
 
@@ -1841,6 +1843,7 @@ void mixer_run(Mixer *m, Project *p, long start, int clips, float *out, int fram
         for (int t = 0; t < p->ntracks; t++)
             if (p->tracks[t].sf && m->sf[t]) {
                 m->sf[t]->inst = (const SfInstrument *)p->tracks[t].sf;
+                m->sf[t]->p = p;
                 sf_track_render(m->sf[t], m->trk[t], n, 0.5);
             }
         for (int t = 0; t < p->ntracks; t++) {   /* then each instrument plays into its track */

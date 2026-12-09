@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include "tuning.h"
 /* tinydaw: pads, live input, the library, the Generator, the Singer, tones. */
 #include "ui.h"
 #include "midi_out.h"
@@ -476,7 +477,7 @@ void pad_hit(int pad, int vel, int down)
     else root = 60;                             /* a plain sound: the pad's Pitch is semitones from as recorded */
     int smp = sample_pick(&P, sbase, vel / 127.0f, live_rr++);   /* its layer for this velocity */
     float gain = pd->volume * (float)vel / 127.0f;
-    double step = pow(2.0, (target - root) / 12.0);
+    double step = tuning_ratio(&P, target, root);
     switch (pd->mode) {
     case PAD_ONESHOT:
         if (!down) return;
@@ -560,7 +561,7 @@ void inst_note(int note, int vel, int down)
     }
     int root = P.inst_root, s = P.inst_sample;
     if (s >= 0 && s < P.nsamples && P.samples[s].set) s = sample_for_note(&P, s, note, &root);
-    voice_start(&P, sample_pick(&P, s, vel / 127.0f, live_rr++), pow(2.0, (note - root) / 12.0),
+    voice_start(&P, sample_pick(&P, s, vel / 127.0f, live_rr++), tuning_ratio(&P, note, root),
                 0.9f * (float)vel / 127.0f, 0, -1, note);
     rec_push_vel(-1, note, 1, vel);
 }
@@ -2992,6 +2993,51 @@ void sf_picker_dialog(void)
         sf_picker_track = -1;
         sf_assign(t, sf_picker_path, 1, sf_presets[sf_ppick].bank, sf_presets[sf_ppick].program);
     }
+}
+
+static void tuning_install(const Tuning *t, const char *msg)
+{
+    LOCK();
+    P.tuning = *t;
+    UNLOCK();
+    tuning_set_current(P.tuning.kind ? &P.tuning : NULL);
+    status("%s", msg);
+}
+
+void tuning_choose_builtin(int which)
+{
+    Tuning t;
+    tuning_builtin(&t, which);
+    if (which == 0) tuning_equal(&t);
+    char msg[160];
+    snprintf(msg, sizeof msg, "Tuning: %s (%d notes per octave)", t.name, t.n);
+    tuning_install(&t, msg);
+}
+
+void tuning_path_chosen(int kbm, const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) { status("Cannot open %s", path); return; }
+    fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+    if (n < 1 || n > (long)TUNING_TEXT) { fclose(f); status("That tuning file is too large"); return; }
+    char *text = malloc((size_t)n + 1);
+    if (!text) { fclose(f); return; }
+    size_t got = fread(text, 1, (size_t)n, f);
+    fclose(f);
+    text[got] = 0;
+    Tuning t = P.tuning;
+    if (kbm) {
+        char err[160];
+        if (t.kind == 0) tuning_equal(&t);
+        if (tuning_parse_kbm(text, &t, err, sizeof err) < 0) { status("Keyboard mapping: %s", err); free(text); return; }
+        tuning_install(&t, "Loaded the Scala keyboard mapping");
+    } else {
+        Tuning u;
+        char err[160];
+        if (tuning_parse_scl(text, &u, err, sizeof err) < 0) { status("Scala scale: %s", err); free(text); return; }
+        tuning_install(&u, "Loaded the Scala scale");
+    }
+    free(text);
 }
 
 int track_rec_first(const Track *t) { return t && t->rec_first > 0 ? t->rec_first : 1; }

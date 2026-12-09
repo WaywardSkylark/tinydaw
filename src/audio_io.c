@@ -239,14 +239,15 @@ int open_input(void)
     SDL_zero(want);
     want.freq = SR;
     want.format = AUDIO_F32SYS;
-    want.channels = MAX_CAPTURE_CH < 16 ? MAX_CAPTURE_CH : 16;
     want.samples = SR > 96000 ? 2048 : SR > 48000 ? 1024 : 512;
     want.callback = cap_cb;
-    cap_dev = SDL_OpenAudioDevice(audio_in[0] ? audio_in : NULL, 1, &want, &have,
-                                  SDL_AUDIO_ALLOW_CHANNELS_CHANGE);
-    if (!cap_dev && audio_in[0]) {
-        status("Input \"%s\" isn't available: using the default", audio_in);
-        cap_dev = SDL_OpenAudioDevice(NULL, 1, &want, &have, SDL_AUDIO_ALLOW_CHANNELS_CHANGE);
+    /* Ask for the widest interface it will take; a driver that refuses 16 still gets 8/4/2/1. */
+    for (int ch = MAX_CAPTURE_CH < 16 ? MAX_CAPTURE_CH : 16; ch >= 1 && !cap_dev; ch /= 2) {
+        want.channels = ch;
+        cap_dev = SDL_OpenAudioDevice(audio_in[0] ? audio_in : NULL, 1, &want, &have,
+                                      SDL_AUDIO_ALLOW_CHANNELS_CHANGE);
+        if (!cap_dev && audio_in[0])
+            cap_dev = SDL_OpenAudioDevice(NULL, 1, &want, &have, SDL_AUDIO_ALLOW_CHANNELS_CHANGE);
     }
     if (!cap_dev) {
 #ifdef _WIN32

@@ -2101,6 +2101,42 @@ int settings_content(int x, int y, int w)
         section_end(&y);
         }
         if (section_begin(x, &y, w, "PROJECT")) {
+        {
+            static int tsel;
+            static char tnames[12][96];
+            static const char *tptr[12];
+            int nb = tuning_builtin_count(), n = 0, cur = -1;
+            for (int i = 0; i < nb; i++) {
+                snprintf(tnames[n], sizeof tnames[n], "%s", tuning_builtin_name(i));
+                tptr[n] = tnames[n];
+                if (P.tuning.kind == 0 && i == 0) cur = n;
+                if (P.tuning.kind && !strcmp(P.tuning.name, tuning_builtin_name(i))) cur = n;
+                n++;
+            }
+            if (P.tuning.kind) {
+                snprintf(tnames[n], sizeof tnames[n], "Loaded: %.75s", P.tuning.name);
+                tptr[n] = tnames[n];
+                if (cur < 0) cur = n;
+                n++;
+            }
+            tptr[n] = "Load Scala file..."; int a_scl = n++;
+            tptr[n] = "Load keyboard mapping..."; int a_kbm = n++;
+            tptr[n] = "Back to equal temperament"; int a_eq = n++;
+            int pick = cur >= 0 ? cur : 0;
+            if (!(dd.open && dd.sel == &tsel)) tsel = pick;
+            if (dropdown((SDL_Rect){x, y, w, 28}, "Tuning: ", tptr, n, &tsel, 0)) {
+                if (tsel == a_scl) tuning_file_dialog(0);
+                else if (tsel == a_kbm) tuning_file_dialog(1);
+                else if (tsel == a_eq) tuning_choose_builtin(0);
+                else if (tsel < nb) tuning_choose_builtin(tsel);
+            }
+            y += 32;
+            text(x, y, P.tuning.kind ? P.tuning.name : "12-TET (equal)", TEXT);
+            char nt[64];
+            snprintf(nt, sizeof nt, "%d notes per octave%s", P.tuning.n, P.tuning.has_kbm ? ", with keyboard mapping" : "");
+            text(x + w - text_w(nt), y, nt, DIM);
+            y += font_h + 8;
+        }
         if (button((SDL_Rect){x, y, w, 28}, clips_follow_tempo ? "Clips follow tempo changes: on"
                                                                : "Clips follow tempo changes: off", clips_follow_tempo)) {
             clips_follow_tempo = !clips_follow_tempo;

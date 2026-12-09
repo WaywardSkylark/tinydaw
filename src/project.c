@@ -124,6 +124,15 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
     fprintf(f, MAGIC "\n");
     fprintf(f, "saved-by tinydaw %s\n", TINYDAW_VERSION);   /* for people reading the file; ignored on load */
     fprintf(f, "rate %d\nbpm %.17g\na4 %.17g\nmaster %.9g\n", SR, p->bpm, p->a4, p->master);
+    if (p->tuning.kind) {
+        fprintf(f, "tuning %d %s\n", p->tuning.n, p->tuning.name);
+        for (int i = 0; i < p->tuning.n; i++) fprintf(f, "tuningcents %d %.17g\n", i, p->tuning.cents[i]);
+        if (p->tuning.has_kbm) {
+            fprintf(f, "tuningkbm %d %d %d %d %d %.17g %d\n", p->tuning.first, p->tuning.last, p->tuning.middle,
+                    p->tuning.ref_note, p->tuning.octave_degree, p->tuning.ref_hz, p->tuning.map_n);
+            for (int i = 0; i < p->tuning.map_n; i++) fprintf(f, "tuningmap %d %d\n", i, p->tuning.map[i]);
+        }
+    }
     if (p->ts_num != 4 || p->ts_den != 4) fprintf(f, "meter %d %d\n", p->ts_num, p->ts_den);
     for (int i = 0; i < p->nchanges; i++)
         fprintf(f, "change %d %.17g %d %d\n", p->changes[i].bar, p->changes[i].bpm, p->changes[i].num, p->changes[i].den);
@@ -475,6 +484,33 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
             if (ok) p->changes[p->nchanges++] = c;
         } else if (!strcmp(word, "a4")) {
             ok = sscanf(line, "a4 %lf", &p->a4) == 1;
+        } else if (!strcmp(word, "tuning")) {
+            Tuning *t = &p->tuning;
+            int n = 0;
+            const char *nm = rest_after(line, 2);
+            if (sscanf(line, "tuning %d", &n) == 1 && n >= 1 && n <= TUNING_MAX) {
+                memset(t, 0, sizeof *t);
+                t->kind = 1; t->n = n;
+                snprintf(t->name, sizeof t->name, "%.63s", nm ? nm : "Scala");
+            } else ok = 0;
+        } else if (!strcmp(word, "tuningcents")) {
+            int i = 0; double v = 0;
+            Tuning *t = &p->tuning;
+            if (sscanf(line, "tuningcents %d %lf", &i, &v) == 2 && t->kind && i >= 0 && i < t->n && isfinite(v)) t->cents[i] = v;
+            else ok = 0;
+        } else if (!strcmp(word, "tuningkbm")) {
+            Tuning *t = &p->tuning;
+            int f = 0, l = 0, m = 0, r = 0, o = 0, mn = 0;
+            double hz = 0;
+            if (sscanf(line, "tuningkbm %d %d %d %d %d %lf %d", &f, &l, &m, &r, &o, &hz, &mn) == 7 && mn >= 0 && mn <= TUNING_MAX) {
+                t->has_kbm = 1; t->first = f; t->last = l; t->middle = m; t->ref_note = r; t->octave_degree = o;
+                t->ref_hz = hz; t->map_n = mn;
+            } else ok = 0;
+        } else if (!strcmp(word, "tuningmap")) {
+            int i = 0, d = 0;
+            Tuning *t = &p->tuning;
+            if (sscanf(line, "tuningmap %d %d", &i, &d) == 2 && t->has_kbm && i >= 0 && i < t->map_n) t->map[i] = d;
+            else ok = 0;
         } else if (!strcmp(word, "master")) {
             ok = sscanf(line, "master %f", &p->master) == 1;
         } else if (!strcmp(word, "loop")) {
@@ -987,6 +1023,7 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
     for (int i = 0; i < p->nsamples; i++)
         listed += !p->samples[i].hidden && !p->samples[i].removed && (!p->samples[i].pitched || p->samples[i].listed);
     sf_track_reload(p);
+    tuning_set_current(p->tuning.kind ? &p->tuning : NULL);
     int n = snprintf(msg, msglen, "Opened %s (%d clips, %d sounds)", base, p->nclips, listed);
     if (missing && n > 0 && (size_t)n < msglen)
         n += snprintf(msg + n, msglen - n, " - %d audio file%s missing, playing as silence", missing, missing == 1 ? "" : "s");

@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include "tuning.h"
 /* tinydaw: SoundFont 2 and basic SFZ instruments. Loaded on the main thread, played by the mixer
  * from an immutable instrument object; the audio callback never allocates. */
 #ifndef SF_H
@@ -79,6 +80,7 @@ typedef struct {
     SfVoice tail;                /* a stolen voice's short fade-out */
     int tail_on;
     const SfInstrument *inst;   /* the instrument the block's events play */
+    const struct Project *p;    /* the song tuning */
 } SfTrack;
 
 void sf_track_init(SfTrack *t);

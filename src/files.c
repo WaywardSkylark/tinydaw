@@ -216,10 +216,13 @@ void win_file_dialog(void)
     wchar_t filter[256], ext[16];
     char f8[256];
     const char *e8 = fd_export == 1 ? EXPORT_FORMATS[EXO.format].ext : fd_export == 4 ? "wav"
-                   : fd_export == 5 ? "sf2" : fd_export >= 2 ? "mid" : "tdaw";
+                   : fd_export == 5 ? "sf2" : fd_export == 6 ? "scl" : fd_export == 7 ? "kbm"
+                   : fd_export >= 2 ? "mid" : "tdaw";
     if (fd_export == 1) snprintf(f8, sizeof f8, "%s audio (*.%s)|*.%s|All files|*.*|", EXPORT_FORMATS[EXO.format].name, e8, e8);
     else if (fd_export == 4) snprintf(f8, sizeof f8, "Audio files|*.wav;*.flac;*.ogg;*.mp3;*.aif;*.aiff|All files|*.*|");
     else if (fd_export == 5) snprintf(f8, sizeof f8, "SoundFont / SFZ|*.sf2;*.sfz|All files|*.*|");
+    else if (fd_export == 6) snprintf(f8, sizeof f8, "Scala scales|*.scl|All files|*.*|");
+    else if (fd_export == 7) snprintf(f8, sizeof f8, "Scala keyboard mappings|*.kbm|All files|*.*|");
     else if (fd_export >= 2) snprintf(f8, sizeof f8, "MIDI files (*.mid)|*.mid;*.midi|All files|*.*|");
     else snprintf(f8, sizeof f8, "tinydaw projects (*.tdaw)|*.tdaw|All files|*.*|");
     int fl = MultiByteToWideChar(CP_UTF8, 0, f8, -1, filter, 255);
@@ -234,6 +237,8 @@ void win_file_dialog(void)
     o.lpstrTitle = fd_export == 1 ? L"Export to" : fd_export == 2 ? L"Import a MIDI file" : fd_export == 3 ? L"Export MIDI"
                  : fd_export == 4 ? L"Import a sound into the slot"
                  : fd_export == 5 ? L"Open a SoundFont or SFZ"
+                 : fd_export == 6 ? L"Open a Scala scale"
+                 : fd_export == 7 ? L"Open a Scala keyboard mapping"
                  : fd_saving ? L"Save project" : L"Open project";
     o.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST |
               (fd_saving ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
@@ -531,6 +536,37 @@ void sf_file_dialog(int track)
     else { SDL_AtomicSet(&fd_state, 0); fd_export = 0; }
 }
 
+void tuning_file_dialog(int kbm)
+{
+    if (SDL_AtomicGet(&fd_state) != 0) return;
+    char start[1300];
+    if (!export_dir[0]) {
+        user_dir("music", export_dir, sizeof export_dir);
+        if (!dir_writable(export_dir) && !getcwd(export_dir, sizeof export_dir)) snprintf(export_dir, sizeof export_dir, ".");
+    }
+    snprintf(start, sizeof start, "%s/", export_dir);
+    fd_saving = 0;
+#ifdef _WIN32
+    snprintf(fd_start, sizeof fd_start, "%s", start);
+    SDL_SysWMinfo wm; SDL_VERSION(&wm.version);
+    fd_owner = SDL_GetWindowWMInfo(win, &wm) ? wm.info.win.window : NULL;
+#else
+    char q[2700]; shell_quote(q, sizeof q, start);
+    if (have_program("zenity")) {
+        snprintf(fd_cmd, sizeof fd_cmd, "zenity --file-selection --title='%s' --filename=%s "
+                 "--file-filter='Scala | *.%s' --file-filter='All files | *' 2>/dev/null",
+                 kbm ? "Open a Scala keyboard mapping" : "Open a Scala scale", q, kbm ? "kbm" : "scl");
+    } else if (have_program("kdialog")) {
+        snprintf(fd_cmd, sizeof fd_cmd, "kdialog --getopenfilename %s '*.%s' 2>/dev/null", q, kbm ? "kbm" : "scl");
+    } else { status("No file dialog available (install zenity)"); return; }
+#endif
+    fd_export = 6 + (kbm ? 1 : 0);
+    SDL_AtomicSet(&fd_state, 1);
+    SDL_Thread *th = SDL_CreateThread(fd_thread, "filedialog", NULL);
+    if (th) SDL_DetachThread(th);
+    else { SDL_AtomicSet(&fd_state, 0); fd_export = 0; }
+}
+
 void file_dialog_poll(void)
 {
     if (SDL_AtomicGet(&fd_state) != 2) return;
@@ -538,6 +574,12 @@ void file_dialog_poll(void)
     if (fd_export == 4) {                   /* a sound for a session slot */
         fd_export = 0;
         if (fd_result[0]) slot_import_path(slot_import_t, slot_import_s, fd_result);
+        return;
+    }
+    if (fd_export == 6 || fd_export == 7) { /* a Scala scale/mapping */
+        int kbm = fd_export == 7;
+        fd_export = 0;
+        if (fd_result[0]) tuning_path_chosen(kbm, fd_result);
         return;
     }
     if (fd_export == 5) {                   /* a SoundFont or SFZ for a track */

@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include "tuning.h"
 /* tinydaw: the Theory pane and the genre beats. */
 #include "ui.h"
 
@@ -830,7 +831,7 @@ int tab_notes(int x, int y, int w)
         text(x + 2, y + 2, pitch_name(pc, 0), DIM);
         for (int o = 0; o <= 8; o++) {
             int midi = 12 * (o + 1) + pc;
-            double f = P.a4 * pow(2.0, (midi - 69) / 12.0);
+            double f = tuning_hz(&P, midi);
             SDL_Rect r = {x + 34 + o * cw, y, cw - 2, font_h + 4};
             int hov = hit(r) && drag.kind == D_NONE;
             int press = hov && lpress;
@@ -858,7 +859,7 @@ int tab_notes(int x, int y, int w)
     }
     y += 6;
     int m = hover >= 0 ? hover : G.note;
-    double f = P.a4 * pow(2.0, (m - 69) / 12.0);
+    double f = tuning_hz(&P, m);
     char nn[16];
     note_name(m, nn, sizeof nn);
     snprintf(buf, sizeof buf, "%s   MIDI %d   %.2f Hz", nn, m, f);
@@ -889,7 +890,7 @@ void genre_init(void)
 
 double kick_tuned_hz(void)               /* the key's root, moved into 40-80 Hz */
 {
-    double f = P.a4 * pow(2.0, (th_root - 9) / 12.0);
+    double f = tuning_hz(&P, 60 + th_root);
     while (f >= 80) f /= 2;
     while (f < 40) f *= 2;
     return f;

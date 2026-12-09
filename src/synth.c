@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include "tuning.h"
 /* tinydaw: the Generator's synth and its genre presets.
  *
  * One voice: up to seven detuned copies of a main oscillator, a second oscillator a set interval
@@ -514,7 +515,7 @@ static void voice_common(SynthVoice *v, const SynthPatch *p, double freq, double
     v->base = freq;
     v->secs = secs;
     v->bend = 1;
-    v->active = 1;
+    v->active = freq > 0;
     v->rng = 0x2545F491u;                    /* the same sound every time it's made */
     v->glide = 1 - exp(-1.0 / (0.02 * SR));  /* cutoff and level follow the knobs over ~20 ms */
     v->nv = p->voices < 1 ? 1 : p->voices > SYNTH_UNISON ? SYNTH_UNISON : p->voices;
@@ -949,7 +950,7 @@ float *render_synth(const SynthSound *s, long *frames)
     float *d = calloc((size_t)n * 2, sizeof(float));
     if (!d) return NULL;
 
-    double base = (s->a4 > 0 ? s->a4 : 440.0) * pow(2.0, (s->note - 69) / 12.0);
+    double base = tuning_hz_current(s->a4, s->note);
     SynthVoice v;
     synth_voice_init_render(&v, &q, base, secs, n);
     synth_voice_render(&v, d, (int)n, 0);

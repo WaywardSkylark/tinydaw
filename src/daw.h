@@ -4,6 +4,7 @@
 #define DAW_H
 
 #include <stdatomic.h>
+#include "tuning.h"
 #include <stddef.h>
 
 #ifndef TINYDAW_VERSION
@@ -538,7 +539,7 @@ enum { SESS_BOTH, SESS_ONLY_SESSION, SESS_ONLY_TIMELINE, SESS_MODES };
 
 /* The project. The audio thread reads it; the UI changes it only while holding the
  * audio device lock (see LOCK/UNLOCK in main.c). */
-typedef struct {
+typedef struct Project {
     void *store;            /* the block the lists below live in (project_init); they never move */
     Sample *samples;        /* [MAX_SAMPLES] */
     int nsamples;
@@ -550,7 +551,8 @@ typedef struct {
     int ts_num, ts_den;     /* the time signature at the start: 4/4, 3/4, 6/8... */
     MeterChange changes[MAX_METER];   /* in bar order */
     int nchanges;
-    double a4;              /* tuning reference for new sounds */
+    double a4;              /* tuning reference for new sounds (12-TET) */
+    Tuning tuning;          /* Scala scale/mapping; kind 0 = 12-TET */
     float master;
     _Atomic long playhead;      /* (the audio thread moves it while the interface reads it: atomic, relaxed enough on every CPU) */
     int playing;

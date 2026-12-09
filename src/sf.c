@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include "tuning.h"
 /* tinydaw: the common SoundFont/SFZ voice pool. */
 #include "sf.h"
 #include "daw.h"
@@ -44,11 +45,12 @@ static void sf_voice_start(SfTrack *t, const SfInstrument *s, int zi, int note, 
     v->env = v->attack > 0 ? 0 : 1;
     v->age = 0;
     v->age_order = ++t->age;
-    double semis = (note - z->root) * (z->scale > 0 ? z->scale / 100.0 : 1.0) + z->tune / 100.0;
-    double ratio = pow(2.0, semis / 12.0);
+    double base = t->p ? tuning_ratio(t->p, note, z->root) : pow(2.0, (note - z->root) / 12.0);
+    double extra = (z->scale > 0 ? z->scale / 100.0 : 1.0) * (note - z->root) + z->tune / 100.0;
+    double ratio = base * pow(2.0, (extra - (note - z->root)) / 12.0);
     double sr = s->samples[z->sample].rate > 0 ? s->samples[z->sample].rate : 44100.0;
     v->step = sr / (double)SR * ratio;
-    if (v->step <= 0) v->active = 0;
+    if (v->step <= 0 || ratio <= 0) v->active = 0;
     double g = z->gain * (vel < 0 ? 0 : vel > 127 ? 1 : vel / 127.0);
     double a = (z->pan + 1) * M_PI / 4;
     v->gl = g * cos(a) * 1.41421356;

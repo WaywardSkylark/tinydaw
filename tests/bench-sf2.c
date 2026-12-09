@@ -42,7 +42,7 @@ int main(void)
     if (!s) { fprintf(stderr, "sf2: %s\n", e); return 1; }
     SfTrack t; sf_track_init(&t);
     for (int i = 0; i < 16; i++) sf_track_note(&t, s, 48 + i, 100, 1);
-    float buf[512]; clock_t a = clock(); long frames = (long)SR * 8;
+    float buf[1024]; clock_t a = clock(); long frames = (long)SR * 8;
     for (long f = 0; f < frames; f += 256) sf_track_render(&t, buf, 256, 0.5);
     double sec = (double)(clock() - a) / CLOCKS_PER_SEC;
     printf("SF2 16 voices: %.2f%% of one core (%ld frames)\n", 100.0 * sec / ((double)frames / SR), frames);

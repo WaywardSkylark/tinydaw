@@ -76,6 +76,8 @@ typedef struct {
     int nev;
     long next;
     unsigned age;
+    SfVoice tail;                /* a stolen voice's short fade-out */
+    int tail_on;
     const SfInstrument *inst;   /* the instrument the block's events play */
 } SfTrack;
 

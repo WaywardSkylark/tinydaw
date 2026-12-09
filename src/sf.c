@@ -12,12 +12,19 @@ static void sf_voice_start(SfTrack *t, const SfInstrument *s, int zi, int note, 
     if (!s || zi < 0 || zi >= s->nzones) return;
     const SfZone *z = &s->zones[zi];
     if (z->sample < 0 || z->sample >= s->nsamples) return;
-    int slot = -1;
+    int slot = -1, stolen = 0;
     for (int i = 0; i < SF_VOICES; i++) if (!t->v[i].active) { slot = i; break; }
     if (slot < 0) {                              /* steal the oldest, with a short fade */
         slot = 0;
         for (int i = 1; i < SF_VOICES; i++)
             if (t->v[i].age_order < t->v[slot].age_order) slot = i;
+        stolen = 1;
+    }
+    if (stolen && t->v[slot].active) {
+        t->tail = t->v[slot];
+        t->tail.released = 1;
+        t->tail.release = 0.01;
+        t->tail_on = 1;
     }
     SfVoice *v = &t->v[slot];
     memset(v, 0, sizeof *v);
@@ -53,6 +60,7 @@ void sf_track_init(SfTrack *t) { memset(t, 0, sizeof *t); t->next = -1; }
 void sf_track_clear(SfTrack *t)
 {
     for (int i = 0; i < SF_VOICES; i++) t->v[i].active = 0;
+    t->tail_on = 0;
     t->nev = 0;
     t->next = -1;
 }
@@ -150,13 +158,43 @@ void sf_track_render(SfTrack *t, float *out, int n, double gain)
             if (v->pos >= v->end && !v->loop) v->active = 0;
             if (!v->active) v->env = 0;
         }
+        if (t->tail_on) {
+            SfVoice *v = &t->tail;
+            if (!v->active || !v->inst) t->tail_on = 0;
+            else {
+                const SfZone *z = &v->inst->zones[v->zone];
+                const SfSample *s = &v->inst->samples[z->sample];
+                if (v->pos >= v->end || v->pos < 0) t->tail_on = 0;
+                else {
+                    long ip = (long)v->pos;
+                    double fr = v->pos - ip;
+                    if (ip < 0 || ip >= s->frames - 1) t->tail_on = 0;
+                    else {
+                        float l = 0, r = 0;
+                        if (z->sample_r >= 0 && z->sample_r < v->inst->nsamples) {
+                            const SfSample *rs = &v->inst->samples[z->sample_r];
+                            l = s->data[ip] + (s->data[ip + 1] - s->data[ip]) * (float)fr;
+                            if (ip < rs->frames - 1) r = rs->data[ip] + (rs->data[ip + 1] - rs->data[ip]) * (float)fr;
+                        } else if (s->channels == 2) {
+                            l = s->data[2 * ip] + (s->data[2 * ip + 2] - s->data[2 * ip]) * (float)fr;
+                            r = s->data[2 * ip + 1] + (s->data[2 * ip + 3] - s->data[2 * ip + 1]) * (float)fr;
+                        } else l = r = s->data[ip] + (s->data[ip + 1] - s->data[ip]) * (float)fr;
+                        env_step(v, 1.0 / SR);
+                        out[2 * i] += l * (float)(v->env * gain) * (float)v->gl;
+                        out[2 * i + 1] += r * (float)(v->env * gain) * (float)v->gr;
+                        v->pos += v->step;
+                        if (v->pos >= v->end) t->tail_on = 0;
+                    }
+                }
+            }
+        }
     }
 }
 
 int sf_track_active(const SfTrack *t)
 {
     for (int i = 0; i < SF_VOICES; i++) if (t->v[i].active) return 1;
-    return 0;
+    return t->tail_on;
 }
 
 const char *sf_name(const SfInstrument *s) { return s ? s->name : ""; }

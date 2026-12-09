@@ -127,7 +127,7 @@ sections with the same name share a colour.
 | Scroll along the song | The scrollbar under the lanes: drag its thumb, click either side to page, or use the wheel. Shift+wheel over the lanes still scrolls the tracks |
 | Change a number | Click it and type, drag it, or use the wheel (Shift for fine steps). Note boxes take names like `C4`, `F#3` or `Bb2` |
 | Edit typed text | In a name, folder or a number being typed: click to put the caret there, ←/→ to move it (Ctrl: a word), Home / End, Backspace and Delete |
-| Tempo / time signature | **BPM** and the box beside it (4/4, 3/4, 6/8...) set them for the part of the song the playhead is in (BPM shows `BPM*` inside a change). The metronome menu adds a change at the playhead's bar; changes show as flags above the bar numbers (click to go there, right-click to remove). In a one-tempo song, selected clips follow a new tempo (audio is time-stretched, recipes are remade) |
+| Tempo / time signature | **BPM** and the box beside it (4/4, 3/4, 6/8...) set them for the part of the song the playhead is in (BPM shows `BPM*` inside a change). The metronome menu adds a change at the playhead's bar; changes show as flags above the bar numbers (click to go there, right-click to remove). With **Settings > Project > Clips follow tempo changes** on (the default), editing the first BPM or adding/editing/removing a change keeps every clip, note, automation point, loop and the playhead on its bar and beat; audio is stretched or remade. A clip that spans a change gets one stretch for the whole clip. With it off, only selected clips follow the old one-tempo rule |
 | Tuning | **A4** beside BPM (415–466 Hz, e.g. 432). New sounds use it |
 | Metronome | **Click** in the top bar, or M. Its arrow sets the sound, 8th/16th ticks, accent and a 1-2 bar count-in |
 | Add a track | **+** next to TRACKS (up to 64). Each track has mute, solo and volume. When there are more than fit, the wheel over the track names (or Shift+wheel over the lanes) scrolls them |
@@ -760,6 +760,7 @@ fills written by Create > Parts, from the command line (`--part`, `--fills`). Ea
   the screen has room for).
 - **Audio:** output device; the microphone input, its gain, hearing yourself and the recording
   offset; the project's sample rate (44.1 to 192 kHz) and master volume.
+- **Project:** the sample rate, master volume and **Clips follow tempo changes** (on by default).
 - **Input:** MIDI input devices and controllers, MIDI input options (play pads or the instrument
   sound), **Send MIDI clock** (24 ppqn, off by default), and which stick bends pitch.
 - **Keys:** every shortcut.
@@ -788,9 +789,8 @@ Linux and `%APPDATA%\tinydaw` on Windows.
 ## Limits
 
 A song holds up to 64 tracks, and far more sounds, clips and notes than a song needs (16,384
-sounds, 262,144 clips, about a million notes). tinydaw has no MIDI output to other devices, and records
-one microphone at a time. Recording notes from the keyboard into a clip needs an instrument sound chosen,
+sounds, 262,144 clips, about a million notes). It records one microphone at a time. Recording notes from the keyboard into a clip needs an instrument sound chosen,
 even when a plugin plays the track. Plugins are found and run inside tinydaw itself, so one that crashes
-takes tinydaw with it. Beat loops and
-sung lines are made at one tempo, so they don't follow tempo changes inside them. The drum patterns
-are approximations of each style, meant as a starting point, and the Singer sounds synthetic.
+takes tinydaw with it. A clip that spans a tempo change gets one time-stretch ratio for the whole clip, not a true
+per-segment warp. The drum patterns are approximations of each style, meant as a starting point,
+and the Singer sounds synthetic.

@@ -3482,6 +3482,7 @@ int selftest(void)
         free(st);
         check(ok_len && ok_pitch, "time-stretching makes it longer at the same pitch, without dips");
 
+        clips_follow_tempo = 0;                  /* this block checks the old selected-clip behaviour */
         new_project();
         P.bpm = 120;
         long beat = beat_frames();
@@ -3547,6 +3548,126 @@ int selftest(void)
         free(U);
         remove(tpath);
         sel_clear();
+        clips_follow_tempo = 1;
+    }
+
+    /* ---- tempo changes keep the whole song on its bar/beat grid */
+    {
+        new_project();
+        tempo_snap_valid = 0;
+        tempo_pending = 0;
+        tempo_from = 0;
+        P.bpm = 120;
+        long beat = beat_frames(), bar = 4 * beat;
+        int sn = 3 * 4 * (SR * 60 / 120);
+        float *sd = malloc(sizeof(float) * 2 * (size_t)sn);
+        for (int i = 0; i < sn; i++) sd[2 * i] = sd[2 * i + 1] = (float)sin(2 * 3.141592653589793 * 220 * i / SR) * 0.5f;
+        int raw = sample_add(&P, "tempo raw", sd, sn);
+        BeatSpec bs = genre_spec(0);
+        int loop = sample_generate_beat(&P, &bs, 0x3F, "tempo loop");
+        SynthSound y;
+        synth_from_preset(&y, 0);
+        int shot = sample_generate_synth(&P, &y, "tempo shot");
+        int c_before = clip_add(raw, 0, 3 * bar, 0, bar);
+        int c_at = clip_add(loop, 1, 4 * bar, 0, bar);
+        int c_after = clip_add(loop, 1, 5 * bar, 0, bar);
+        int c_shot = clip_add(shot, 2, 6 * bar, 0, beat);
+        int c_span = clip_add(raw, 3, 4 * bar, 0, 2 * bar);
+        int c_note = clip_add(shot, 4, 6 * bar, 0, 2 * bar);
+        int pat = pattern_new_id(&P);
+        P.clips[c_note].pattern = pat;
+        P.clips[c_note].root = 36;
+        note_add(pat, 60, beat, beat, 0.8f);
+        P.autos[0] = (AutoPoint){4, AUTO_VOLUME, 6 * bar, 0.7f};
+        P.nautos = 1;
+        P.loop = 1;
+        P.loop_start = 5 * bar;
+        P.loop_end = 8 * bar;
+        P.playhead = 6 * bar;
+        long old_span = P.clips[c_span].length;
+        long old_note = P.notes[0].start, old_auto = P.autos[0].at;
+        clips_follow_tempo = 1;
+        history_check();
+        char tm1[1200];
+        const char *tpre = tmpf("tinydaw-tempo-before.tdaw");
+        project_save(&P, tpre, tm1, sizeof tm1);
+        tempo_capture();
+        P.changes[0] = (MeterChange){4, 90, 4, 4};
+        P.nchanges = 1;
+        tempo_request();
+        tempo_at = SDL_GetTicks() - 1000;
+        drag.kind = D_NONE;
+        numedit.active = 0;
+        tempo_check();
+        double bp5 = meter_bars(&P, P.clips[c_at].start), bp6 = meter_bars(&P, P.clips[c_after].start);
+        int before_same = P.clips[c_before].start == 3 * bar;
+        check(before_same && fabs(bp5 - 4) < 1e-6 && fabs(bp6 - 5) < 1e-6,
+              "a tempo change keeps every clip on the same bar (the ones before it do not move)");
+        long want_after = (long)llround(bar * 4.0 / 3.0);
+        check(labs(P.clips[c_after].length - want_after) <= 2 && P.samples[P.clips[c_after].sample].is_beat == 1,
+              "an audio loop after a 120 to 90 change is 4/3 as long");
+        check(P.clips[c_shot].length == beat, "a one-shot after the change keeps its length");
+        check(P.clips[c_span].length > old_span && P.samples[P.clips[c_span].sample].pitched,
+              "a clip spanning the change gets one length ratio");
+        int ni = -1;
+        for (int i = 0; i < P.nnotes; i++) if (P.notes[i].pattern == P.clips[c_note].pattern) ni = i;
+        check(ni >= 0 && P.notes[ni].start != old_note && fabs(meter_bars(&P, P.clips[c_note].start + P.notes[ni].start) - 6.25) < 0.01,
+              "a note after the change keeps its bar and beat");
+        check(fabs(meter_bars(&P, P.autos[0].at) - 6.0) < 1e-6 && P.autos[0].at != old_auto &&
+                  fabs(meter_bars(&P, P.playhead) - 6.0) < 1e-6 && fabs(meter_bars(&P, P.loop_start) - 5.0) < 1e-6,
+              "automation, the playhead and the loop region follow the new map");
+        history_check();
+        undo_redo(0);
+        const char *tpost = tmpf("tinydaw-tempo-after.tdaw");
+        project_save(&P, tpost, tm1, sizeof tm1);
+        check(P.bpm == 120 && P.nchanges == 0 && P.clips[c_after].start == 5 * bar &&
+                  P.clips[c_after].length == bar && P.notes[ni].start == old_note && P.autos[0].at == old_auto &&
+                  files_equal(tpre, tpost),
+              "one undo restores the whole tempo remap byte-for-byte");
+        remove(tpre);
+        remove(tpost);
+        clips_follow_tempo = 1;
+
+        /* removing a change remaps too */
+        new_project();
+        tempo_snap_valid = 0;
+        tempo_pending = 0;
+        tempo_from = 0;
+        P.bpm = 120;
+        beat = beat_frames();
+        bar = 4 * beat;
+        P.changes[0] = (MeterChange){4, 90, 4, 4};
+        P.nchanges = 1;
+        P.clips[P.nclips++] = (Clip){.track = 0, .start = meter_bar_frame(&P, 5), .length = bar};
+        history_check();
+        tempo_capture();
+        change_remove(0);
+        tempo_at = SDL_GetTicks() - 1000;
+        drag.kind = D_NONE;
+        numedit.active = 0;
+        tempo_check();
+        check(P.nchanges == 0 && fabs(meter_bars(&P, P.clips[0].start) - 5.0) < 1e-6,
+              "removing a tempo change remaps the clips after it");
+        new_project();
+
+        /* the same for the song's first BPM */
+        new_project();
+        tempo_snap_valid = 0;
+        tempo_pending = 0;
+        tempo_from = 0;
+        P.bpm = 120;
+        beat = beat_frames();
+        bar = 4 * beat;
+        P.clips[P.nclips++] = (Clip){.sample = 0, .track = 0, .start = 3 * bar, .length = bar, .pattern = 0, .root = 60};
+        tempo_capture();
+        P.bpm = 90;
+        tempo_touch(120);
+        tempo_at = SDL_GetTicks() - 1000;
+        tempo_check();
+        check(fabs(meter_bars(&P, P.clips[0].start) - 3.0) < 1e-6,
+              "the first BPM change remaps later clips too");
+        clips_follow_tempo = 1;
+        new_project();
     }
 
     /* ---- chords from Theory into the piano roll; clips dropped on the library */
@@ -8610,6 +8731,14 @@ int selftest(void)
         SDL_setenv("TINYDAW_SETTINGS_FILE", "", 1);
         remove(sfile);
         check(simple_saved, "Simple/Full is remembered between runs");
+        headless = 0;
+        clips_follow_tempo = 0;
+        settings_save();
+        headless = was_headless;
+        clips_follow_tempo = 1;
+        settings_load();
+        check(clips_follow_tempo == 0, "Clips follow tempo changes is saved with the program settings");
+        clips_follow_tempo = 1;
         synth_simple_view = 0;
         frame();
 

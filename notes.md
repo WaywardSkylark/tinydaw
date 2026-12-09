@@ -60,6 +60,22 @@ way they are.
   build could not be checked: the mingw sysroot dependencies are not installed (`make windows` asks
   for `win/fetch-deps.py`).
 
+### 2026-12-09: Audio follows tempo changes (0.13 phase 3)
+
+- A tempo-map edit now remaps the whole song, not only the selected clips: clip starts, lengths,
+  offsets and fades, note starts/lengths, automation points, the loop and the playhead go through
+  old frame -> quarter notes -> new frame. Audio clips are stretched/remade at their new length;
+  one-shots keep their length. A clip spanning a change gets one ratio for the whole clip (the
+  documented limit). Chords, markers/sections and session lengths are already in beats/bars.
+- `Clips follow tempo changes` is a program setting in Settings > Project, on by default. Off keeps
+  the old selected-clip `tempo_apply` behaviour exactly. When on, one whole-song remap replaces it.
+- The remap runs once under the lock after the slow stretching/remaking has happened. Undo is one
+  step; the pre-remap state also keeps the old sample list so undo restores the saved file
+  byte-for-byte.
+- Tests: clips before/after a 120->90 change at bar 5, a 4/3 audio loop, one-shot length, a spanning
+  clip, notes/automation/loop/playhead, first BPM, removing a change, undo bytes, and the setting
+  saved with the program settings.
+
 ## 0.12.0 (released 2026-12-07)
 
 ### 2026-12-07: Pads dock, Use wording, track menu, session start, examples

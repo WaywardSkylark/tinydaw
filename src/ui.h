@@ -229,7 +229,7 @@ typedef struct {
 } T_take;
 enum { CM_LIB, CM_PAD, CM_INST, CM_SEC, CM_CHD, CM_CHDS, CM_SESS, CM_TRACKINST, CM_TRACKMENU };   /* what a right-click menu is for */
 /* "Play this track with..." actions, besides a scanned plugin's index */
-enum { TI_LIBRARY = -1, TI_SYNTH = -2, TI_WINDOW = -3, TI_MORE = -4 };
+enum { TI_LIBRARY = -1, TI_SYNTH = -2, TI_WINDOW = -3, TI_MORE = -4, TI_MIDI = -5 };
 enum { TRA_INSTRUMENT = -10, TRA_RENAME = -11, TRA_DUPLICATE = -12, TRA_DELETE = -13 };
 extern int track_renaming, track_delete_pending;
 void track_rename_begin(int track);
@@ -517,7 +517,7 @@ extern int slot_import_t, slot_import_s;
 extern Bind binds[NPADS];
 extern int learn_pad, learned, binds_changed;
 extern int inst_midi;
-extern int synth_keys;
+extern int synth_keys, midi_send_clock;
 extern Uint32 pad_flash[NPADS], key_flash, joy_flash[8], midi_flash[MIDI_MAX_DEVICES];
 extern int midi_ok;
 extern int mouse_pad;
@@ -1449,6 +1449,9 @@ int instrument_section(int x, int y, int w, Track *t);
 void track_instrument_label(const Track *t, char *buf, size_t n);
 void track_instrument_choose(int track, int act);
 void track_instrument_menu(int track);
+void track_midi_picker(int track);
+void track_midi_dialog(void);
+extern int midi_picker_track;
 void track_menu(int track);
 int plugins_missing_message(char *buf, size_t n);   /* a song's absent plugins, and their tracks */
 void keep_sounds(int track);

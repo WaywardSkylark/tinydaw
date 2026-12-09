@@ -15,7 +15,7 @@ LDLIBS   = $(shell pkg-config --libs $(PKGS)) -lm -lpthread -ldl
 CFLAGS  += -DTINYDAW_VERSION='"$(VERSION)"'
 VERNUM   = $(subst ., ,$(VERSION))
 
-SRC = src/arrange.c src/audio_io.c src/canvas.c src/console.c src/workspace.c src/workspace_presets.c src/drums_ui.c src/edit_input.c src/editor.c src/files.c src/history.c src/inspector.c src/live.c src/main.c src/panels.c src/roll.c src/selftest.c src/session.c src/synth_panel.c src/theory_ui.c src/ui_core.c src/visual.c src/audio.c src/fx.c src/analysis.c src/scenes.c src/theory.c src/project.c src/midi.c src/synth.c src/voice.c src/midifile.c src/loudness.c src/harmony.c src/parts.c src/bend.c src/plugin.c src/plug_clap.c src/plug_vst3.c src/stress.c
+SRC = src/arrange.c src/audio_io.c src/canvas.c src/console.c src/workspace.c src/workspace_presets.c src/drums_ui.c src/edit_input.c src/editor.c src/files.c src/history.c src/inspector.c src/live.c src/main.c src/panels.c src/roll.c src/selftest.c src/session.c src/synth_panel.c src/theory_ui.c src/ui_core.c src/visual.c src/audio.c src/fx.c src/analysis.c src/scenes.c src/theory.c src/project.c src/midi.c src/midi_out.c src/synth.c src/voice.c src/midifile.c src/loudness.c src/harmony.c src/parts.c src/bend.c src/plugin.c src/plug_clap.c src/plug_vst3.c src/stress.c
 HDR = src/daw.h src/theory.h src/midi.h src/scenes.h src/midifile.h src/ui.h src/workspace.h src/workspace_presets.h src/plugin.h src/plugin_impl.h
 
 # Checked builds, each in a folder of its own: make TRACE=1 checks every plugin call against

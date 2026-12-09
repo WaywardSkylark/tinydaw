@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /* tinydaw: pads, live input, the library, the Generator, the Singer, tones. */
 #include "ui.h"
+#include "midi_out.h"
+
 #include "workspace_presets.h"
 #include <SDL_syswm.h>
 
@@ -9,6 +11,7 @@ Bind binds[NPADS];
 int learn_pad = -1, learned = -1, binds_changed;
 int inst_midi = 1;               /* MIDI notes not on a pad play the instrument */
 int synth_keys;                  /* the computer keyboard plays the selected track's Synth */
+int midi_send_clock;             /* optional MIDI clock; off by default */
 static int synth_key_note[SDL_NUM_SCANCODES], synth_key_track[SDL_NUM_SCANCODES];
 static unsigned char synth_key_down[SDL_NUM_SCANCODES];
 Uint32 pad_flash[NPADS], key_flash, joy_flash[8], midi_flash[MIDI_MAX_DEVICES];
@@ -440,6 +443,9 @@ void pad_hit(int pad, int vel, int down)
         if (down) {
             pad_note_track[pad] = t;
             pad_note_down[pad] = 1;
+            if (P.tracks[t].midi_out[0] && !P.tracks[t].synth)
+                midi_out_note(P.tracks[t].midi_out, P.tracks[t].midi_ch ? P.tracks[t].midi_ch : 1,
+                              pd->note, vel, 1, 0);
             if (P.tracks[t].synth) synth_live_note(MX, &P, t, pd->note, vel / 127.0f, 1);
             else if (P.tracks[t].instrument > 0) {
                 PlugInst *pi = mixer_plugin(MX, P.tracks[t].instrument - 1);
@@ -449,6 +455,9 @@ void pad_hit(int pad, int vel, int down)
             rec_push(pad, pd->note, 1);
         } else if (pad_note_down[pad]) {
             pad_note_down[pad] = 0;
+            if (P.tracks[t].midi_out[0] && !P.tracks[t].synth)
+                midi_out_note(P.tracks[t].midi_out, P.tracks[t].midi_ch ? P.tracks[t].midi_ch : 1,
+                              pd->note, 0, 0, 0);
             if (P.tracks[t].synth) synth_live_note(MX, &P, t, pd->note, 0, 0);
             else if (P.tracks[t].instrument > 0) {
                 PlugInst *pi = mixer_plugin(MX, P.tracks[t].instrument - 1);
@@ -519,12 +528,20 @@ void inst_note(int note, int vel, int down)
     }
     PlugInst *pi = live_instrument();
     if (pi) {
+        int mt = P.inst_track;
+        if (mt >= 0 && mt < P.ntracks && P.tracks[mt].midi_out[0])
+            midi_out_note(P.tracks[mt].midi_out, P.tracks[mt].midi_ch ? P.tracks[mt].midi_ch : 1,
+                          note, down ? vel : 0, down, 0);
         plug_note_ui(pi, note, vel / 127.0f, down);
         if (down) rec_push_vel(-1, note, 1, vel);
         else rec_push(-1, note, 0);
         return;
     }
     if (P.inst_sample < 0) return;
+    if (P.inst_track >= 0 && P.inst_track < P.ntracks && P.tracks[P.inst_track].midi_out[0])
+        midi_out_note(P.tracks[P.inst_track].midi_out,
+                      P.tracks[P.inst_track].midi_ch ? P.tracks[P.inst_track].midi_ch : 1,
+                      note, down ? vel : 0, down, 0);
     voice_stop(&P, -1, note);
     if (!down) {
         rec_push(-1, note, 0);
@@ -1382,7 +1399,7 @@ void device_row(int x, int y, int w, const char *name, Uint32 flash, Col c)
 int devices_section(int x, int y, int w)
 {
     char buf[160];
-    text(x, y, "MIDI INPUT AND INPUT DEVICES", DIM);
+    text(x, y, "MIDI", DIM);
     y += font_h + 8;
     device_row(x, y, w, "Computer keyboard", key_flash, ACCENT);
     text(x + 16, y + font_h + 2, "plays pads", DIM);
@@ -1394,7 +1411,13 @@ int devices_section(int x, int y, int w)
         status(synth_keys ? "The Z and Q rows play the selected track's Synth (Settings > Input turns it off)"
                           : "The letter keys are shortcuts again");
     }
-    y += 26 + 4;
+    y += 30;
+    if (button((SDL_Rect){x, y, w, 26}, midi_send_clock ? "Send MIDI clock: on" : "Send MIDI clock: off", midi_send_clock)) {
+        midi_send_clock = !midi_send_clock;
+        midi_out_set_clock(midi_send_clock);
+        status(midi_send_clock ? "Sending MIDI clock (24 ppqn) on every output port" : "MIDI clock off");
+    }
+    y += 30;
     y = wrapped(x + 4, y, w - 4, "Z and Q rows: 24 notes from the track's note", DIM) + 4;
     for (int i = 0; i < njoys; i++) {
         snprintf(buf, sizeof buf, "%.90s  (%.30s)", joy_name[i][0] ? joy_name[i] : SDL_JoystickName(joys[i]),
@@ -2888,6 +2911,66 @@ void metronome_menu(void)
     if (changed) settings_save();
     if ((lpress || rpress) && !hit(m) && !hit(met_btn)) met_open = 0;   /* a click outside closes it */
     if (hit(m)) lpress = rpress = 0;
+}
+
+int midi_picker_track = -1;
+static int midi_picker_port, midi_picker_ch = 1;
+
+void track_midi_picker(int track)
+{
+    if (track < 0 || track >= P.ntracks) return;
+    midi_picker_track = track;
+    midi_picker_port = 0;
+    midi_picker_ch = P.tracks[track].midi_ch ? P.tracks[track].midi_ch : 1;
+    if (P.tracks[track].midi_out[0]) {
+        char names[64][64];
+        int n = midi_out_ports(names, 64);
+        for (int i = 0; i < n; i++) if (!strcmp(names[i], P.tracks[track].midi_out)) midi_picker_port = i + 1;
+    }
+}
+
+void track_midi_dialog(void)
+{
+    if (midi_picker_track < 0 || midi_picker_track >= P.ntracks) { midi_picker_track = -1; return; }
+    fill((SDL_Rect){0, 0, W, H}, alpha(DARK, 170));
+    int w = 560, h = 230;
+    SDL_Rect d = {(W - w) / 2, (H - h) / 2, w, h};
+    fill(d, PANEL);
+    outline(d, LINE);
+    char names[64][64], labels[65][64];
+    static const char *ptrs[65];
+    int n = midi_out_ports(names, 64);
+    labels[0][0] = 0;
+    snprintf(labels[0], sizeof labels[0], "Off (no MIDI out)");
+    for (int i = 0; i < n; i++) snprintf(labels[i + 1], sizeof labels[i + 1], "%.63s", names[i]);
+    for (int i = 0; i <= n; i++) ptrs[i] = labels[i];
+    int pick = midi_picker_port;
+    if (pick < 0 || pick > n) pick = 0;
+    char title[160];
+    snprintf(title, sizeof title, "\"%.60s\" sends MIDI to", P.tracks[midi_picker_track].name);
+    text(d.x + 20, d.y + 18, title, TEXT);
+    dropdown((SDL_Rect){d.x + 20, d.y + 44, w - 40, 28}, "Port: ", ptrs, n + 1, &pick, 0);
+    midi_picker_port = pick;
+    static const char *const CH[16] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"};
+    int ch = midi_picker_ch - 1;
+    dropdown((SDL_Rect){d.x + 20, d.y + 82, 120, 28}, "Channel: ", CH, 16, &ch, 0);
+    midi_picker_ch = ch + 1;
+    wrapped(d.x + 154, d.y + 86, w - 174, n ? "Ports are live: a missing port is simply not listed."
+            : "No MIDI outputs found. Install a port (or snd-virmidi) and reopen.", DIM);
+    int by = d.y + h - 50;
+    if (button((SDL_Rect){d.x + 20, by, 120, 32}, "Cancel", 0)) midi_picker_track = -1;
+    if (button((SDL_Rect){d.x + w - 150, by, 130, 32}, "Use", 0)) {
+        Track *t = &P.tracks[midi_picker_track];
+        midi_out_all_notes_off();
+        LOCK();
+        snprintf(t->midi_out, sizeof t->midi_out, "%s", pick > 0 ? names[pick - 1] : "");
+        t->midi_ch = midi_picker_ch;
+        UNLOCK();
+        status(pick > 0 ? "%s sends MIDI to %s, channel %d" : "%s no longer sends MIDI out",
+               t->name, pick > 0 ? t->midi_out : "", midi_picker_ch);
+        midi_picker_track = -1;
+        history_check();
+    }
 }
 
 void track_delete_dialog(void)
@@ -4726,6 +4809,11 @@ void keep_sounds(int track)
 void track_instrument_label(const Track *t, char *buf, size_t n)
 {
     if (!t) { snprintf(buf, n, "Library sound"); return; }
+    if (t->midi_out[0]) {
+        snprintf(buf, n, "MIDI: %.42s, ch %d%s", t->midi_out, t->midi_ch ? t->midi_ch : 1,
+                 midi_out_has_port(t->midi_out) ? "" : " (missing)");
+        return;
+    }
     if (t->synth) { snprintf(buf, n, "Synth"); return; }
     if (t->instrument > 0 && t->instrument <= P.nplugs) {
         snprintf(buf, n, "%s", P.plugs[t->instrument - 1].name);
@@ -4747,6 +4835,10 @@ void track_instrument_choose(int track, int act)
         UNLOCK();
         status("%s plays its library sound again", t->name);
         history_check();
+        return;
+    }
+    if (act == TI_MIDI) {
+        track_midi_picker(track);
         return;
     }
     if (act == TI_SYNTH) {
@@ -4794,6 +4886,11 @@ void track_instrument_menu(int track)
     labels[n] = tick[n]; acts[n] = TI_LIBRARY; en[n++] = 1;
     snprintf(tick[n], sizeof tick[n], "%sSynth", synth_on ? "\xE2\x9C\x93 " : "");
     labels[n] = tick[n]; acts[n] = TI_SYNTH; en[n++] = 1;
+    if (track >= 0 && track < P.ntracks && P.tracks[track].midi_out[0]) {
+        snprintf(tick[n], sizeof tick[n], "\xE2\x9C\x93 MIDI: %.76s, ch %d", P.tracks[track].midi_out,
+                 P.tracks[track].midi_ch ? P.tracks[track].midi_ch : 1);
+    } else snprintf(tick[n], sizeof tick[n], "MIDI out...");
+    labels[n] = tick[n]; acts[n] = TI_MIDI; en[n++] = 1;
     int ni = 0;
     for (int i = 0; i < plug_count(); i++) ni += plug_info(i)->instrument != 0;
     int shown = 0;

@@ -2,6 +2,7 @@
 /* tinydaw: fonts and main(). */
 #include "ui.h"
 #include "workspace_presets.h"
+#include "midi_out.h"
 
 /* ---------------------------------------------------------------- main */
 
@@ -306,6 +307,10 @@ int main(int argc, char **argv)
         wsp_start();                 /* the saved preset, or the first-run chooser */
         binds_load();
         midi_ok = midi_start(midi_in, NULL) == 0;
+        midi_out_start();
+        for (int t = 0; t < P.ntracks; t++)
+            if (P.tracks[t].midi_out[0] && !midi_out_has_port(P.tracks[t].midi_out))
+                status("%s: MIDI out \"%s\" is not connected (the setting is kept)", P.tracks[t].name, P.tracks[t].midi_out);
         if (getenv("TINYDAW_DEBUG_INPUT")) {
             char names[MIDI_MAX_DEVICES][64];
             int n = midi_ok ? midi_devices(names, MIDI_MAX_DEVICES) : 0;
@@ -744,6 +749,7 @@ int main(int argc, char **argv)
             }
         }
         if (getenv("TINYDAW_SHOT_TRACKDEL")) track_delete_pending = atoi(getenv("TINYDAW_SHOT_TRACKDEL"));
+        if (getenv("TINYDAW_SHOT_MIDIPICK")) track_midi_picker(atoi(getenv("TINYDAW_SHOT_MIDIPICK")));
         if (getenv("TINYDAW_SHOT_CLICK")) {      /* "x,y": click there first (opens a list, a menu...) */
             int cx = 0, cy = 0;
             sscanf(getenv("TINYDAW_SHOT_CLICK"), "%d,%d", &cx, &cy);
@@ -1056,6 +1062,8 @@ int main(int argc, char **argv)
         if (!(flags & SDL_RENDERER_PRESENTVSYNC)) SDL_Delay(8);
     }
 
+    midi_out_all_notes_off();
+    midi_out_stop();
     midi_stop();
     if (!is_dirty()) remove(autosave_file());   /* a clean exit leaves nothing to recover */
     if (dev) SDL_CloseAudioDevice(dev);

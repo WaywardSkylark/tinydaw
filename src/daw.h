@@ -419,6 +419,8 @@ typedef struct {
     int instrument;         /* a plugin that plays the track's notes: its Project.plugs index + 1, 0 = none */
     int synth;              /* 1: the track's own Synth plays its note clips and live notes */
     int synth_prev_instrument;  /* the plugin it had before the Synth, put back when the Synth goes */
+    char midi_out[64];          /* MIDI destination port name, "" = none */
+    int midi_ch;                /* MIDI channel 1..16 (1 when unset) */
     SynthSound synth_sound; /* its patch, root note, length and level (saved as tracksynth/trackpatch) */
     float send[MAX_BUSES];  /* to each bus, post-fader (the delay and reverb use delay_send and reverb_send) */
 } Track;

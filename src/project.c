@@ -129,6 +129,7 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
     for (int t = 0; t < p->ntracks; t++) {
         const Track *tr = &p->tracks[t];
         fprintf(f, "track %.9g %d %d %s\n", tr->volume, tr->mute, tr->solo, tr->name);
+        if (tr->midi_out[0]) fprintf(f, "trackmidi %d %s\n", tr->midi_ch ? tr->midi_ch : 1, tr->midi_out);
         if (tr->synth) {                            /* its own built-in Synth, right after the track */
             const SynthSound *y = &tr->synth_sound;
             char pt[1500];
@@ -576,6 +577,16 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
                  m < TRACK_MACROS && track_param_valid(l.param);
             Macro *mc = ok ? &p->tracks[ntracks - 1].macro[m] : NULL;
             if (mc && mc->nlinks < MACRO_LINKS) mc->link[mc->nlinks++] = l;
+        } else if (!strcmp(word, "trackmidi") && ntracks > 0) {
+            Track *t = &p->tracks[ntracks - 1];
+            int ch = 1;
+            const char *nm = rest_after(line, 1);
+            if (sscanf(nm, "%d", &ch) == 1) {
+                nm = strchr(nm, ' ');
+                while (nm && *nm == ' ') nm++;
+                snprintf(t->midi_out, sizeof t->midi_out, "%s", nm ? nm : "");
+                t->midi_ch = ch < 1 ? 1 : ch > 16 ? 16 : ch;
+            }
         } else if (!strcmp(word, "track")) {
             if (ntracks < MAX_TRACKS) {
                 Track *t = &p->tracks[ntracks];

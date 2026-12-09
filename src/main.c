@@ -743,6 +743,7 @@ int main(int argc, char **argv)
             }
         }
         if (getenv("TINYDAW_SHOT_SF2")) sf_path_chosen(0, getenv("TINYDAW_SHOT_SF2"));
+        if (getenv("TINYDAW_SHOT_RECPICK")) track_rec_picker(atoi(getenv("TINYDAW_SHOT_RECPICK")));
         if (getenv("TINYDAW_SHOT_TRACKINST")) {  /* the instrument submenu, with its tick */
             int t = atoi(getenv("TINYDAW_SHOT_TRACKINST"));
             if (t >= 0 && t < P.ntracks) {

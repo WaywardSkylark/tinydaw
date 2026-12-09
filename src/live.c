@@ -1257,11 +1257,15 @@ void take_check(void)
         rec_drain();                            /* what was played up to the end belongs to this take */
         take_notes_finish();
         int mc = mic_take_end();
-        if (mc >= 0) {
+        if (mic_takes_made > 0) {
             char pos[48];
             pos_text(P.clips[mc].start, pos, sizeof pos);
-            status("Recorded %.1f s from the microphone onto %s, from %s%s", (double)P.clips[mc].length / SR,
-                   P.tracks[P.clips[mc].track].name, pos, take.hits || take.notes ? " (and what you played)" : "");
+            if (mic_takes_made > 1)
+                status("Recorded %d microphone takes in %.1f s, from %s%s", mic_takes_made,
+                       (double)P.clips[mc].length / SR, pos, take.hits || take.notes ? " (and what you played)" : "");
+            else
+                status("Recorded %.1f s from the microphone onto %s, from %s%s", (double)P.clips[mc].length / SR,
+                       P.tracks[P.clips[mc].track].name, pos, take.hits || take.notes ? " (and what you played)" : "");
             return;
         }
         if (take.notes && !take.hits)
@@ -2987,6 +2991,91 @@ void sf_picker_dialog(void)
         int t = sf_picker_track;
         sf_picker_track = -1;
         sf_assign(t, sf_picker_path, 1, sf_presets[sf_ppick].bank, sf_presets[sf_ppick].program);
+    }
+}
+
+int track_rec_first(const Track *t) { return t && t->rec_first > 0 ? t->rec_first : 1; }
+int track_rec_channels(const Track *t) { return t && t->rec_ch == 1 ? 1 : 2; }
+
+const char *track_rec_label(const Track *t, char *buf, size_t n)
+{
+    int f = track_rec_first(t), ch = track_rec_channels(t);
+    if (ch == 2) snprintf(buf, n, "Inputs %d+%d", f, f + 1);
+    else snprintf(buf, n, "Input %d", f);
+    return buf;
+}
+
+void track_rec_set(int track, int first, int ch)
+{
+    if (track < 0 || track >= P.ntracks) return;
+    first = first < 1 ? 1 : first > MAX_CAPTURE_CH ? MAX_CAPTURE_CH : first;
+    ch = ch == 1 ? 1 : 2;
+    if (ch == 2 && first >= MAX_CAPTURE_CH) first = MAX_CAPTURE_CH - 1;
+    LOCK();
+    P.tracks[track].rec_first = first;
+    P.tracks[track].rec_ch = ch;
+    UNLOCK();
+    char b[48];
+    status("%s records from %s", P.tracks[track].name, track_rec_label(&P.tracks[track], b, sizeof b));
+    history_check();
+}
+
+int rec_picker_track = -1;
+static int rec_picker_choice, rec_choices, rec_choice_first[MAX_CAPTURE_CH * 2], rec_choice_ch[MAX_CAPTURE_CH * 2];
+static char rec_choice_label[MAX_CAPTURE_CH * 2][48];
+
+static void rec_choices_build(const Track *t)
+{
+    int n = 0, f = track_rec_first(t), c = track_rec_channels(t);
+    int lim = cap_channels > 1 ? cap_channels : 2;
+    if (lim > MAX_CAPTURE_CH) lim = MAX_CAPTURE_CH;
+    rec_choices = 0;
+    for (int i = 1; i <= lim && n < MAX_CAPTURE_CH * 2; i++) {
+        snprintf(rec_choice_label[n], sizeof rec_choice_label[n], "Input %d", i);
+        rec_choice_first[n] = i; rec_choice_ch[n] = 1;
+        if (i == f && c == 1) rec_picker_choice = n;
+        n++;
+    }
+    for (int i = 1; i + 1 <= lim && n < MAX_CAPTURE_CH * 2; i += 2) {
+        snprintf(rec_choice_label[n], sizeof rec_choice_label[n], "Inputs %d+%d", i, i + 1);
+        rec_choice_first[n] = i; rec_choice_ch[n] = 2;
+        if (i == f && c == 2) rec_picker_choice = n;
+        n++;
+    }
+    rec_choices = n;
+}
+
+void track_rec_picker(int track)
+{
+    if (track < 0 || track >= P.ntracks) return;
+    rec_picker_track = track;
+    rec_picker_choice = 0;
+    rec_choices_build(&P.tracks[track]);
+}
+
+void track_rec_dialog(void)
+{
+    if (rec_picker_track < 0 || rec_picker_track >= P.ntracks) { rec_picker_track = -1; return; }
+    fill((SDL_Rect){0, 0, W, H}, alpha(DARK, 170));
+    int w = 500, h = 180;
+    SDL_Rect d = {(W - w) / 2, (H - h) / 2, w, h};
+    fill(d, PANEL); outline(d, LINE);
+    char title[160], b[48];
+    snprintf(title, sizeof title, "\"%.60s\" records from", P.tracks[rec_picker_track].name);
+    text(d.x + 20, d.y + 18, title, TEXT);
+    static const char *ptrs[MAX_CAPTURE_CH * 2];
+    for (int i = 0; i < rec_choices; i++) ptrs[i] = rec_choice_label[i];
+    int pick = rec_picker_choice;
+    if (rec_choices) dropdown((SDL_Rect){d.x + 20, d.y + 48, w - 40, 30}, "", ptrs, rec_choices, &pick, 0);
+    rec_picker_choice = pick;
+    wrapped(d.x + 20, d.y + 86, w - 40, "Each armed track records its own take; two tracks may share an input.", DIM);
+    char cur[96]; snprintf(cur, sizeof cur, "Now: %s", track_rec_label(&P.tracks[rec_picker_track], b, sizeof b));
+    text(d.x + 20, d.y + 106, cur, DIM);
+    if (button((SDL_Rect){d.x + 20, d.y + h - 48, 120, 30}, "Cancel", 0)) rec_picker_track = -1;
+    if (button((SDL_Rect){d.x + w - 140, d.y + h - 48, 120, 30}, "Use", 0) && rec_choices) {
+        int t = rec_picker_track;
+        rec_picker_track = -1;
+        track_rec_set(t, rec_choice_first[pick], rec_choice_ch[pick]);
     }
 }
 
@@ -5024,12 +5113,14 @@ void track_menu(int track)
     char inst[96];
     if (track < 0 || track >= P.ntracks) return;
     track_instrument_label(&P.tracks[track], inst, sizeof inst);
-    static char lab[4][128];
+    static char lab[5][160];
     snprintf(lab[0], sizeof lab[0], "\xE2\x9C\x93 Instrument: %.80s", inst);
-    const char *labels[4] = {lab[0], "Rename track", "Duplicate track", "Delete track..."};
-    const int acts[4] = {TRA_INSTRUMENT, TRA_RENAME, TRA_DUPLICATE, TRA_DELETE};
-    const int en[4] = {1, 1, P.ntracks < MAX_TRACKS, P.ntracks > 1};
-    cm_open_list(CM_TRACKMENU, track, labels, acts, en, 4);
+    char rl[48];
+    snprintf(lab[1], sizeof lab[1], "Record from: %s", track_rec_label(&P.tracks[track], rl, sizeof rl));
+    const char *labels[5] = {lab[0], lab[1], "Rename track", "Duplicate track", "Delete track..."};
+    const int acts[5] = {TRA_INSTRUMENT, TRA_RECINPUT, TRA_RENAME, TRA_DUPLICATE, TRA_DELETE};
+    const int en[5] = {1, 1, 1, P.ntracks < MAX_TRACKS, P.ntracks > 1};
+    cm_open_list(CM_TRACKMENU, track, labels, acts, en, 5);
 }
 
 /* a track's instrument: a plugin that plays its note clips (and the keyboard, on the instrument track) */
@@ -5105,6 +5196,14 @@ int instrument_section(int x, int y, int w, Track *t)
         if (button((SDL_Rect){x, y, w, 28}, "Keep as sounds", 0)) keep_sounds(ti);
         tip((SDL_Rect){x, y, w, 28}, "Render the notes in this range through the instrument, offline, into the "
             "library as one set. It plays without the plugin installed, picking the nearest sampled note");
+        y += 34;
+    }
+    {
+        int ti = (int)(t - P.tracks);
+        char rl[48], label[96];
+        snprintf(label, sizeof label, "Record input: %s", track_rec_label(t, rl, sizeof rl));
+        if (button((SDL_Rect){x, y, w, 28}, label, 0)) track_rec_picker(ti);
+        tip((SDL_Rect){x, y, w, 28}, "Which input(s) an armed track records; several tracks can share one");
         y += 34;
     }
     return y + 4;

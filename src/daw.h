@@ -22,6 +22,7 @@ extern _Atomic int g_rate;   /* (the engine's rate: read by the audio thread whi
 #define MAX_CLIPS 262144
 #define MAX_NOTES 1048576
 #define MAX_AUTO 262144
+#define MAX_CAPTURE_CH 16
 #define MAX_TRACKS 64
 #define DEFAULT_TRACKS 8
 #define DRUM_LANES 6        /* kick, snare, clap, closed hat, open hat, percussion */
@@ -425,6 +426,7 @@ typedef struct {
     char sf_path[1024];         /* its file, as saved */
     int sf_kind;                /* 0 none, 1 SF2, 2 SFZ */
     int sf_bank, sf_program;    /* SF2 preset */
+    int rec_first, rec_ch;      /* recording input: 1-based first channel, 1 mono or 2 stereo (0 = default 1+2) */
     SynthSound synth_sound; /* its patch, root note, length and level (saved as tracksynth/trackpatch) */
     float send[MAX_BUSES];  /* to each bus, post-fader (the delay and reverb use delay_send and reverb_send) */
 } Track;

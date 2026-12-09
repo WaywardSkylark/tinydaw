@@ -652,6 +652,7 @@ void cm_draw(void)
                 break;
             }
             case TRA_DELETE: track_delete_pending = cm.idx; break;
+            case TRA_RECINPUT: cm.open = 0; track_rec_picker(cm.idx); return;
             }
         } else if (cm.kind == CM_TRACKINST) {
             track_instrument_choose(cm.idx, cm.act[chosen]);
@@ -2011,15 +2012,26 @@ int settings_content(int x, int y, int w)
                 settings_save();
             }
             y += 38;
-            SDL_Rect mr = {x, y + 4, w - 90, 12};    /* its level, live */
-            static Meter im;
-            im.level = in_meter;
-            im.peak = fmaxf(im.peak * 0.97f, in_meter);
-            if (in_meter > 0.99f) im.clipped = 1;
-            meter_draw(mr, &im, 0);
-            if (hit(mr) && lpress) im.clipped = 0;
-            text(x + w - 82, y + 2, cap_dev ? (in_meter > 0.0005f ? "listening" : "silent") : "closed", cap_dev ? TEXT : DIM);
-            y += 26;
+            {
+                int nch = cap_dev ? cap_channels : 2;
+                if (nch > MAX_CAPTURE_CH) nch = MAX_CAPTURE_CH;
+                static Meter im[MAX_CAPTURE_CH];
+                for (int c = 0; c < nch; c++) {
+                    char cl[16];
+                    snprintf(cl, sizeof cl, "In %d", c + 1);
+                    text(x, y + 2, cl, DIM);
+                    SDL_Rect mr = {x + 42, y + 4, w - 132, 10};
+                    float v = in_meters[c];
+                    im[c].level = v;
+                    im[c].peak = fmaxf(im[c].peak * 0.97f, v);
+                    if (v > 0.99f) im[c].clipped = 1;
+                    meter_draw(mr, &im[c], 0);
+                    if (hit(mr) && lpress) im[c].clipped = 0;
+                    y += 16;
+                }
+                text(x + w - 82, y - 16, cap_dev ? "listening" : "closed", cap_dev ? TEXT : DIM);
+                y += 10;
+            }
             int stack = w < 420;
             double g = in_gain_db;
             settings_gain_r = stack ? (SDL_Rect){x, y, w, 26} : (SDL_Rect){x, y, (w - 8) / 2, 26};

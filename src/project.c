@@ -143,6 +143,7 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
         const Track *tr = &p->tracks[t];
         fprintf(f, "track %.9g %d %d %s\n", tr->volume, tr->mute, tr->solo, tr->name);
         if (tr->midi_out[0]) fprintf(f, "trackmidi %d %s\n", tr->midi_ch ? tr->midi_ch : 1, tr->midi_out);
+        if (tr->rec_first || tr->rec_ch) fprintf(f, "trackrec %d %d\n", tr->rec_first, tr->rec_ch);
         if (tr->sf_path[0]) {
             const char *dir = path_dirname(path);
             const char *sp = tr->sf_path;
@@ -620,6 +621,12 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
                 t->sf_kind = kind == 2 ? 2 : 1;
                 t->sf_bank = bank;
                 t->sf_program = prog;
+            }
+        } else if (!strcmp(word, "trackrec") && ntracks > 0) {
+            int first = 1, ch = 2;
+            if (sscanf(line, "trackrec %d %d", &first, &ch) == 2) {
+                p->tracks[ntracks - 1].rec_first = first < 1 ? 1 : first > MAX_CAPTURE_CH ? MAX_CAPTURE_CH : first;
+                p->tracks[ntracks - 1].rec_ch = ch == 1 ? 1 : 2;
             }
         } else if (!strcmp(word, "track")) {
             if (ntracks < MAX_TRACKS) {

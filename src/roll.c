@@ -1373,25 +1373,30 @@ void track_headers(void)
             int roomy = L.lane_h >= 63;
             SDL_Rect rb = roomy ? (SDL_Rect){L.left + L.head - 32, by + bh + 4, 22, 18}
                                 : (SDL_Rect){L.left + L.head - 110, by, 22, bh};
-            tip(rb, track_arm[t] ? "Armed: Rec records the microphone onto %s (click to disarm)"
-                                 : "Arm %s to record the microphone onto it, then press Rec", tr->name);
+            char rin[48], rlab[96];
+            track_rec_label(tr, rin, sizeof rin);
+            snprintf(rlab, sizeof rlab, "%s (%s)", tr->name, rin);
+            tip(rb, track_arm[t] ? "Armed: Rec records %s onto %s (click to disarm)"
+                                 : "Arm %s to record it, then press Rec", rin, tr->name);
             int hov = hit(rb) && drag.kind == D_NONE;
             style_box(rb, track_arm[t] ? 2 : hov ? 1 : 0);
             if (track_arm[t]) {                 /* red, with the microphone's level rising inside */
                 fill(rb, rgb(190, 45, 40));
-                float db = in_meter > 1e-5f ? 20 * log10f(in_meter) : -60, k = (db + 60) / 60;
+                int fi = track_rec_first(tr), fn = track_rec_channels(tr);
+                float lvl = 0;
+                for (int c = fi - 1; c < fi - 1 + fn && c < MAX_CAPTURE_CH; c++) lvl = fmaxf(lvl, in_meters[c]);
+                float db = lvl > 1e-5f ? 20 * log10f(lvl) : -60, k = (db + 60) / 60;
                 k = k < 0 ? 0 : k > 1 ? 1 : k;
                 int lh = (int)((rb.h - 4) * k);
-                fill((SDL_Rect){rb.x + 2, rb.y + rb.h - 2 - lh, rb.w - 4, lh}, in_meter > 0.95f ? rgb(255, 220, 80) : rgb(255, 150, 140));
+                fill((SDL_Rect){rb.x + 2, rb.y + rb.h - 2 - lh, rb.w - 4, lh}, lvl > 0.95f ? rgb(255, 220, 80) : rgb(255, 150, 140));
             }
             disc_small(rb.x + rb.w / 2, rb.y + rb.h / 2, 4, track_arm[t] ? rgb(255, 255, 255) : rgb(210, 60, 55));   /* a record dot */
             if (hov && lpress) {
                 lpress = 0;
                 int was = track_arm[t];
-                memset(track_arm, 0, sizeof track_arm);   /* one track at a time: one microphone */
                 track_arm[t] = !was;
-                status(track_arm[t] ? "%s is armed: press Rec to record the microphone onto it (Settings > Audio picks the input)"
-                                    : "%s disarmed", tr->name);
+                status(track_arm[t] ? "%s is armed: press Rec to record %s onto it" : "%s disarmed",
+                       tr->name, rin);
             }
         }
         tip(m, "Mute %s", tr->name);

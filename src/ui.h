@@ -29,10 +29,10 @@
 #define CAP_RING (1 << 20)                  /* frames: about 20 s at 48 kHz */
 typedef struct { unsigned w; long playhead; int playing; } T_cap_marks;
 typedef struct {
-    int on, track;
+    int on, track, first, ch;
     float *buf;
     long n, cap;
-    long start;                             
+    long start;
     int start_known, lost;
 } T_mic;
 /* The audio callback runs on its own thread; every change to the project from the UI
@@ -233,7 +233,7 @@ typedef struct {
 enum { CM_LIB, CM_PAD, CM_INST, CM_SEC, CM_CHD, CM_CHDS, CM_SESS, CM_TRACKINST, CM_TRACKMENU };   /* what a right-click menu is for */
 /* "Play this track with..." actions, besides a scanned plugin's index */
 enum { TI_LIBRARY = -1, TI_SYNTH = -2, TI_WINDOW = -3, TI_MORE = -4, TI_MIDI = -5, TI_SF = -6 };
-enum { TRA_INSTRUMENT = -10, TRA_RENAME = -11, TRA_DUPLICATE = -12, TRA_DELETE = -13 };
+enum { TRA_INSTRUMENT = -10, TRA_RENAME = -11, TRA_DUPLICATE = -12, TRA_DELETE = -13, TRA_RECINPUT = -14 };
 extern int track_renaming, track_delete_pending;
 void track_rename_begin(int track);
 void track_delete_dialog(void);
@@ -343,11 +343,12 @@ extern double rec_offset_ms;
 extern float *cap_ring;
 extern SDL_atomic_t cap_w;
 extern unsigned cap_r, mon_r;
-extern float in_peak, in_meter;
+extern float in_peak, in_meter, in_meters[MAX_CAPTURE_CH], in_peaks[MAX_CAPTURE_CH];
 extern unsigned char track_arm[MAX_TRACKS];
 extern T_cap_marks cap_marks[64];
 extern SDL_atomic_t cap_nmark;
-extern T_mic mic;
+extern T_mic mic[MAX_TRACKS];
+extern int mic_takes_made, mic_first_clip;
 extern SDL_Window *win;
 extern SDL_Renderer *ren;
 extern TTF_Font *font;
@@ -1459,6 +1460,13 @@ void track_instrument_label(const Track *t, char *buf, size_t n);
 void track_instrument_choose(int track, int act);
 void track_instrument_menu(int track);
 void track_midi_picker(int track);
+void track_rec_picker(int track);
+void track_rec_dialog(void);
+extern int rec_picker_track;
+int track_rec_first(const Track *t);
+int track_rec_channels(const Track *t);
+void track_rec_set(int track, int first, int ch);
+const char *track_rec_label(const Track *t, char *buf, size_t n);
 void sf_file_dialog(int track);
 void sf_path_chosen(int track, const char *path);
 void sf_picker_dialog(void);

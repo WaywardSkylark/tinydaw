@@ -22,6 +22,30 @@ long rt_capture_len, rt_capture_pos;
 #define REALTIME
 #endif
 
+/* Hearing yourself: each armed track's chosen input, through that track's fader and pan. */
+static void monitor_inputs(float *out, int frames)
+{
+    if (!cap_ring || cap_channels < 1) return;
+    unsigned w = (unsigned)SDL_AtomicGet(&cap_w);
+    if (w - mon_r > (unsigned)(2 * frames + 1024)) mon_r = w - (unsigned)frames;
+    for (int i = 0; i < frames && mon_r != w; i++, mon_r++) {
+        const float *src = cap_ring + (size_t)(mon_r % CAP_RING) * (size_t)cap_channels;
+        for (int t = 0; t < P.ntracks; t++) {
+            if (!track_arm[t]) continue;
+            const Track *tr = &P.tracks[t];
+            int a = track_rec_first(tr) - 1, b = a + (track_rec_channels(tr) == 2 ? 1 : 0);
+            if (a < 0) a = 0;
+            if (a >= cap_channels) a = cap_channels - 1;
+            if (b >= cap_channels) b = cap_channels - 1;
+            if (b < a) b = a;
+            float vol = tr->volume, pan = tr->pan;
+            float ang = (pan + 1) * 3.14159265358979323846f / 4;
+            out[2 * i] += src[a] * vol * cosf(ang) * 1.41421356f;
+            out[2 * i + 1] += src[b] * vol * sinf(ang) * 1.41421356f;
+        }
+    }
+}
+
 static void audio_cb_body(void *ud, Uint8 *stream, int len) REALTIME;
 
 void audio_cb(void *ud, Uint8 *stream, int len)
@@ -90,15 +114,7 @@ static void audio_cb_body(void *ud, Uint8 *stream, int len)
     }
     for (int i = 0; i < 2 * frames; i++) out[i] *= P.master;
     master_dynamics(MX, &P, out, frames);         /* the master's compressor and limiter */
-    if (monitor_on && cap_ring && cap_dev) {      /* hearing yourself: the newest of the microphone */
-        unsigned w = (unsigned)SDL_AtomicGet(&cap_w);
-        if (w - mon_r > (unsigned)(2 * frames + 1024)) mon_r = w - (unsigned)frames;   /* stay close behind */
-        for (int i = 0; i < frames && mon_r != w; i++, mon_r++) {
-            unsigned j = mon_r % CAP_RING;
-            out[2 * i] += cap_ring[2 * j];
-            out[2 * i + 1] += cap_ring[2 * j + 1];
-        }
-    }
+    if (monitor_on && cap_ring && (cap_dev || cap_fake)) monitor_inputs(out, frames);
     for (int i = 0; i < 2 * frames; i++) out[i] = soft_clip(out[i]);
     if (rt_capture && P.playing)
         for (int i = 0; i < 2 * frames && rt_capture_pos < 2 * rt_capture_len; i++) rt_capture[rt_capture_pos++] = out[i];
@@ -143,11 +159,8 @@ void open_audio(void)
 
 /* ---------------------------------------------------------------- the microphone
  *
- * The input device runs only while it's needed: a track is armed to record it, or the Input
- * settings are showing. Its callback (SDL's capture thread) writes into a ring, noting for each
- * chunk where the song was; each frame the interface drains the ring into the take being recorded.
- * A take's start is that song position, less the round trip through the audio buffers (and any
- * offset set by hand), so what was played lands where it was heard. */
+ * One interface, as many input channels as it offers. The callback writes every channel into a
+ * ring; each armed track drains its chosen channel(s) into its own take. */
 
 int armed_track(void)
 {
@@ -156,25 +169,52 @@ int armed_track(void)
     return -1;
 }
 
+int armed_count(void)
+{
+    int n = 0;
+    for (int t = 0; t < P.ntracks; t++) n += track_arm[t] != 0;
+    return n;
+}
+
+static int any_mic_on(void)
+{
+    for (int t = 0; t < MAX_TRACKS; t++) if (mic[t].on) return 1;
+    return 0;
+}
+
+static int ensure_cap_ring(void)
+{
+    if (cap_channels < 1) cap_channels = 1;
+    if (cap_channels > MAX_CAPTURE_CH) cap_channels = MAX_CAPTURE_CH;
+    size_t want = (size_t)CAP_RING * (size_t)cap_channels;
+    float *p = realloc(cap_ring, want * sizeof(float));
+    if (!p) return 0;
+    cap_ring = p;
+    return 1;
+}
+
 void cap_cb(void *ud, Uint8 *stream, int len)
 {
     (void)ud;
+    if (!cap_ring || cap_channels < 1) return;
     const float *in = (const float *)stream;
-    int ch = cap_channels < 1 ? 1 : cap_channels, frames = len / (int)(ch * sizeof(float));
+    int ch = cap_channels, frames = len / (int)(ch * sizeof(float));
     unsigned w = (unsigned)SDL_AtomicGet(&cap_w);
-    int k = SDL_AtomicGet(&cap_nmark);         /* this chunk: where the song is */
+    int k = SDL_AtomicGet(&cap_nmark);
     cap_marks[k % 64].w = w;
     cap_marks[k % 64].playhead = P.playhead;
     cap_marks[k % 64].playing = P.playing && countin_left == 0;
     SDL_AtomicSet(&cap_nmark, k + 1);
     float g = powf(10, in_gain_db / 20), pk = in_peak;
     for (int i = 0; i < frames; i++) {
-        float l = in[i * ch] * g, r = ch > 1 ? in[i * ch + 1] * g : l;
-        if (fabsf(l) > pk) pk = fabsf(l);
-        if (fabsf(r) > pk) pk = fabsf(r);
         unsigned j = (w + (unsigned)i) % CAP_RING;
-        cap_ring[2 * j] = l;
-        cap_ring[2 * j + 1] = r;
+        for (int c = 0; c < ch; c++) {
+            float v = in[i * ch + c] * g;
+            cap_ring[(size_t)j * (size_t)ch + (size_t)c] = v;
+            float a = fabsf(v);
+            if (a > in_peaks[c]) in_peaks[c] = a;
+            if (a > pk) pk = a;
+        }
     }
     in_peak = pk;
     SDL_AtomicSet(&cap_w, (int)(w + (unsigned)frames));
@@ -189,16 +229,15 @@ void close_input(void)
 int open_input(void)
 {
     close_input();
-    if (!cap_ring) cap_ring = calloc((size_t)CAP_RING * 2, sizeof(float));
-    if (!cap_ring) return 0;
     SDL_AudioSpec want, have;
     SDL_zero(want);
     want.freq = SR;
     want.format = AUDIO_F32SYS;
-    want.channels = 2;
+    want.channels = MAX_CAPTURE_CH < 16 ? MAX_CAPTURE_CH : 16;
     want.samples = SR > 96000 ? 2048 : SR > 48000 ? 1024 : 512;
     want.callback = cap_cb;
-    cap_dev = SDL_OpenAudioDevice(audio_in[0] ? audio_in : NULL, 1, &want, &have, SDL_AUDIO_ALLOW_CHANNELS_CHANGE);
+    cap_dev = SDL_OpenAudioDevice(audio_in[0] ? audio_in : NULL, 1, &want, &have,
+                                  SDL_AUDIO_ALLOW_CHANNELS_CHANGE);
     if (!cap_dev && audio_in[0]) {
         status("Input \"%s\" isn't available: using the default", audio_in);
         cap_dev = SDL_OpenAudioDevice(NULL, 1, &want, &have, SDL_AUDIO_ALLOW_CHANNELS_CHANGE);
@@ -211,8 +250,15 @@ int open_input(void)
 #endif
         return 0;
     }
-    cap_channels = have.channels;
+    cap_channels = have.channels < 1 ? 1 : have.channels;
+    if (cap_channels > MAX_CAPTURE_CH) cap_channels = MAX_CAPTURE_CH;
     cap_buffer = have.samples;
+    if (!ensure_cap_ring()) {
+        SDL_CloseAudioDevice(cap_dev);
+        cap_dev = 0;
+        status("Not enough memory for the input ring");
+        return 0;
+    }
     cap_r = mon_r = (unsigned)SDL_AtomicGet(&cap_w);
     SDL_PauseAudioDevice(cap_dev, 0);
     return 1;
@@ -223,12 +269,17 @@ double rec_offset_auto(void) { return (double)(cap_buffer + out_buffer) * 1000.0
 
 double rec_offset(void) { return rec_offset_ms >= 0 ? rec_offset_ms : rec_offset_auto(); }
 
-/* Each frame: the input open while it's wanted, its meter, and anything new into the take. */
+static int any_armed(void) { return armed_count() > 0; }
+
+static long take_start;
+static int take_start_known;
+
+/* Each frame: the input open while it's wanted, meters, and anything new into every take. */
 void input_update(void)
 {
-    int want = armed_track() >= 0 || (panel_shown(RI_SETTINGS) && settings_sub == 1) || mic.on;
+    int want = any_armed() || (panel_shown(RI_SETTINGS) && settings_sub == 1) || any_mic_on();
     if (want && !cap_dev && !cap_fake) {
-        static Uint32 tried;                    /* don't hammer a missing device */
+        static Uint32 tried;
         if (!tried || SDL_GetTicks() - tried > 3000) {
             tried = SDL_GetTicks();
             open_input();
@@ -236,89 +287,97 @@ void input_update(void)
     } else if (!want && cap_dev) {
         close_input();
     }
-    in_meter = fmaxf(in_peak, in_meter * 0.85f);
-    in_peak = 0;
-    if (!cap_ring) return;
+    for (int c = 0; c < MAX_CAPTURE_CH; c++) {
+        in_meters[c] = fmaxf(in_peaks[c], in_meters[c] * 0.85f);
+        in_peaks[c] = 0;
+    }
+    in_meter = 0;
+    for (int c = 0; c < cap_channels && c < MAX_CAPTURE_CH; c++) in_meter = fmaxf(in_meter, in_meters[c]);
+    if (!cap_ring || cap_channels < 1) return;
     unsigned w = (unsigned)SDL_AtomicGet(&cap_w), n = w - cap_r;
-    if (n > CAP_RING) {                         /* fell behind: the oldest is gone */
-        if (mic.on) mic.lost = 1;
+    if (n > CAP_RING) {
+        for (int t = 0; t < MAX_TRACKS; t++) if (mic[t].on) mic[t].lost = 1;
         cap_r = w - CAP_RING;
         n = CAP_RING;
     }
-    if (mic.on && n) {
-        if (!mic.start_known) {                 /* where the first frame belongs in the song */
+    if (n) {
+        /* the first new frame's song position: the same for every take */
+        if (!take_start_known) {
             int k = SDL_AtomicGet(&cap_nmark), best = -1;
             for (int i = 1; i <= 64 && i <= k; i++) {
                 int m = (k - i) % 64;
-                if (cap_marks[m].w <= cap_r && cap_marks[m].playing) {
-                    best = m;
-                    break;
-                }
+                if (cap_marks[m].w <= cap_r && cap_marks[m].playing) { best = m; break; }
             }
             long ph = best >= 0 ? cap_marks[best].playhead + (long)(cap_r - cap_marks[best].w) : P.playhead;
-            mic.start = ph - (long)llround(rec_offset() / 1000.0 * SR);
-            mic.start_known = 1;
+            take_start = ph - (long)llround(rec_offset() / 1000.0 * SR);
+            take_start_known = 1;
         }
-        if (mic.n + (long)n > mic.cap) {
-            long nc = mic.cap ? mic.cap * 2 : (long)SR * 30;
-            while (nc < mic.n + (long)n) nc *= 2;
-            float *nb = realloc(mic.buf, (size_t)nc * 2 * sizeof(float));
-            if (!nb) {
-                mic.lost = 1;
-                cap_r = w;
-                return;
+        for (int t = 0; t < P.ntracks; t++) {
+            T_mic *m = &mic[t];
+            if (!m->on) continue;
+            if (!m->start_known) { m->start = take_start; m->start_known = 1; }
+            if (m->n + (long)n > m->cap) {
+                long nc = m->cap ? m->cap * 2 : (long)SR * 30;
+                while (nc < m->n + (long)n) nc *= 2;
+                float *nb = realloc(m->buf, (size_t)nc * 2 * sizeof(float));
+                if (!nb) { m->lost = 1; m->on = 0; continue; }
+                m->buf = nb;
+                m->cap = nc;
             }
-            mic.buf = nb;
-            mic.cap = nc;
+            int a = m->first - 1, b = a + (m->ch == 2 ? 1 : 0);
+            if (a < 0) a = 0;
+            if (a >= cap_channels) a = cap_channels - 1;
+            if (b >= cap_channels) b = cap_channels - 1;
+            if (b < a) b = a;
+            for (unsigned i = 0; i < n; i++) {
+                unsigned j = (cap_r + i) % CAP_RING;
+                const float *src = cap_ring + (size_t)j * (size_t)cap_channels;
+                m->buf[2 * (m->n + i)] = src[a];
+                m->buf[2 * (m->n + i) + 1] = src[b];
+            }
+            m->n += n;
         }
-        for (unsigned i = 0; i < n; i++) {
-            unsigned j = (cap_r + i) % CAP_RING;
-            mic.buf[2 * (mic.n + i)] = cap_ring[2 * j];
-            mic.buf[2 * (mic.n + i) + 1] = cap_ring[2 * j + 1];
-        }
-        mic.n += n;
     }
     cap_r = w;
 }
 
 void mic_track_removed(int t)
 {
-    if (!mic.on) {
-        if (mic.track > t) mic.track--;
-        return;
+    for (int i = 0; i < MAX_TRACKS; i++) {
+        if (mic[i].on && mic[i].track == t) { mic[i].on = 0; mic[i].track = -1; }
+        else if (mic[i].track > t) mic[i].track--;
     }
-    if (mic.track == t) {
-        mic.on = 0;
-        mic.track = -1;
-    } else if (mic.track > t) mic.track--;
+    /* keep the public per-track array aligned with the project */
+    if (t >= 0 && t < MAX_TRACKS - 1) memmove(&mic[t], &mic[t + 1], (size_t)(MAX_TRACKS - t - 1) * sizeof mic[0]);
+    memset(&mic[MAX_TRACKS - 1], 0, sizeof mic[0]);
 }
 
 void mic_take_start(void)
 {
-    int t = armed_track();
-    if (t < 0 || (!cap_dev && !cap_fake)) return;
-    mic.on = 1;
-    mic.track = t;
-    mic.n = 0;
-    mic.lost = 0;
-    mic.start_known = 0;
-    cap_r = (unsigned)SDL_AtomicGet(&cap_w);    /* from now on */
+    if (!cap_dev && !cap_fake) return;
+    for (int t = 0; t < MAX_TRACKS; t++) mic[t].on = 0;
+    for (int t = 0; t < P.ntracks; t++) {
+        if (!track_arm[t]) continue;
+        mic[t].on = 1;
+        mic[t].track = t;
+        mic[t].first = track_rec_first(&P.tracks[t]);
+        mic[t].ch = track_rec_channels(&P.tracks[t]);
+        mic[t].n = 0;
+        mic[t].lost = 0;
+        mic[t].start_known = 0;
+    }
+    take_start = 0;
+    take_start_known = 0;
+    cap_r = (unsigned)SDL_AtomicGet(&cap_w);
 }
 
-/* The take's sound: saved as a WAV in Music/tinydaw/Recordings and put on the armed track.
- * Returns the clip, or -1. */
-int mic_take_end(void)
+static int mic_save_one(int t)
 {
-    if (!mic.on) return -1;
-    input_update();                              /* the last of it */
-    mic.on = 0;
-    if (mic.n < SR / 20) return -1;              /* nothing worth keeping */
-    long start = mic.start, skip = 0;
-    if (start < 0) {                             /* began before the song: start at its start */
-        skip = -start;
-        start = 0;
-    }
-    if (skip >= mic.n) return -1;
+    T_mic *m = &mic[t];
+    if (m->n < SR / 20) return -1;
+    long start = m->start, skip = 0;
+    if (start < 0) { skip = -start; start = 0; }
+    if (skip >= m->n) return -1;
     char dir[900], path[1200], stamp[32], name[96], err[300], base[96];
     user_dir("music", dir, sizeof dir);
     snprintf(dir + strlen(dir), sizeof dir - strlen(dir), "/tinydaw/Recordings");
@@ -326,19 +385,33 @@ int mic_take_end(void)
     snprintf(base, sizeof base, "%.60s", proj_path[0] ? path_base(proj_path) : "untitled");
     char *dot = strrchr(base, '.');
     if (dot) *dot = 0;
-    for (char *q = base; *q; q++)
-        if (!isalnum((unsigned char)*q) && *q != '-') *q = '_';
+    for (char *q = base; *q; q++) if (!isalnum((unsigned char)*q) && *q != '-') *q = '_';
     time_t now = time(NULL);
     strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", localtime(&now));
-    snprintf(path, sizeof path, "%s/%s-take-%s.wav", dir, base, stamp);
-    snprintf(name, sizeof name, "Mic take %d (%s)", take.number, P.tracks[mic.track].name);
-    int idx = sample_record(&P, mic.buf + 2 * skip, mic.n - skip, path, name, err, sizeof err);
-    if (idx < 0) {
-        status("Couldn't save the recording: %s", err);
-        return -1;
+    snprintf(path, sizeof path, "%s/%s-%s-take-%s-%d.wav", dir, base, P.tracks[t].name, stamp, take.number);
+    snprintf(name, sizeof name, "Mic take %d (%s)", take.number, P.tracks[t].name);
+    int idx = sample_record(&P, m->buf + 2 * skip, m->n - skip, path, name, err, sizeof err);
+    if (idx < 0) { status("Couldn't save the recording: %s", err); return -1; }
+    return clip_add(idx, t, start, 0, P.samples[idx].frames);
+}
+
+int mic_takes_made, mic_first_clip;
+
+int mic_take_end(void)
+{
+    if (!any_mic_on()) { mic_takes_made = 0; mic_first_clip = -1; return -1; }
+    input_update();
+    int first = -1, made = 0;
+    for (int t = 0; t < P.ntracks; t++) {
+        if (!mic[t].on) continue;
+        mic[t].on = 0;
+        int c = mic_save_one(t);
+        if (c >= 0) { if (first < 0) first = c; made++; }
+        mic[t].n = 0;
     }
-    int c = clip_add(idx, mic.track, start, 0, P.samples[idx].frames);
-    return c;
+    mic_takes_made = made;
+    mic_first_clip = first;
+    return first;
 }
 
 void set_rate(int rate)

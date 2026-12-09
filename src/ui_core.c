@@ -14,11 +14,11 @@ double rec_offset_ms = -1;           /* < 0: automatic (the buffers' round trip)
 float *cap_ring;
 SDL_atomic_t cap_w;                  /* frames written, ever (wraps around the ring) */
 unsigned cap_r, mon_r;               /* frames read by the interface and by the monitor */
-float in_peak, in_meter;             /* the loudest input since last looked at; the meter */
+float in_peak, in_meter, in_peaks[MAX_CAPTURE_CH], in_meters[MAX_CAPTURE_CH];
 unsigned char track_arm[MAX_TRACKS];
 T_cap_marks cap_marks[64];   /* each chunk: where the song was */
 SDL_atomic_t cap_nmark;
-T_mic mic;
+T_mic mic[MAX_TRACKS];
 SDL_Window *win;
 SDL_Renderer *ren;
 TTF_Font *font;

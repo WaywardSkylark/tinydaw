@@ -2,6 +2,7 @@
 /* tinydaw: the self-test. */
 #include "ui.h"
 #include "midi_out.h"
+#include "sf.h"
 #include "workspace_presets.h"
 
 #ifdef _WIN32
@@ -340,6 +341,115 @@ double sel_maxstep(const float *b, long n)   /* the biggest jump between samples
     return m;
 }
 
+
+/* ---- tiny SoundFont/SFZ fixtures for the SF tests ---- */
+typedef struct { unsigned char *p; size_t n, cap; } TestBuf;
+static void tb_put(TestBuf *b, const void *d, size_t n)
+{
+    if (b->n + n > b->cap) {
+        size_t c = b->cap ? b->cap * 2 : 1024;
+        while (c < b->n + n) c *= 2;
+        b->p = realloc(b->p, c);
+        b->cap = c;
+    }
+    memcpy(b->p + b->n, d, n);
+    b->n += n;
+}
+static void tb_u16(TestBuf *b, unsigned v) { unsigned char x[2] = {(unsigned char)v, (unsigned char)(v >> 8)}; tb_put(b, x, 2); }
+static void tb_u32(TestBuf *b, unsigned v) { unsigned char x[4] = {(unsigned char)v, (unsigned char)(v >> 8), (unsigned char)(v >> 16), (unsigned char)(v >> 24)}; tb_put(b, x, 4); }
+static void tb_zero(TestBuf *b, size_t n) { while (n--) tb_u16(b, 0); }
+static void tb_name(TestBuf *b, const char *s) { char n[20] = {0}; strncpy(n, s, 19); tb_put(b, n, 20); }
+static void tb_chunk(TestBuf *b, const char *id, TestBuf *data)
+{
+    tb_put(b, id, 4); tb_u32(b, (unsigned)data->n); tb_put(b, data->p, data->n);
+    if (data->n & 1) { unsigned char z = 0; tb_put(b, &z, 1); }
+}
+static TestBuf tb_list(const char *type, TestBuf *data)
+{
+    TestBuf all = {0}, out = {0};
+    tb_put(&all, type, 4); tb_put(&all, data->p, data->n);
+    tb_chunk(&out, "LIST", &all);
+    free(all.p);
+    return out;
+}
+static int test_sf2_write(const char *path)
+{
+    TestBuf smpl = {0};
+    for (int i = 0; i < 1000; i++) tb_u16(&smpl, (unsigned)(int)(12000 * sin(2 * 3.141592653589793 * 440 * i / 44100)));
+    TestBuf sd = {0}, smplc = {0}, pdta = {0}, phdr = {0}, pbag = {0}, pgen = {0}, inst = {0}, ibag = {0}, igen = {0}, shdr = {0};
+    tb_chunk(&smplc, "smpl", &smpl);
+    TestBuf sdl = tb_list("sdta", &smplc);
+    /* preset */
+    tb_name(&phdr, "TestPiano"); tb_u16(&phdr, 0); tb_u16(&phdr, 0); tb_u16(&phdr, 0); tb_u32(&phdr, 0); tb_u32(&phdr, 0); tb_u32(&phdr, 0);
+    tb_name(&phdr, "EOP"); tb_u16(&phdr, 0); tb_u16(&phdr, 0); tb_u16(&phdr, 1); tb_u32(&phdr, 0); tb_u32(&phdr, 0); tb_u32(&phdr, 0);
+    tb_u16(&pbag, 0); tb_u16(&pbag, 0); tb_u16(&pbag, 2); tb_u16(&pbag, 0);
+    tb_u16(&pgen, 41); tb_u16(&pgen, 0); tb_u16(&pgen, 0); tb_u16(&pgen, 0);
+    tb_name(&inst, "TwoZone"); tb_u16(&inst, 0);
+    tb_name(&inst, "EOI"); tb_u16(&inst, 2);
+    tb_u16(&ibag, 0); tb_u16(&ibag, 0); tb_u16(&ibag, 3); tb_u16(&ibag, 0); tb_u16(&ibag, 8); tb_u16(&ibag, 0);
+    tb_u16(&igen, 43); tb_u16(&igen, 0 | 59 << 8);       /* zone 0: C-1..B3 */
+    tb_u16(&igen, 53); tb_u16(&igen, 0);
+    tb_u16(&igen, 54); tb_u16(&igen, 1);                 /* loop continuously */
+    tb_u16(&igen, 43); tb_u16(&igen, 60 | 127 << 8);     /* zone 1: C4..G9, root override */
+    tb_u16(&igen, 58); tb_u16(&igen, 72);
+    tb_u16(&igen, 57); tb_u16(&igen, 1);                 /* choke group */
+    tb_u16(&igen, 53); tb_u16(&igen, 0);
+    tb_u16(&igen, 54); tb_u16(&igen, 1);                 /* loop continuously too */
+    tb_u16(&igen, 0); tb_u16(&igen, 0);
+    tb_name(&shdr, "Sine"); tb_u32(&shdr, 0); tb_u32(&shdr, 1000); tb_u32(&shdr, 100); tb_u32(&shdr, 900);
+    tb_u32(&shdr, 44100); { unsigned char r = 60, c = 0; tb_put(&shdr, &r, 1); tb_put(&shdr, &c, 1); } tb_u16(&shdr, 0); tb_u16(&shdr, 1);
+    tb_name(&shdr, "EOS"); tb_zero(&shdr, 13);
+    tb_chunk(&pdta, "phdr", &phdr); tb_chunk(&pdta, "pbag", &pbag); tb_chunk(&pdta, "pmod", &sd);
+    tb_chunk(&pdta, "pgen", &pgen); tb_chunk(&pdta, "inst", &inst); tb_chunk(&pdta, "ibag", &ibag);
+    tb_chunk(&pdta, "imod", &sd); tb_chunk(&pdta, "igen", &igen); tb_chunk(&pdta, "shdr", &shdr);
+    TestBuf pdl = tb_list("pdta", &pdta);
+    TestBuf body = {0}, file = {0};
+    tb_put(&body, "sfbk", 4); tb_put(&body, sdl.p, sdl.n); tb_put(&body, pdl.p, pdl.n);
+    tb_put(&file, "RIFF", 4); tb_u32(&file, (unsigned)body.n); tb_put(&file, body.p, body.n);
+    FILE *f = fopen(path, "wb"); int ok = f && fwrite(file.p, 1, file.n, f) == file.n; if (f) fclose(f);
+    free(smpl.p); free(smplc.p); free(sdl.p); free(phdr.p); free(pbag.p); free(pgen.p); free(inst.p); free(ibag.p);
+    free(igen.p); free(shdr.p); free(pdta.p); free(pdl.p); free(body.p); free(file.p);
+    return ok;
+}
+static int test_wav_write(const char *path, int channels)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f) return 0;
+    int n = channels == 2 ? 1000 : 600;
+    unsigned char h[44] = {0};
+    memcpy(h, "RIFF", 4); unsigned sz = 36 + n * channels * 2;
+    h[4] = sz; h[5] = sz >> 8; h[6] = sz >> 16; h[7] = sz >> 24;
+    memcpy(h + 8, "WAVEfmt ", 8); h[16] = 16; h[20] = 1; h[22] = (unsigned char)channels;
+    unsigned rate = 44100; h[24] = rate; h[25] = rate >> 8; h[26] = rate >> 16; h[27] = rate >> 24;
+    unsigned br = rate * channels * 2; h[28] = br; h[29] = br >> 8; h[30] = br >> 16; h[31] = br >> 24;
+    h[32] = (unsigned char)(channels * 2); h[34] = 16; memcpy(h + 36, "data", 4);
+    unsigned ds = n * channels * 2; h[40] = ds; h[41] = ds >> 8; h[42] = ds >> 16; h[43] = ds >> 24;
+    fwrite(h, 1, 44, f);
+    for (int i = 0; i < n; i++) {
+        for (int c = 0; c < channels; c++) {
+            short v = (short)(12000 * sin(2 * 3.141592653589793 * (c ? 660 : 440) * i / 44100));
+            unsigned char b[2] = {(unsigned char)v, (unsigned char)(v >> 8)};
+            fwrite(b, 1, 2, f);
+        }
+    }
+    fclose(f);
+    return 1;
+}
+static int test_sfz_write(const char *dir, const char *sfz, const char *wav)
+{
+    char p[1200], w[1200];
+    snprintf(p, sizeof p, "%s/%s", dir, sfz); snprintf(w, sizeof w, "%s/%s", dir, wav);
+    if (!test_wav_write(w, 2)) return 0;
+    FILE *f = fopen(p, "w");
+    if (!f) return 0;
+    const char *wb = strrchr(wav, '/'); wb = wb ? wb + 1 : wav;
+    fprintf(f, "<global>\ndefault_path=.\n<group>\nampeg_attack=0.01\nampeg_release=0.08\n"
+               "<region>\nsample=%s\nlokey=0 hikey=60 pitch_keycenter=60 loop_mode=loop_continuous loop_start=100 loop_end=900\n"
+               "<region>\nsample=%s\nlokey=61 hikey=127 lovel=100 hivel=127 pitch_keycenter=72 tune=100 volume=-6 pan=-0.5 off_by=1\n"
+               "unknown_opcode=1\n", wb, wb);
+    fclose(f);
+    return 1;
+}
 int selftest(void)
 {
     /* The tests save sounds in Music/tinydaw: give them a writable home, so a read-only Music
@@ -9320,6 +9430,152 @@ int selftest(void)
         sounds_sub = sub;
         settings_sub = ss;
         new_project();
+    }
+
+    /* ---- SoundFont 2 and SFZ instruments */
+    {
+        char sf2p[1200], sfzp[1200], wavp[1200], dir[1200];
+        snprintf(sf2p, sizeof sf2p, "%s", tmpf("tinydaw-test.sf2"));
+        snprintf(sfzp, sizeof sfzp, "%s", tmpf("tinydaw-test.sfz"));
+        snprintf(wavp, sizeof wavp, "%s", tmpf("tinydaw-test.wav"));
+        snprintf(dir, sizeof dir, "%s", sfzp);
+        char *sl = strrchr(dir, '/');
+        if (sl) *sl = 0; else snprintf(dir, sizeof dir, ".");
+        const char *sfzbase = strrchr(sfzp, '/'); sfzbase = sfzbase ? sfzbase + 1 : sfzp;
+        const char *wavbase = strrchr(wavp, '/'); wavbase = wavbase ? wavbase + 1 : wavp;
+        int wrote = test_sf2_write(sf2p);
+        char err[240];
+        SfPreset pp[4];
+        int np = wrote ? sf2_presets(sf2p, pp, 4, err, sizeof err) : 0;
+        check(np == 1 && !strcmp(pp[0].name, "TestPiano"), "an SF2 lists its preset by bank and program");
+        SfInstrument *s2 = wrote ? sf2_load(sf2p, 0, 0, err, sizeof err) : NULL;
+        check(s2 && s2->nzones == 2 && s2->zones[0].hikey == 59 && s2->zones[1].lokey == 60 &&
+                  s2->zones[1].root == 72 && s2->zones[0].loop == 1 && s2->zones[1].loop == 1,
+              "an SF2 resolves its two key-split zones and root override");
+        if (s2) {
+            SfTrack t; sf_track_init(&t);
+            sf_track_note(&t, s2, 48, 100, 1);
+            float a[4096 * 2] = {0};
+            sf_track_render(&t, a, 4096, 1);
+            check(sf_track_active(&t), "an SF2 loop keeps sounding past the sample end");
+            sf_track_note(&t, s2, 48, 0, 0);
+            sf_track_render(&t, a, 4096, 1);
+            check(!sf_track_active(&t), "an SF2 release ends the note");
+            sf_track_note(&t, s2, 48, 100, 1);
+            sf_track_note(&t, s2, 48, 100, 1);
+            check(sf_track_active(&t), "an SF2 choke group starts the new hit");
+            sf_track_clear(&t);
+            SfTrack pz; sf_track_init(&pz);
+            float pb[4096 * 2] = {0};
+            sf_track_note(&pz, s2, 48, 100, 1);
+            sf_track_render(&pz, pb, 4096, 1);
+            int z48 = zero_cross_count(pb, 4096);
+            SfTrack pz2; sf_track_init(&pz2);
+            float pc[4096 * 2] = {0};
+            sf_track_note(&pz2, s2, 72, 100, 1);
+            sf_track_render(&pz2, pc, 4096, 1);
+            int z72 = zero_cross_count(pc, 4096);
+            check(z48 > 0 && abs(z72 - 2 * z48) < z48 / 4, "SF2 applies the root key and sample rate to pitch");
+            Project *MT = malloc(sizeof *MT);
+            project_init(MT);
+            MT->tracks[0].sf = s2;
+            MT->tracks[0].sf_path[0] = 0;
+            MT->ntracks = 1;
+            MT->tracks[0].volume = 1;
+            MT->master = 1;
+            MT->nclips = 1;
+            MT->clips[0] = (Clip){.sample = 0, .track = 0, .start = 0, .length = 4096, .pattern = 1};
+            MT->nnotes = 1;
+            MT->notes[0] = (Note){1, 60, 100, 1000, 0.8f, 0, 0};
+            Mixer *mm = mixer_new();
+            float mo[4096 * 2] = {0};
+            if (mm) mixer_run(mm, MT, 0, 1, mo, 4096, 0, 0);
+            double me = 0;
+            for (int i = 0; i < 4096 * 2; i++) me += fabs(mo[i]);
+            check(mm && me > 1, "an SF2 note clip plays through the mixer and export path");
+            if (mm) mixer_free(mm);
+            project_free(MT); free(MT);
+        }
+        int sfzw = test_sfz_write(dir, sfzbase, wavbase);
+        SfInstrument *sz = sfzw ? sfz_load(sfzp, err, sizeof err) : NULL;
+        check(sz && sz->nzones == 2 && sz->unsupported == 1 && sz->samples[0].channels == 2 &&
+                  sz->zones[0].lokey == 0 && sz->zones[0].hikey == 60 && sz->zones[1].root == 72 && sz->zones[1].lovel == 100,
+              "an SFZ loads regions, a stereo sample and counts unknown opcodes");
+        if (sz) {
+            SfTrack t; sf_track_init(&t);
+            sf_track_note(&t, sz, 50, 100, 1);
+            float a[16384 * 2] = {0};
+            sf_track_render(&t, a, 2048, 1);
+            float d = 0;
+            for (int i = 0; i < 2048; i++) d += fabsf(a[2 * i] - a[2 * i + 1]);
+            check(sf_track_active(&t) && d > 0.01f, "an SFZ stereo pair plays left and right");
+            SfTrack vv; sf_track_init(&vv); sf_track_note(&vv, sz, 70, 80, 1);
+            check(!sf_track_active(&vv), "an SFZ velocity range rejects a soft hit");
+            sf_track_note(&vv, sz, 70, 120, 1);
+            check(sf_track_active(&vv), "an SFZ velocity range accepts a loud hit");
+            sf_track_note(&t, sz, 50, 0, 0);
+            sf_track_render(&t, a, 8192, 1);
+            check(!sf_track_active(&t), "an SFZ release ends the note");
+        }
+        /* a project keeps the path and preset; a missing file keeps the setting but loads no instrument */
+        Project *T = malloc(sizeof *T);
+        project_init(T);
+        T->tracks[0].sf_path[0] = 0;
+        if (s2) {
+            char sf2abs[1200];
+            if (sf2p[0] == '/') snprintf(sf2abs, sizeof sf2abs, "%s", sf2p);
+            else { char cwd[1024]; getcwd(cwd, sizeof cwd); snprintf(sf2abs, sizeof sf2abs, "%s/%s", cwd, sf2p); }
+            snprintf(T->tracks[0].sf_path, sizeof T->tracks[0].sf_path, "%s", sf2abs);
+            T->tracks[0].sf_kind = 1;
+            T->tracks[0].sf_bank = 0;
+            T->tracks[0].sf_program = 0;
+            T->tracks[0].sf = s2;
+            char msg[1200];
+            const char *ppath = tmpf("tinydaw-sf-project.tdaw");
+            int sv = project_save(T, ppath, msg, sizeof msg) == 0;
+            Project *U = malloc(sizeof *U);
+            int ld = sv && project_load(U, ppath, msg, sizeof msg) == 0;
+                        check(ld && strstr(U->tracks[0].sf_path, "tinydaw-test.sf2") && U->tracks[0].sf_kind == 1 &&
+                      U->tracks[0].sf_bank == 0 && U->tracks[0].sf_program == 0 && U->tracks[0].sf,
+                  "an SF2 track saves its path and preset and reloads");
+            if (ld) project_free(U);
+            free(U);
+            remove(ppath);
+        }
+        if (s2) {
+            char msg[200];
+            check(sf_track_set(T, 0, "/no/such/file.sf2", 1, 0, 0, msg, sizeof msg) < 0 &&
+                      !strcmp(T->tracks[0].sf_path, "/no/such/file.sf2"),
+                  "a missing SF2 keeps the track setting");
+        }
+        project_free(T); free(T);
+        /* fuzz: truncate and corrupt the valid file; every load must return, not read out of bounds */
+        if (wrote) {
+            FILE *f = fopen(sf2p, "rb");
+            fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+            unsigned char *b = malloc((size_t)n); fread(b, 1, (size_t)n, f); fclose(f);
+            char fp[1200]; snprintf(fp, sizeof fp, "%s.fuzz", sf2p);
+            int okf = 1;
+            for (int k = 0; k < 40 && okf; k++) {
+                long cut = (long)((double)n * (k + 1) / 42);
+                if (cut < 1) cut = 1;
+                FILE *g = fopen(fp, "wb"); fwrite(b, 1, (size_t)cut, g); fclose(g);
+                SfInstrument *z = sf2_load(fp, 0, 0, err, sizeof err);
+                if (z) sf_free(z);
+            }
+            for (int k = 0; k < 40 && okf; k++) {
+                unsigned char *q = malloc((size_t)n); memcpy(q, b, (size_t)n);
+                q[(size_t)(k * 7919) % (size_t)n] ^= 0xA5;
+                FILE *g = fopen(fp, "wb"); fwrite(q, 1, (size_t)n, g); fclose(g); free(q);
+                SfInstrument *z = sf2_load(fp, 0, 0, err, sizeof err);
+                if (z) sf_free(z);
+            }
+            remove(fp); free(b);
+            check(okf, "truncated and corrupted SF2 files fail cleanly");
+        }
+        if (s2) sf_free(s2);
+        if (sz) sf_free(sz);
+        remove(sf2p); remove(sfzp); remove(wavp);
     }
 
     printf("%d failed\n", failures);

@@ -517,6 +517,16 @@ installed: `~/.clap`, `~/.vst3`, `/usr/lib/clap` and `/usr/lib/vst3` on Linux; `
   shows **(missing)** and the setting is kept; opening such a song says so on the status line.
   **All notes off** is sent on stop, on a jump or loop wrap, when the setting changes, and when the
   song closes, so no note hangs.
+- **SoundFont / SFZ:** a track can also play an SF2 or SFZ file. The track's instrument menu has
+  **SoundFont / SFZ...**; pick an SF2 and then a bank/program preset, or an SFZ. The header shows
+  **SF2: preset** or **SFZ: file**, and the file is saved with the project (relative when it is
+  beside the song). Note clips, the piano roll, pads, live keys, MIDI input, export and stems all
+  play it. Missing files keep the setting and leave the track silent. The SF2 reader supports key
+  and velocity zones, root/tune/scale, sample loops, envelopes, pan/level, choke groups and stereo
+  links; its filter, modulation envelope and LFO generators are ignored. The SFZ reader covers
+  region/group/global, key and velocity ranges, tuning, volume/pan, loop modes and points, offset,
+  amplitude envelope, group/off_by and default_path; unknown opcodes are counted and named in the
+  status line. Samples are decoded with libsndfile (WAV, FLAC, OGG).
 - **In one step, from anywhere:** the Plugins page's **Use** list, a track's
   right-click menu, and the **Instrument sound** row in the Inspector all offer **Library sound**,
   **Synth**, and every instrument plugin found. Choosing one is one undoable step; **Use the library
@@ -792,5 +802,5 @@ A song holds up to 64 tracks, and far more sounds, clips and notes than a song n
 sounds, 262,144 clips, about a million notes). It records one microphone at a time. Recording notes from the keyboard into a clip needs an instrument sound chosen,
 even when a plugin plays the track. Plugins are found and run inside tinydaw itself, so one that crashes
 takes tinydaw with it. A clip that spans a tempo change gets one time-stretch ratio for the whole clip, not a true
-per-segment warp. The drum patterns are approximations of each style, meant as a starting point,
+per-segment warp. SF2 filter, modulation-envelope and LFO generators are ignored in this version. The drum patterns are approximations of each style, meant as a starting point,
 and the Singer sounds synthetic.

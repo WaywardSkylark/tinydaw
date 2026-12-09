@@ -76,6 +76,24 @@ way they are.
   clip, notes/automation/loop/playhead, first BPM, removing a change, undo bytes, and the setting
   saved with the program settings.
 
+### 2026-12-09: SoundFont 2 and SFZ instruments (0.13 phase 4)
+
+- New `src/sf2.c`, `src/sfz.c`, `src/sf.c`, `src/sf_instrument.c`: our own bounds-checked readers
+  and a 64-voice pool. Loaded/decoded on the main thread and swapped under LOCK; the audio callback
+  only reads the immutable instrument and renders voices.
+- SF2: RIFF/sfbk, INFO ignored, sdta smpl/sm24, pdta phdr/pbag/pmod/pgen/inst/ibag/imod/igen/shdr;
+  preset bank/program, key/vel zones, global zones, sampleID, root override, coarse/fine tune,
+  scale, sampleModes, offsets, attenuation, pan, volume envelope, exclusive class and stereo links.
+  Filter/mod-env/LFO generators are ignored and the manual says so.
+- SFZ: region/group/global/control, sample, key/vel ranges, key centre, tune/transpose, volume,
+  pan, loop_mode/points, offset, ampeg, group/off_by, default_path; WAV/FLAC/OGG through
+  libsndfile; unknown opcodes counted.
+- Track instrument menu adds SoundFont / SFZ..., with an SF2 preset picker; header `SF2: ...` /
+  `SFZ: ...`; saved path + bank/program; missing files keep the setting and are silent; note clips,
+  piano roll, pads, live keys/MIDI, export and stems share the mixer path.
+- Tests build tiny SF2 and SFZ/WAV fixtures, check presets/zones/root/pitch/loops/release/choke/
+  stereo/velocity, project save/load, missing file and truncation/corruption fuzzing. 3x selftest.
+
 ## 0.12.0 (released 2026-12-07)
 
 ### 2026-12-07: Pads dock, Use wording, track menu, session start, examples

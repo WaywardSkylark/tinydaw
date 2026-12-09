@@ -87,7 +87,11 @@ void roll_quiet(void)
         int ref = roll_plugin_track < P.ntracks ? P.tracks[roll_plugin_track].instrument - 1 : -1;
         PlugInst *pi = ref >= 0 ? mixer_plugin(MX, ref) : NULL;
         if (pi) plug_note_ui(pi, roll_voice, 0, 0);
-    } else if (roll_sf_track >= 0) sf_live_note(MX, &P, roll_sf_track, roll_voice, 0, 0);
+    } else if (roll_sf_track >= 0) {
+        LOCK();
+        sf_live_note(MX, &P, roll_sf_track, roll_voice, 0, 0);
+        UNLOCK();
+    }
     else if (roll_synth_track >= 0) synth_live_note(MX, &P, roll_synth_track, roll_voice, 0, 0);
     else voice_stop(&P, -1, 1000 + roll_voice);
     if (roll_midi_track >= 0 && roll_midi_track < P.ntracks && P.tracks[roll_midi_track].midi_out[0] &&

@@ -25,6 +25,13 @@
 #define dir_writable(p) (access((p), W_OK) == 0)
 #endif
 
+/* A full path, not one relative to the song: /x, \\x or C:\x (and C:/x). */
+static inline int path_is_absolute(const char *p)
+{
+    return p && (p[0] == '/' || p[0] == '\\' ||
+                 (((p[0] | 32) >= 'a' && (p[0] | 32) <= 'z') && p[1] == ':'));
+}
+
 /* The part of a path after the last separator. */
 static inline const char *path_base(const char *path)
 {

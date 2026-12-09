@@ -119,19 +119,19 @@ SfInstrument *sf2_load(const char *path, int want_bank, int want_prog, char *err
     for (int i = 0; i < nsh; i++) {           /* sample data: 16 bit signed, mono, nominal 44.1 kHz */
         const unsigned char *h = shdr.p + (size_t)i * 46;
         uint32_t st = u32(h + 20), en = u32(h + 24), ls = u32(h + 28), le = u32(h + 32);
-        if (st > en || en > smpl.n / 2 || ls > le || le > en - st) { snprintf(err, errn, "sample %d out of bounds", i); goto bad; }
+        if (st > en || en > smpl.n / 2) { snprintf(err, errn, "sample %d out of bounds", i); goto bad; }
         long n = (long)(en - st);
         s->samples[i].frames = n;
         s->samples[i].channels = 1;
-        s->samples[i].rate = 44100;
+        uint32_t rate = u32(h + 36);
+        s->samples[i].rate = rate >= 400 && rate <= 384000 ? (int)rate : 44100;
         s->samples[i].data = malloc((size_t)n * sizeof(float));
         if (!s->samples[i].data) { snprintf(err, errn, "out of memory"); goto bad; }
         for (long k = 0; k < n; k++) {
             long src = (long)st + k;
             int32_t v = s16(smpl.p + 2 * src);
-            if (sm24.p && (size_t)(3 * src + 2) < sm24.n) {  /* sm24 holds the low byte after each 16-bit pair */
-                v = (int16_t)v << 8 | sm24.p[3 * src];
-            } else v <<= 8;
+            if (sm24.p && (size_t)src < sm24.n) v = v * 256 + sm24.p[src];   /* sm24: one low byte per sample */
+            else v *= 256;
             s->samples[i].data[k] = (float)(v / 8388608.0);
         }
         (void)ls; (void)le;
@@ -193,6 +193,20 @@ SfInstrument *sf2_load(const char *path, int want_bank, int want_prog, char *err
                 q.hikey = gs_has(&c, 43) ? ((gs_get(&c, 43, 0) >> 8) & 127) : 127;
                 q.lovel = gs_has(&c, 44) ? (gs_get(&c, 44, 0) & 127) : 0;
                 q.hivel = gs_has(&c, 44) ? ((gs_get(&c, 44, 0) >> 8) & 127) : 127;
+                for (int lv = 0; lv < 2; lv++) {     /* the preset's ranges narrow the instrument's */
+                    const GS *pr = lv ? &g : &pg;
+                    if (gs_has(pr, 43)) {
+                        int lo = gs_get(pr, 43, 0) & 127, hi = (gs_get(pr, 43, 0) >> 8) & 127;
+                        if (lo > q.lokey) q.lokey = lo;
+                        if (hi < q.hikey) q.hikey = hi;
+                    }
+                    if (gs_has(pr, 44)) {
+                        int lo = gs_get(pr, 44, 0) & 127, hi = (gs_get(pr, 44, 0) >> 8) & 127;
+                        if (lo > q.lovel) q.lovel = lo;
+                        if (hi < q.hivel) q.hivel = hi;
+                    }
+                }
+                if (q.lokey > q.hikey || q.lovel > q.hivel) continue;
                 const unsigned char *sh = shdr.p + (size_t)si * 46;
                 long base_start = (long)u32(sh + 20), base_end = (long)u32(sh + 24);
                 long base_ls = (long)u32(sh + 28), base_le = (long)u32(sh + 32);
@@ -200,10 +214,10 @@ SfInstrument *sf2_load(const char *path, int want_bank, int want_prog, char *err
                 long add_e = gs_get(&c, 1, 0) + 32768L * gs_get(&c, 12, 0);
                 long add_ls = gs_get(&c, 2, 0) + 32768L * gs_get(&c, 45, 0);
                 long add_le = gs_get(&c, 3, 0) + 32768L * gs_get(&c, 50, 0);
-                q.start = base_start + add_s;
-                q.end = base_end + add_e;
-                q.loop_start = base_ls + add_ls;
-                q.loop_end = base_le + add_le;
+                q.start = add_s;                     /* relative to the decoded sample, which begins at base_start */
+                q.end = base_end - base_start + add_e;
+                q.loop_start = base_ls - base_start + add_ls;
+                q.loop_end = base_le - base_start + add_le;
                 long nfr = s->samples[si].frames;
                 if (q.start < 0) q.start = 0;
                 if (q.end > nfr) q.end = nfr;
@@ -212,12 +226,13 @@ SfInstrument *sf2_load(const char *path, int want_bank, int want_prog, char *err
                 if (q.loop_end > q.end) q.loop_end = q.end;
                 if (q.loop_end <= q.loop_start) q.loop_start = q.loop_end = 0;
                 q.root = gs_has(&c, 58) ? gs_get(&c, 58, 60) : (int)sh[40];
-                q.tune = gs_get(&c, 59, 0) * 100.0 + gs_get(&c, 60, 0);
+                q.tune = gs_get(&c, 59, 0) * 100.0 + gs_get(&c, 60, 0) + (signed char)sh[41];   /* + pitchCorrection */
                 q.scale = gs_get(&c, 56, 100);
                 q.gain = cb_gain(gs_get(&c, 48, 0));
                 q.pan = gs_get(&c, 17, 0) / 500.0;
                 q.pan = q.pan < -1 ? -1 : q.pan > 1 ? 1 : q.pan;
                 q.loop = gs_get(&c, 54, 0);
+                if (q.loop == 2) q.loop = 0;         /* 2 is 'unused': no loop */
                 q.one_shot = q.loop == 0;
                 q.group = gs_get(&c, 57, 0);
                 q.attack = tc_sec(gs_get(&c, 34, -12000));
@@ -228,7 +243,11 @@ SfInstrument *sf2_load(const char *path, int want_bank, int want_prog, char *err
                 if (q.release < 0.005) q.release = 0.005;
                 int type = u16(sh + 44);
                 int link = (int)u16(sh + 42);
-                if ((type & 0x0C) && link >= 0 && link < nsh && link != si) q.sample_r = link;
+                if ((type & 0x0C) && link >= 0 && link < nsh && link != si) {
+                    int own = 0;                     /* most files give each side its own panned zone */
+                    for (int z2 = 0; z2 < iz[ins].n && !own; z2++) own = gs_get(&iz[ins].z[z2], 53, -1) == link;
+                    if (!own) q.sample_r = link;
+                }
                 s->zones[nz++] = q;
             }
         }

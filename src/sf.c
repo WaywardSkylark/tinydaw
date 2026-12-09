@@ -59,7 +59,12 @@ void sf_track_init(SfTrack *t) { memset(t, 0, sizeof *t); t->next = -1; }
 
 void sf_track_clear(SfTrack *t)
 {
-    for (int i = 0; i < SF_VOICES; i++) t->v[i].active = 0;
+    for (int i = 0; i < SF_VOICES; i++)          /* a stop or a jump: a 10 ms fade, not a click */
+        if (t->v[i].active) {
+            t->v[i].released = 1;
+            t->v[i].loop = t->v[i].loop == 1 ? 1 : 0;
+            if (t->v[i].release > 0.01) t->v[i].release = 0.01;
+        }
     t->tail_on = 0;
     t->nev = 0;
     t->next = -1;

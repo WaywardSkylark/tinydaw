@@ -147,7 +147,7 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
             const char *dir = path_dirname(path);
             const char *sp = tr->sf_path;
             size_t dl = dir ? strlen(dir) : 0;
-            if (dl && !strncmp(sp, dir, dl) && sp[dl] == '/') sp += dl + 1;
+            if (dl && !strncmp(sp, dir, dl) && sp[dl] && strchr(PATH_SEPS, sp[dl])) sp += dl + 1;   /* beside the song: relative */
             fprintf(f, "tracksf %d %d %d %s\n", tr->sf_kind, tr->sf_bank, tr->sf_program, sp);
         }
         if (tr->synth) {                            /* its own built-in Synth, right after the track */
@@ -612,7 +612,7 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
             int kind = 0, bank = 0, prog = 0;
             const char *nm = rest_after(line, 4);
             if (sscanf(line, "tracksf %d %d %d", &kind, &bank, &prog) == 3 && nm && nm[0]) {
-                if (nm[0] == '/') snprintf(t->sf_path, sizeof t->sf_path, "%s", nm);
+                if (path_is_absolute(nm)) snprintf(t->sf_path, sizeof t->sf_path, "%s", nm);
                 else {
                     const char *dir = path_dirname(path);
                     snprintf(t->sf_path, sizeof t->sf_path, "%s/%s", dir ? dir : ".", nm);

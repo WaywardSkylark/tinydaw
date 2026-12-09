@@ -448,7 +448,7 @@ void pad_hit(int pad, int vel, int down)
                 midi_out_note(P.tracks[t].midi_out, P.tracks[t].midi_ch ? P.tracks[t].midi_ch : 1,
                               pd->note, vel, 1, 0);
             if (P.tracks[t].synth) synth_live_note(MX, &P, t, pd->note, vel / 127.0f, 1);
-            else if (P.tracks[t].sf) sf_live_note(MX, &P, t, pd->note, vel / 127.0f, 1);
+            else if (P.tracks[t].sf) { LOCK(); sf_live_note(MX, &P, t, pd->note, vel / 127.0f, 1); UNLOCK(); }
             else if (P.tracks[t].instrument > 0) {
                 PlugInst *pi = mixer_plugin(MX, P.tracks[t].instrument - 1);
                 if (pi) plug_note_ui(pi, pd->note, vel / 127.0f, 1);
@@ -461,7 +461,7 @@ void pad_hit(int pad, int vel, int down)
                 midi_out_note(P.tracks[t].midi_out, P.tracks[t].midi_ch ? P.tracks[t].midi_ch : 1,
                               pd->note, 0, 0, 0);
             if (P.tracks[t].synth) synth_live_note(MX, &P, t, pd->note, 0, 0);
-            else if (P.tracks[t].sf) sf_live_note(MX, &P, t, pd->note, 0, 0);
+            else if (P.tracks[t].sf) { LOCK(); sf_live_note(MX, &P, t, pd->note, 0, 0); UNLOCK(); }
             else if (P.tracks[t].instrument > 0) {
                 PlugInst *pi = mixer_plugin(MX, P.tracks[t].instrument - 1);
                 if (pi) plug_note_ui(pi, pd->note, 0, 0);
@@ -531,7 +531,9 @@ void inst_note(int note, int vel, int down)
     }
     int sft = P.inst_track;
     if (sft >= 0 && sft < P.ntracks && P.tracks[sft].sf) {
+        LOCK();                                 /* the voices are the audio thread's */
         sf_live_note(MX, &P, sft, note, vel / 127.0f, down);
+        UNLOCK();
         if (down) rec_push_vel(-1, note, 1, vel); else rec_push(-1, note, 0);
         return;
     }

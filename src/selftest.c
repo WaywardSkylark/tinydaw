@@ -372,9 +372,12 @@ static TestBuf tb_list(const char *type, TestBuf *data)
     free(all.p);
     return out;
 }
-static int test_sf2_write(const char *path)
+/* `lead` silent frames come first in the sample data, so the sample starts there (as in any real
+ * SoundFont with more than one sample): positions in shdr are absolute. */
+static int test_sf2_write_at(const char *path, int lead)
 {
     TestBuf smpl = {0};
+    for (int i = 0; i < lead; i++) tb_u16(&smpl, 0);
     for (int i = 0; i < 1000; i++) tb_u16(&smpl, (unsigned)(int)(12000 * sin(2 * 3.141592653589793 * 440 * i / 44100)));
     TestBuf sd = {0}, smplc = {0}, pdta = {0}, phdr = {0}, pbag = {0}, pgen = {0}, inst = {0}, ibag = {0}, igen = {0}, shdr = {0};
     tb_chunk(&smplc, "smpl", &smpl);
@@ -396,7 +399,8 @@ static int test_sf2_write(const char *path)
     tb_u16(&igen, 53); tb_u16(&igen, 0);
     tb_u16(&igen, 54); tb_u16(&igen, 1);                 /* loop continuously too */
     tb_u16(&igen, 0); tb_u16(&igen, 0);
-    tb_name(&shdr, "Sine"); tb_u32(&shdr, 0); tb_u32(&shdr, 1000); tb_u32(&shdr, 100); tb_u32(&shdr, 900);
+    tb_name(&shdr, "Sine"); tb_u32(&shdr, (unsigned)lead); tb_u32(&shdr, (unsigned)lead + 1000);
+    tb_u32(&shdr, (unsigned)lead + 100); tb_u32(&shdr, (unsigned)lead + 900);
     tb_u32(&shdr, 44100); { unsigned char r = 60, c = 0; tb_put(&shdr, &r, 1); tb_put(&shdr, &c, 1); } tb_u16(&shdr, 0); tb_u16(&shdr, 1);
     tb_name(&shdr, "EOS"); tb_zero(&shdr, 13);
     tb_chunk(&pdta, "phdr", &phdr); tb_chunk(&pdta, "pbag", &pbag); tb_chunk(&pdta, "pmod", &sd);
@@ -411,6 +415,7 @@ static int test_sf2_write(const char *path)
     free(igen.p); free(shdr.p); free(pdta.p); free(pdl.p); free(body.p); free(file.p);
     return ok;
 }
+static int test_sf2_write(const char *path) { return test_sf2_write_at(path, 0); }
 static int test_wav_write(const char *path, int channels)
 {
     FILE *f = fopen(path, "wb");
@@ -9476,6 +9481,25 @@ int selftest(void)
             sf_track_render(&pz2, pc, 4096, 1);
             int z72 = zero_cross_count(pc, 4096);
             check(z48 > 0 && abs(z72 - 2 * z48) < z48 / 4, "SF2 applies the root key and sample rate to pitch");
+            {   /* a sample that starts partway into the sample data, as every sample but the first does */
+                const char *sfo = tmpf("tinydaw-test-offset.sf2");
+                char e2[240];
+                SfInstrument *so = test_sf2_write_at(sfo, 1000) ? sf2_load(sfo, 0, 0, e2, sizeof e2) : NULL;
+                int zones_ok = so && so->nzones == 2 && so->zones[0].start == 0 && so->zones[0].end == 1000 &&
+                               so->zones[0].loop_start == 100 && so->zones[0].loop_end == 900;
+                int zo = 0;
+                if (so) {
+                    SfTrack po; sf_track_init(&po);
+                    float pd[4096 * 2] = {0};
+                    sf_track_note(&po, so, 48, 100, 1);
+                    sf_track_render(&po, pd, 4096, 1);
+                    zo = zero_cross_count(pd, 4096);
+                }
+                check(zones_ok && abs(zo - z48) <= 2,
+                      "an SF2 sample that doesn't start at the beginning of the data loads and plays the same");
+                sf_free(so);
+                remove(sfo);
+            }
             Project *MT = malloc(sizeof *MT);
             project_init(MT);
             MT->tracks[0].sf = s2;
@@ -9522,10 +9546,9 @@ int selftest(void)
         project_init(T);
         T->tracks[0].sf_path[0] = 0;
         if (s2) {
-            char sf2abs[1200];
-            if (sf2p[0] == '/') snprintf(sf2abs, sizeof sf2abs, "%s", sf2p);
-            else { char cwd[1024]; getcwd(cwd, sizeof cwd); snprintf(sf2abs, sizeof sf2abs, "%s/%s", cwd, sf2p); }
-            snprintf(T->tracks[0].sf_path, sizeof T->tracks[0].sf_path, "%s", sf2abs);
+            char cwd[512] = "";
+            if (!path_is_absolute(sf2p) && !getcwd(cwd, sizeof cwd)) cwd[0] = 0;
+            snprintf(T->tracks[0].sf_path, sizeof T->tracks[0].sf_path, "%.500s%s%.500s", cwd, cwd[0] ? "/" : "", sf2p);
             T->tracks[0].sf_kind = 1;
             T->tracks[0].sf_bank = 0;
             T->tracks[0].sf_program = 0;
@@ -9538,6 +9561,9 @@ int selftest(void)
                         check(ld && strstr(U->tracks[0].sf_path, "tinydaw-test.sf2") && U->tracks[0].sf_kind == 1 &&
                       U->tracks[0].sf_bank == 0 && U->tracks[0].sf_program == 0 && U->tracks[0].sf,
                   "an SF2 track saves its path and preset and reloads");
+            check(path_is_absolute("C:\\SoundFonts\\a.sf2") && path_is_absolute("d:/x.sf2") && path_is_absolute("/x.sf2") &&
+                      !path_is_absolute("sounds/a.sf2") && !path_is_absolute("a.sf2"),
+                  "a Windows drive path counts as a full path, so it isn't joined to the song's folder");
             if (ld) project_free(U);
             free(U);
             remove(ppath);
@@ -9554,7 +9580,7 @@ int selftest(void)
             FILE *f = fopen(sf2p, "rb");
             fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
             unsigned char *b = malloc((size_t)n); fread(b, 1, (size_t)n, f); fclose(f);
-            char fp[1200]; snprintf(fp, sizeof fp, "%s.fuzz", sf2p);
+            char fp[1300]; snprintf(fp, sizeof fp, "%.1200s.fuzz", sf2p);
             int okf = 1;
             for (int k = 0; k < 40 && okf; k++) {
                 long cut = (long)((double)n * (k + 1) / 42);

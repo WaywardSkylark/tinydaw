@@ -163,9 +163,15 @@ static int run_espeak(const char *voice, int speed, int pitch, const char *txt, 
     char sp[16], pt[16];
     snprintf(sp, sizeof sp, "%d", speed);
     snprintf(pt, sizeof pt, "%d", pitch);
-    char *argv[] = {espeak_exe, "-v", (char *)voice, "-s", sp, "-z", "-b", "1", "-w", (char *)wav, "-f", (char *)txt,
-                    "-p", pt, "-P", "0", NULL};   /* with a pitch: one steady pitch */
-    if (pitch < 0) argv[12] = NULL;
+    char *argv[20];
+    int k = 0;
+    argv[k++] = espeak_exe; argv[k++] = "-v"; argv[k++] = (char *)voice;
+    argv[k++] = "-s"; argv[k++] = sp; argv[k++] = "-z"; argv[k++] = "-b"; argv[k++] = "1";
+    argv[k++] = "-D";                           /* deterministic noise: the same song exports the same */
+    argv[k++] = "-w"; argv[k++] = (char *)wav; argv[k++] = "-f"; argv[k++] = (char *)txt;
+    if (pitch >= 0) { argv[k++] = "-p"; argv[k++] = pt; }   /* one steady pitch */
+    argv[k++] = "-P"; argv[k++] = "0";
+    argv[k] = NULL;
     posix_spawn_file_actions_t fa;
     posix_spawn_file_actions_init(&fa);
     posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);

@@ -7731,6 +7731,66 @@ int selftest(void)
         if (loaded) project_free(U);
         free(U);
         remove(tp);
+
+#ifndef _WIN32
+        /* ---- Plugins: a protected plugin stays armed across loop wraps. The callback is always the
+         * device's 512-frame buffer; the loop-split chunks inside it must not look like a device-buffer
+         * change (which would re-arm the host, flutter its latency and silence a block). */
+        {
+            new_project();
+            GenParams ltg = {WAVE_SINE, 69, 4.0, 0.5, 5, 50, 440};
+            int lsnd = sample_generate(&P, &ltg);
+            const long loop_len = 12345;                 /* not a multiple of 512 (or 256) frames */
+            clip_add(lsnd, 0, 0, 0, loop_len);
+            LOCK();
+            int lref = plugref_add(&P, "org.tinydaw.protected-gain", "tinydaw protected gain");
+            if (lref >= 0) P.plugs[lref].protected = 1;
+            P.tracks[0].rack.fx[0] = (RackFx){FXR_PLUGIN, 1, {(float)lref}};
+            P.tracks[0].rack.n = 1;
+            UNLOCK();
+            frame();
+            PlugInst *lpi = mixer_plugin(MX, lref);
+            enum { LCB = 520, LFRAMES = 512 };            /* 520 x 512 / 12345 = 21 loop wraps */
+            float lb[LFRAMES * 2];
+            int lwas_paused = !dev || SDL_GetAudioDeviceStatus(dev) == SDL_AUDIO_PAUSED;
+            if (dev) SDL_PauseAudioDevice(dev, 1);
+            int lwraps = 0, lrearms = 0, lblocks = 0, llat = -1, llat_ok = 1;
+            int lmeasured = 0, lnonzero = 0;
+            double lenergy = 0;
+            LOCK();
+            P.loop = 1;
+            P.loop_start = 0;
+            P.loop_end = loop_len;
+            P.playhead = 0;
+            P.playing = 1;
+            countin_left = 0;
+            for (int k = 0; k < LCB; k++) {
+                long before = P.playhead;
+                audio_cb(NULL, (Uint8 *)lb, LFRAMES * 2 * (int)sizeof(float));
+                if (P.playhead < before) lwraps++;       /* the loop went round */
+                if (k == 4) llat = plug_latency(lpi);    /* after the host's startup silence */
+                if (k >= 4) {
+                    if (plug_latency(lpi) != llat) llat_ok = 0;
+                    double e = 0;
+                    for (int i = 0; i < LFRAMES * 2; i++) e += (double)lb[i] * lb[i];
+                    lenergy += e;
+                    lnonzero += e > 1e-12;
+                    lmeasured++;
+                }
+            }
+            lrearms = plug_rearms(lpi);
+            lblocks = plug_rearm_blocks(lpi);
+            P.playing = 0;
+            P.loop = 0;
+            UNLOCK();
+            if (dev && !lwas_paused) SDL_PauseAudioDevice(dev, 0);
+            printf("  (protected loop rearm: %d wraps, rearms %d, rearm blocks %d, latency %d)\n",
+                   lwraps, lrearms, lblocks, llat < 0 ? 0 : llat);
+            check(lpi && plug_is_protected(lpi) && lrearms == 0 && lblocks == 0 && llat_ok && llat >= 0 &&
+                      lwraps >= 20 && lmeasured > 0 && lnonzero * 5 >= lmeasured * 4 && lenergy > 1e-6,
+                  "loop wraps don't re-arm a protected plugin (the callback stays the device buffer)");
+        }
+#endif
     }
     new_project();
     frame();

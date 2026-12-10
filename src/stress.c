@@ -148,9 +148,13 @@ ready:
     printf("stress: saved and opened again: %s; exported: %s (%s)\n", reopened == 0 ? "yes" : "no", exported == 0 ? "yes" : "no", msg);
     for (int k = 0; k < 6; k++) frame();
     remove(path);
-    long missed = 0;
-    for (int r = 0; r < P.nplugs; r++) missed += plug_underruns(mixer_plugin(MX, r));
-    if (missed) printf("stress: protected missed blocks: %ld\n", missed);
+    long missed = 0, rearms = 0, rearm_blocks = 0;
+    for (int r = 0; r < P.nplugs; r++) {
+        missed += plug_underruns(mixer_plugin(MX, r));
+        rearms += plug_rearms(mixer_plugin(MX, r));
+        rearm_blocks += plug_rearm_blocks(mixer_plugin(MX, r));
+    }
+    printf("stress: protected missed blocks: %ld, re-arms: %ld (%ld silent blocks)\n", missed, rearms, rearm_blocks);
     Uint64 n = 0, p99 = 0, p999 = 0;
     for (int b = 0; b < 400; b++) {
         n += a.hist[b];

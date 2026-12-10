@@ -734,7 +734,7 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
             BeatSpec *b = &s.beat;
             ok = sscanf(line, "beat %d %lf %d %lf %lf %lf %lf %lf %lf %d", &b->steps, &b->swing, &b->swing8,
                         &b->kick_hz, &b->kick_decay, &b->snare_hz, &b->hat_decay, &b->open_decay, &b->volume,
-                        &s.mask) == 10;
+                        &s.mask) == 10 && b->steps >= 1 && b->steps <= 64;
             s.has_beat = ok;
         } else if (in_sample && !strcmp(word, "synth")) {
             SynthSound *y = &s.syn;
@@ -755,13 +755,14 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
             VocalSpec *v = &s.voc;
             if (v->nnotes < VOCAL_NOTES) {
                 VocalNote *nt = &v->notes[v->nnotes];
-                ok = sscanf(line, "vnote %d %lf %lf", &nt->note, &nt->start, &nt->len) == 3 && nt->len > 0;
+                ok = sscanf(line, "vnote %d %lf %lf", &nt->note, &nt->start, &nt->len) == 3 && nt->start >= 0 &&
+                     nt->start < 1e9 && nt->len > 0 && nt->len < 1e9 && nt->note >= 0 && nt->note < 128;
                 if (ok) v->nnotes++;
             }
         } else if (in_sample && !strcmp(word, "vbend")) {
             VocalSpec *v = &s.voc;
             float b, st;
-            ok = sscanf(line, "vbend %f %f", &b, &st) == 2;
+            ok = sscanf(line, "vbend %f %f", &b, &st) == 2 && isfinite(b) && b >= -1e6 && b < 1e9 && isfinite(st);
             if (ok && v->nbend < VOCAL_BENDS && (!v->nbend || b >= v->bend_beat[v->nbend - 1])) {
                 v->bend_beat[v->nbend] = b;
                 v->bend_semis[v->nbend++] = st < -24 ? -24 : st > 24 ? 24 : st;
@@ -854,7 +855,8 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
             if (ok && p->nbends < MAX_BENDS) p->bends[p->nbends++] = b;
         } else if (!strcmp(word, "bpt")) {
             float at, st;
-            ok = sscanf(line, "bpt %f %f", &at, &st) == 2 && p->nbends > 0 && at >= 0 && at < 1e6 && st >= -48 && st <= 48;
+            ok = sscanf(line, "bpt %f %f", &at, &st) == 2 && p->nbends > 0 && isfinite(at) && isfinite(st) &&
+                 at >= 0 && at < 1e6 && st >= -48 && st <= 48;
             Bend *b = ok ? &p->bends[p->nbends - 1] : NULL;
             if (b && b->n < BEND_POINTS && (b->n == 0 || at >= b->at[b->n - 1])) {
                 b->at[b->n] = at;

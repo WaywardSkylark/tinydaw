@@ -759,7 +759,7 @@ card also has a visible **Open** button (clicking the card works too).
 |---|---|
 | House: Late Train | 124 BPM, A minor. Four-on-the-floor patterns (intro, groove, build, drop) with ghost hats that come and go, an off-beat live-Synth bass and accented piano stabs with a tempo-synced filter LFO, a pad, a live-Synth pluck with a slow stereo pan answering the hook, and Lumi singing "Late train" with slides and fall-offs |
 | Hip-hop: Rooftop Static | 90 BPM, C minor (Cm9, Abmaj7, Fm9, G7). Swung boom-bap with ghost notes, a sampled electric piano (the Tiny Electric SoundFont preset) and upright bass (SFZ) written from the chords, a flute answering in the hook with scoops, Kai singing the hook, drop-out fills, and the beat winding down like a tape stopping |
-| Experimental: Tidal Clockwork | 108 BPM in 19-TET. Clockwork in 5/4, a tide in 7/8, a waltz in 6/8, then home in 4/4, and the key moving from D Dorian to F# Lydian and back. Sampled glass bells arpeggiated up and down from the chords, a live-Synth shimmer pad with two slow LFOs, a flute line with vibrato, ticking percussion that bends down as it runs out, and wind rising in pitch |
+| Experimental: Tidal Clockwork | 108 BPM in 19-TET. Clockwork in 5/4, a tide in 7/8, a waltz in 6/8, then home in 4/4, and the key moving from D Dorian to F# Lydian and back. Sampled glass bells arpeggiated up and down from the chords, a live-Synth shimmer pad with two slow LFOs, a flute line with vibrato, ticking percussion that bends down as it runs out, and wind rising in pitch. The 19-TET is deliberate: the bell, pad and lead note parts are retuned through it, while the drone and wind are fixed-pitch 12-TET layers under them |
 | Breakcore: Static Bloom | A half-time intro at 86 BPM, then 172 with chopped two-bar break patterns and rising stutter rolls, four bars of 7/8, and a faster run at 186. A live-Synth shimmer pad with a tempo-synced filter LFO, a live wobble reese, a sampled bell, a robot voice leaping an octave, and the Loud master |
 | Rock: Paper Lanterns | 140 BPM, D major, and the last chorus a step up in E. Doubled live-Synth crunch guitars, palm-muted in the verse, a sampled picked bass written from the chords, a live-Synth lead with vibrato fade, tom fills into each section, and Aria singing the chorus |
 | Trap: Midnight Hollow | 140 BPM, F minor, half-time. Two-bar drum patterns with hat bursts, triplet and thirty-second rolls, a live 808 whose mod envelope drops its pitch, the Tiny Bell SoundFont preset, an intro opening under a filter, and a talkbox tag that scoops and falls |
@@ -783,7 +783,7 @@ fills written by Create > Parts, from the command line (`--part`, `--fills`). Ea
 Several remastered songs play a part on a **live Synth** track (its patch, LFOs and mod envelope
 are in the song), and several use the small instrument set in `examples/sounds/`: three SFZ
 instruments (electric piano, bell, plucked bass) and one SoundFont with two presets. The folder is
-about 2.3 MB and travels with the Windows zip; the songs need nothing installed. Ambient is in
+about 2.65 MB and travels with the Windows zip; the songs need nothing installed. Ambient is in
 5-limit just intonation and Experimental's lines are written for 19-TET; the others stay in
 12-TET. `examples/make_examples.py` writes the songs and `examples/sounds/`; the `--part` and
 `--fills` calls fill the chord-derived parts before saving.

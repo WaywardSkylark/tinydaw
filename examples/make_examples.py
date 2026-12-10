@@ -12,6 +12,12 @@ usage: python3 -I examples/make_examples.py        (then: ./tinydaw examples/<so
 import math
 import os
 import re
+import struct
+import wave
+try:
+    import numpy as np
+except Exception:  # the generator also runs without it, just slower
+    np = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -47,6 +53,7 @@ class Song:
         self.fx = dict(div=4, fb=0.35, tone=0.5, dlevel=0.8, ping=0, size=0.6, damp=0.4, rlevel=0.8,
                        sc=-1, release=180, bend=2)
         self.loop = (0, 0, 0)
+        self.master = 0.8
         self.sections = []                          # (bar, bars, name): the arranger strip
         self.bf = round(60.0 / bpm * RATE)          # frames per beat, as tinydaw rounds it
 
@@ -90,9 +97,12 @@ class Song:
 
     # ---- tracks and clips
     def track(self, name, vol=0.8, pan=0.0, filt=0, cutoff=1200, reso=0.2, eq=(0, 0, 0), drive=0.0, delay=0.0,
-              reverb=0.0, duck=0.0):
-        self.tracks.append(dict(name=name, vol=vol, pan=pan, filt=filt, cutoff=cutoff, reso=reso, eq=eq,
-                                drive=drive, delay=delay, reverb=reverb, duck=duck))
+              reverb=0.0, duck=0.0, synth=None, sf=None):
+        tr = dict(name=name, vol=vol, pan=pan, filt=filt, cutoff=cutoff, reso=reso, eq=eq,
+                  drive=drive, delay=delay, reverb=reverb, duck=duck)
+        if synth: tr["synth"] = synth
+        if sf: tr["sf"] = sf
+        self.tracks.append(tr)
         return len(self.tracks) - 1
 
     def clip(self, sample, track, at, beats=None, offset=0.0, gain=0.0, fade_in=0.0, fade_out=0.0):
@@ -114,13 +124,22 @@ class Song:
         t = lambda v: ("%.9g" % v)
         out = ["tinydaw-project 1", "saved-by tinydaw %s (examples/make_examples.py)" % VERSION,
                "title %s" % self.title,
-               "rate %d" % RATE, "bpm %s" % t(self.bpm), "a4 %s" % t(self.a4), "master 0.8",
+               "rate %d" % RATE, "bpm %s" % t(self.bpm), "a4 %s" % t(self.a4), "master %s" % t(self.master),
                "loop %d %d %d" % self.loop, "playhead 0", "instrument -1 60 0"]
         f = self.fx
         out.append("fx %d %s %s %s %d %s %s %s %d %s %s" % (f["div"], t(f["fb"]), t(f["tone"]), t(f["dlevel"]),
                    f["ping"], t(f["size"]), t(f["damp"]), t(f["rlevel"]), f["sc"], t(f["release"]), t(f["bend"])))
         for tr in self.tracks:
             out.append("track %s 0 0 %s" % (t(tr["vol"]), tr["name"]))
+            if tr.get("sf"):
+                sf = tr["sf"]
+                out.append("tracksf %d %d %d %s" % (sf.get("kind", 2), sf.get("bank", 0), sf.get("program", 0),
+                                                    sf["path"]))
+            if tr.get("synth"):
+                y = tr["synth"]
+                out.append("tracksynth %d %s %s %s %s" % (y["note"], t(y["seconds"]), t(y["volume"]), t(self.a4),
+                                                           " ".join(t(x) for x in y["macros"])))
+                out.append("trackpatch" + patch_text(y["patch"]))
             out.append("trackfx %s %d %s %s %s %s %s %s %s %s %s" % (
                 t(tr["pan"]), tr["filt"], t(tr["cutoff"]), t(tr["reso"]), t(tr["eq"][0]), t(tr["eq"][1]),
                 t(tr["eq"][2]), t(tr["drive"]), t(tr["delay"]), t(tr["reverb"]), t(tr["duck"])))
@@ -147,7 +166,8 @@ class Song:
         for c in sorted(self.clips, key=lambda c: (c[2], c[1])):
             out.append("clip %d %d %d %d %d %s %d %d" % (c[0], c[1], c[2], c[3], c[4], t(c[5]), c[6], c[7]))
         for i, p in enumerate(self.pads[:16]):
-            out.append("pad %d %d %d %s 0 %d 0" % (i, p[0], p[1], t(p[2]), p[3]))
+            note = p[4] if len(p) > 4 else 60
+            out.append("pad %d %d %d %s 0 %d 0 %d %d" % (i, p[0], p[1], t(p[2]), p[3], p[1], note))
         with open(path, "w") as fh:
             fh.write("\n".join(out) + "\n")
         secs = max(c[2] + c[4] for c in self.clips) / RATE
@@ -181,6 +201,31 @@ PRESETS = load_presets()
 INT_FIELDS = ("wave", "noosc", "wave2", "voices", "bursts", "filter", "vowel", "vowel2")
 
 
+def patch_text(fields):
+    """The project's trackpatch text: integer fields plain, doubles 9 significant digits."""
+    ints = {"wave", "noosc", "wave2", "voices", "bursts", "filter", "vowel", "vowel2"}
+    out = []
+    for key in sorted(fields):
+        v = fields[key]
+        if v is None or v == 0:
+            continue
+        if key in ints or key.startswith("lfo") and key.endswith(("_target", "_shape", "_sync", "_div", "_retrig")) \
+                or key.startswith("mod_") and key in ("mod_target", "mod_bipolar"):
+            out.append(" %s=%d" % (key, int(v)))
+        else:
+            out.append(" %s=%.9g" % (key, v))
+    return "".join(out)
+
+
+def just_cents():
+    ratios = [1, 16 / 15, 9 / 8, 6 / 5, 5 / 4, 4 / 3, 45 / 32, 3 / 2, 8 / 5, 5 / 3, 9 / 5, 15 / 8]
+    return [1200 * math.log2(r) for r in ratios]
+
+
+def tet_cents(n):
+    return [i * 1200.0 / n for i in range(n)]
+
+
 def lufs_cutoff(hz):
     """A cutoff in Hz as an automation value (20 Hz .. 20 kHz, evenly by ear)."""
     return math.log(max(hz, 20) / 20) / math.log(1000)
@@ -194,7 +239,7 @@ class Song2(Song):
         self.num, self.den = num, den
         self.changes, self.notes, self.autos = [], [], []
         self.patterns = 0
-        self.dynamics = None
+        self.dynamics = (1, -18.0, 2.5, 15.0, 180.0, 3.0, 1, -2.5)
         self.instrument = (-1, 60, 0)
         self.drumpats = []
         self.key0, self.keychanges, self.harm = (0, 0), [], []
@@ -384,9 +429,17 @@ class Song2(Song):
             head.append("keychange %d %d %d" % kc)
         for h in sorted(self.harm):
             head.append("harmony %s %s %d %d %d" % (t(h[0]), t(h[1]), h[2], h[3], h[4]))
+        if hasattr(self, "tuning_scale"):
+            name, cents = self.tuning_scale
+            head.append("tuning %d %s" % (len(cents), name))
+            for i, c in enumerate(cents):
+                head.append("tuningcents %d %s" % (i, t(c)))
         if self.dynamics:
+            dyn = list(self.dynamics)
+            if dyn[6]:
+                dyn[7] = min(dyn[7], -2.5)
             head.append("dynamics %d %s %s %s %s %s %d %s" % tuple(
-                t(v) if isinstance(v, float) else v for v in self.dynamics))
+                t(v) if isinstance(v, float) else v for v in dyn))
         out, i = head, 0
         rest = [ln for ln in rest if not ln.startswith("clip ")]
         k = 0
@@ -457,6 +510,32 @@ class Song2(Song):
         with open(path, "w") as fh:
             fh.write("\n".join(out) + "\n")
 
+
+    # ---- remaster tools: a live Synth track, an SFZ/SF2 track, tunings
+    def live(self, sample, track, patch=None, lfo=None, mod=None, seconds=None, volume=None, macros=None):
+        """The track plays the built-in Synth (not the rendered sample); notes come from its note clips."""
+        src = self.samples[sample]
+        fields = dict(src.get("patch", {}))
+        fields.update(patch or {})
+        if lfo:
+            for i, L in enumerate(lfo[:2] if isinstance(lfo, (list, tuple)) else [lfo]):
+                for key, val in L.items():
+                    fields["lfo%d_%s" % (i + 1, key)] = val
+        if mod:
+            for key, val in mod.items():
+                fields["mod_" + key] = val
+        self.tracks[track]["synth"] = dict(patch=fields, note=src.get("note", 60),
+                                           seconds=seconds if seconds is not None else max(1.0, src.get("seconds", 1.0)),
+                                           volume=volume if volume is not None else src.get("volume", 0.8),
+                                           macros=tuple(macros if macros is not None else src.get("macros", (0.5,) * 5)))
+        return sample
+
+    def sf_instrument(self, track, path, kind=2, bank=0, program=0):
+        self.tracks[track]["sf"] = dict(path=path, kind=kind, bank=bank, program=program)
+        return path
+
+    def tuning(self, name, cents):
+        self.tuning_scale = (name, list(cents))
 
     def _layer_line(self, s):
         if "layers" not in s:
@@ -611,6 +690,12 @@ def house():
     s.key("A Minor")
     for bar in range(32):
         s.harmony(bar, ["Am7", "Fmaj7", "Cmaj7", "G6"][bar % 4])
+    # remaster: live synth stabs and pluck, a synced filter LFO and a slow stereo pan
+    s.live(stab, t_stab, lfo=dict(target=2, shape=1, sync=1, div=1, depth=700, retrigger=1))
+    s.live(pluck, t_lead, lfo=[dict(target=5, shape=0, rate=0.16, depth=0.55, fade=1.5)])
+    s.live(bass, t_bass, lfo=dict(target=2, shape=0, sync=1, div=2, depth=180, retrigger=1))
+    s.pads += [(stab, 1, 0.8, t_stab), (pluck, 1, 0.75, t_lead)]
+    s.master = 0.80
     return s
 
 
@@ -720,6 +805,14 @@ def breakcore():
     s.key("Eb Minor")
     for b in range(36):
         s.harmony(b, ["Ebsus2", "Bmaj7", "Gbmaj7", "Db6"][b % 4])
+    # remaster: live moving pad and reese, a sampled bell, a filter LFO on the pad
+    s.sf_instrument(t_bell, "sounds/Bell.sfz", 2)
+    s.live(pad, t_pad, lfo=[dict(target=2, shape=1, sync=1, div=4, depth=1200, retrigger=1),
+                            dict(target=5, shape=0, rate=0.09, depth=0.7, fade=2)])
+    s.live(reese, t_bass, lfo=dict(target=2, shape=1, sync=1, div=1, depth=900, retrigger=1))
+    s.pads += [(0, 1, 0.8, t_bell), (pad, 1, 0.75, t_pad), (reese, 1, 0.8, t_bass)]
+    s.master = 0.68
+    s.dynamics = (1, -22.0, 4.0, 6.0, 110.0, 7.0, 1, -5.0)
     return s
 
 
@@ -817,6 +910,13 @@ def trap():
     s.key("F Minor")
     for b in range(30):
         s.harmony(b, ["Fm", "Db", "Ab", "Eb"][b % 4])
+    # remaster: the 808's mod envelope drops its pitch, a slow pad LFO, a sampled bell
+    s.live(b808, t_808, mod=dict(target=1, bipolar=0, attack=0.002, decay=0.18, sustain=0.0,
+                                 release=0.12, amount=-12))
+    s.sf_instrument(t_bell, "sounds/tinydaw.sf2", 1, 0, 1)      # Tiny Bell, the SoundFont's second preset
+    s.live(pad, t_pad, lfo=dict(target=5, shape=0, rate=0.07, depth=0.6, fade=2))
+    s.pads += [(b808, 1, 0.9, t_808), (0, 1, 0.8, t_bell), (pad, 1, 0.7, t_pad)]
+    s.master = 0.90
     return s
 
 
@@ -902,6 +1002,12 @@ def synthwave():
     s.key("F# Minor")
     for b in range(28):
         s.harmony(b, ["F#m", "D", "A", "E"][b % 4])
+    # remaster: live synced bass/arp and a vibrato lead with a fade, sampled bells on the hook
+    s.live(bass, t_bass, lfo=dict(target=2, shape=1, sync=1, div=1, depth=700, retrigger=1))
+    s.live(arp, t_arp, lfo=dict(target=5, shape=0, rate=0.2, depth=0.5, fade=1.5))
+    s.live(lead, t_lead, lfo=dict(target=1, shape=0, rate=5.2, depth=0.18, fade=1.2, retrigger=1))
+    s.pads += [(lead, 1, 0.8, t_lead), (arp, 1, 0.75, t_arp)]
+    s.master = 0.80
     return s
 
 
@@ -988,6 +1094,13 @@ def techno():
     s.key("G Minor")
     for b in (8, 16, 24):
         s.harmony(b, "Gm", 8)
+    # remaster: live acid and stab with tempo-synced filter movement
+    s.live(acid, t_acid, lfo=dict(target=2, shape=1, sync=1, div=1, depth=1400, retrigger=1))
+    s.live(stab, t_stab, lfo=dict(target=2, shape=0, sync=1, div=2, depth=600, retrigger=1))
+    s.live(rumble, t_bass, lfo=dict(target=2, shape=0, sync=1, div=3, depth=120))
+    s.pads += [(acid, 1, 0.8, t_acid), (stab, 1, 0.75, t_stab)]
+    s.master = 0.90
+    s.dynamics = (1, -22.0, 4.0, 6.0, 110.0, 10.0, 1, -5.0)
     return s
 
 
@@ -1089,6 +1202,13 @@ def pop():
     s.key("C Major")
     for b in range(32):
         s.harmony(b, ["C", "G", "Am", "F"][b % 4])
+    # remaster: a sampled electric piano and live bass/supersaw with a little movement
+    s.sf_instrument(t_piano, "sounds/tinydaw.sf2", 1, 0, 0)      # Tiny Electric
+    s.live(bass, t_bass)
+    s.live(saw, t_saw, lfo=dict(target=2, shape=0, rate=0.12, depth=450, fade=1.5))
+    s.live(pluck, t_pluck, lfo=dict(target=5, shape=0, rate=0.25, depth=0.35, fade=1))
+    s.pads += [(0, 1, 0.8, t_piano), (bass, 1, 0.8, t_bass)]
+    s.master = 0.80
     return s
 
 
@@ -1191,6 +1311,12 @@ def chiptune():
         s.harmony(b, ["D", "Bm", "G", "A"][b % 4])
     for b in range(20, 36, 2):
         s.harmony(b, ["D", "E", "A", "F#m"][(b // 2) % 4], 2)
+    # remaster: live pulse lead, arpeggio and bass (the square-wave character stays the same)
+    s.live(lead, t_lead, lfo=dict(target=1, shape=0, rate=5.5, depth=0.08, fade=1.0, retrigger=1))
+    s.live(arp, t_arp)
+    s.live(bass, t_bass)
+    s.pads += [(lead, 1, 0.8, t_lead), (arp, 1, 0.7, t_arp), (bass, 1, 0.8, t_bass)]
+    s.master = 0.73
     return s
 
 
@@ -1270,6 +1396,11 @@ def hiphop():
     s.pads = [(kick, 0, 0.9, t_drums), (snare, 0, 0.9, t_drums), (hat, 0, 0.7, t_drums), (rim, 0, 0.8, t_drums),
               (hook, 0, 0.8, t_vox)]
     s.loop = (1, s.frame(s.bar(12)), s.frame(s.bar(20)))
+    # remaster: a real sampled electric piano and upright bass, not just rendered recipes
+    s.sf_instrument(t_keys, "sounds/tinydaw.sf2", 1, 0, 0)      # Tiny Electric
+    s.sf_instrument(t_bass, "sounds/Bass.sfz", 2)
+    s.pads += [(0, 1, 0.8, t_keys), (0, 1, 0.8, t_bass)]
+    s.master = 0.80
     return s
 
 
@@ -1353,6 +1484,14 @@ def rock():
               (crash, 0, 0.8, t_cym), (chorus_v, 0, 0.8, t_vox)]
     s.instrument = (lead, 64, t_lead)
     s.loop = (1, s.frame(s.bar(12)), s.frame(s.bar(20)))
+    # remaster: the lead is a live Synth with vibrato fade; both rhythm guitars are live too
+    s.live(lead, t_lead, lfo=dict(target=1, shape=0, rate=5.4, depth=0.22, fade=1.0, retrigger=1))
+    s.live(gtr, t_gl, lfo=dict(target=2, shape=0, sync=1, div=2, depth=350, retrigger=1))
+    s.live(gtr, t_gr)
+    s.sf_instrument(t_bass, "sounds/Bass.sfz", 2)
+    s.pads += [(lead, 1, 0.8, t_lead), (gtr, 1, 0.7, t_gl), (0, 1, 0.8, t_bass)]
+    s.master = 0.66
+    s.dynamics = (1, -18.0, 2.5, 15.0, 180.0, 3.0, 1, -5.0)
     return s
 
 
@@ -1420,6 +1559,13 @@ def experimental():
     s.part("melody,style=Flowing,busy=0.4,seed=9,sound=Flute lead,bars=9-31,track=Lead,bend=vibrato")
     s.pads = [(tick, 0, 0.8, t_perc), (knock, 0, 0.9, t_perc), (hat, 0, 0.7, t_perc), (wind, 0, 0.6, t_wind)]
     s.loop = (1, s.frame(s.bar(8)), s.frame(s.bar(16)))
+    # remaster: a just-intonation bell set, a live pad with a slow drift, and 19-TET lines
+    s.tuning("19-TET", tet_cents(19))
+    s.sf_instrument(t_bell, "sounds/Bell.sfz", 2)
+    s.live(drone, t_pad, lfo=[dict(target=5, shape=0, rate=0.06, depth=0.5, fade=2),
+                              dict(target=3, shape=0, rate=0.11, depth=0.25, fade=1.5)])
+    s.pads += [(0, 1, 0.8, t_bell), (drone, 1, 0.7, t_pad)]
+    s.master = 0.55
     return s
 
 
@@ -1466,6 +1612,12 @@ def lofi():
     s.fills("style=Drop-out,len=0.2,where=8,track=Drums,seed=2")
     s.pads = [(kick, 0, 0.9, t_drums), (snare, 0, 0.9, t_drums), (hat, 0, 0.7, t_drums), (rain, 0, 0.6, t_rain)]
     s.loop = (1, s.frame(s.bar(4)), s.frame(s.bar(12)))
+    # remaster: sampled electric piano and upright bass, a slower fade to close
+    s.sf_instrument(t_keys, "sounds/EP.sfz", 2)
+    s.sf_instrument(t_bass, "sounds/Bass.sfz", 2)
+    s.change(20, 68, 4, 4)
+    s.pads += [(0, 1, 0.8, t_keys), (0, 1, 0.8, t_bass)]
+    s.master = 0.80
     return s
 
 
@@ -1521,6 +1673,16 @@ def dnb():
     s.pads = [(kick, 0, 0.9, t_kick), (snare, 0, 0.9, t_drums), (hat, 0, 0.7, t_drums), (sub_drop, 0, 0.9, t_fx),
               (riser, 0, 0.8, t_fx)]
     s.loop = (1, s.frame(s.bar(8)), s.frame(s.bar(16)))
+    # remaster: a live wobble reese and a sampled bell; the sub stays a rich sampled bass
+    reese_live = s.synth("Live Reese", "Reese", seconds=2.0)
+    pad_live = s.synth("Live pad", "Shimmer pad", seconds=6.0)
+    s.live(reese_live, t_reese, lfo=dict(target=2, shape=1, sync=1, div=1, depth=900, retrigger=1))
+    s.live(pad_live, t_pad, lfo=dict(target=5, shape=0, rate=0.06, depth=0.7, fade=2))
+    s.sf_instrument(t_bell, "sounds/Bell.sfz", 2)
+    s.sf_instrument(t_sub, "sounds/Bass.sfz", 2)
+    s.pads += [(reese_live, 1, 0.8, t_reese), (pad_live, 1, 0.7, t_pad), (0, 1, 0.8, t_bell)]
+    s.master = 0.70
+    s.dynamics = (1, -22.0, 4.0, 6.0, 110.0, 7.0, 1, -5.0)
     return s
 
 
@@ -1565,6 +1727,11 @@ def jazz():
     s.fills("style=Toms,len=0.3,where=8,track=Drums,seed=6")
     s.pads = [(ride, 0, 0.8, t_drums), (hat, 0, 0.7, t_drums), (stick, 0, 0.8, t_drums), (kick, 0, 0.9, t_drums)]
     s.loop = (1, s.frame(s.bar(4)), s.frame(s.bar(12)))
+    # remaster: the Tiny Electric SoundFont (two presets in one file) and a sampled upright bass
+    s.sf_instrument(t_keys, "sounds/tinydaw.sf2", 1, 0, 0)      # Tiny Electric
+    s.sf_instrument(t_bass, "sounds/Bass.sfz", 2)
+    s.pads += [(0, 1, 0.8, t_keys), (0, 1, 0.8, t_bass)]
+    s.master = 0.80
     return s
 
 
@@ -1605,6 +1772,14 @@ def ambient():
     s.part("melody,style=Sparse,busy=0.3,seed=40,sound=Choir aah,bars=5-21,track=Choir,bend=scoops")
     s.pads = [(pulse, 0, 0.8, t_pulse), (shaker, 0, 0.7, t_pulse), (wind, 0, 0.6, t_wind), (drone, 0, 0.6, t_drone)]
     s.loop = (1, s.frame(s.bar(4)), s.frame(s.bar(12)))
+    # remaster: just intonation, a sampled bell, and a live pad with very slow pan/PW drift
+    s.tuning("Just intonation (5-limit)", just_cents())
+    s.sf_instrument(t_bell, "sounds/Bell.sfz", 2)
+    s.live(drone, t_pad, lfo=[dict(target=5, shape=0, rate=0.035, depth=0.75, fade=3),
+                              dict(target=3, shape=0, rate=0.055, depth=0.3, fade=2)])
+    s.change(20, 60, 4, 4)
+    s.pads += [(0, 1, 0.8, t_bell), (drone, 1, 0.7, t_pad)]
+    s.master = 0.55
     return s
 
 
@@ -1662,6 +1837,11 @@ def disco():
     s.pads = [(kick, 0, 0.9, t_kick), (clap, 0, 0.9, t_drums), (hat, 0, 0.7, t_drums), (ohat, 0, 0.7, t_drums),
               (riser, 0, 0.8, t_fx), (impact, 0, 0.9, t_fx), (hook, 0, 0.8, t_vox)]
     s.loop = (1, s.frame(s.bar(12)), s.frame(s.bar(20)))
+    # remaster: a sampled upright bass, live stabs, and a wider lead pad
+    s.sf_instrument(t_bass, "sounds/Bass.sfz", 2)
+    s.sf_instrument(t_stab, "sounds/EP.sfz", 2)
+    s.pads += [(0, 1, 0.8, t_bass), (0, 1, 0.8, t_stab)]
+    s.master = 0.73
     return s
 
 
@@ -1705,10 +1885,210 @@ def afrobeats():
     s.pads = [(kick, 0, 0.9, t_drums), (rim, 0, 0.8, t_drums), (shaker, 0, 0.7, t_drums), (tom, 0, 0.8, t_drums),
               (clap, 0, 0.9, t_drums)]
     s.loop = (1, s.frame(s.bar(12)), s.frame(s.bar(20)))
+    # remaster: sampled electric piano and bass; a live, gently moving keys pad
+    s.sf_instrument(t_keys, "sounds/tinydaw.sf2", 1, 0, 0)      # Tiny Electric
+    s.sf_instrument(t_bass, "sounds/Bass.sfz", 2)
+    s.pads += [(0, 1, 0.8, t_keys), (0, 1, 0.8, t_bass)]
+    s.master = 0.80
     return s
 
 
+# ---------------------------------------------------------------- the instrument set
+# Small multi-sampled instruments that ship beside the songs: three SFZ sets and one SoundFont with
+# two presets. 48 kHz, 16-bit mono, short loops, all made here (no samples from anywhere else).
+
+SOUNDS = os.path.join(HERE, "sounds")
+SND_RATE = 48000
+
+
+def _wav(path, data, loop=None):
+    if np is not None:
+        data = np.asarray(data, dtype=np.float64)
+        data = data / max(1e-9, float(np.max(np.abs(data)))) * 0.72
+        pcm = np.clip(np.rint(data * 32767), -32768, 32767).astype("<i2")
+        frames = pcm.tobytes()
+    else:
+        peak = max(1e-9, max(abs(x) for x in data))
+        data = [x / peak * 0.72 for x in data]
+        frames = bytearray()
+        for x in data:
+            v = max(-32768, min(32767, int(round(x * 32767))))
+            frames += struct.pack("<h", v)
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SND_RATE)
+        w.writeframes(frames)
+    return data
+
+
+def _ep(root):
+    f = 440.0 * 2 ** ((root - 69) / 12.0)
+    n = int(1.35 * SND_RATE)
+    if np is None:
+        out = []
+        for i in range(n):
+            t = i / SND_RATE
+            env = min(1.0, t / 0.006) * math.exp(-t * 2.2)
+            x = (math.sin(2 * math.pi * f * t) * 0.62 + math.sin(2 * math.pi * f * 2 * t) * 0.20 +
+                 math.sin(2 * math.pi * f * 3.005 * t) * 0.10 + math.sin(2 * math.pi * f * 4.01 * t) * 0.05) * env
+            x += math.sin(2 * math.pi * f * 1.001 * t) * 0.08 * math.exp(-t * 0.7)
+            out.append(x)
+        return out
+    t = np.arange(n, dtype=np.float64) / SND_RATE
+    env = np.minimum(1.0, t / 0.006) * np.exp(-t * 2.2)
+    x = (np.sin(2 * np.pi * f * t) * 0.62 + np.sin(2 * np.pi * f * 2 * t) * 0.20 +
+         np.sin(2 * np.pi * f * 3.005 * t) * 0.10 + np.sin(2 * np.pi * f * 4.01 * t) * 0.05) * env
+    x += np.sin(2 * np.pi * f * 1.001 * t) * 0.08 * np.exp(-t * 0.7)
+    return x
+
+
+def _bell(root):
+    f = 440.0 * 2 ** ((root - 69) / 12.0)
+    n = int(1.15 * SND_RATE)
+    if np is None:
+        out = []
+        for i in range(n):
+            t = i / SND_RATE
+            env = min(1.0, t / 0.004) * math.exp(-t * 2.8)
+            x = math.sin(2 * math.pi * f * t) * 0.55 + math.sin(2 * math.pi * f * 2.01 * t) * 0.22 * math.exp(-t * 1.4) + \
+                math.sin(2 * math.pi * f * 2.98 * t) * 0.12 * math.exp(-t * 2.2) + \
+                math.sin(2 * math.pi * f * 4.21 * t) * 0.06 * math.exp(-t * 3.5)
+            out.append(x * env)
+        return out
+    t = np.arange(n, dtype=np.float64) / SND_RATE
+    env = np.minimum(1.0, t / 0.004) * np.exp(-t * 2.8)
+    x = np.sin(2 * np.pi * f * t) * 0.55 + np.sin(2 * np.pi * f * 2.01 * t) * 0.22 * np.exp(-t * 1.4) + \
+        np.sin(2 * np.pi * f * 2.98 * t) * 0.12 * np.exp(-t * 2.2) + \
+        np.sin(2 * np.pi * f * 4.21 * t) * 0.06 * np.exp(-t * 3.5)
+    return x * env
+
+
+def _bass(root):
+    f = 440.0 * 2 ** ((root - 69) / 12.0)
+    n = int(1.0 * SND_RATE)
+    if np is None:
+        out = []
+        for i in range(n):
+            t = i / SND_RATE
+            env = min(1.0, t / 0.004) * math.exp(-t * 2.0)
+            x = sum(math.sin(2 * math.pi * f * k * t) / k for k in range(1, 9) if k * f < 12000) * env
+            x += math.sin(2 * math.pi * f * 2 * t) * 0.12 * math.exp(-t * 6)
+            out.append(x)
+        return out
+    t = np.arange(n, dtype=np.float64) / SND_RATE
+    env = np.minimum(1.0, t / 0.004) * np.exp(-t * 2.0)
+    x = np.zeros(n)
+    for k in range(1, 9):
+        if k * f < 12000:
+            x += np.sin(2 * np.pi * f * k * t) / k
+    x *= env
+    x += np.sin(2 * np.pi * f * 2 * t) * 0.12 * np.exp(-t * 6)
+    return x
+
+def _sf2_buf():
+    class B:
+        def __init__(self): self.p = bytearray()
+        def put(self, d): self.p += d
+        def u16(self, v): self.p += struct.pack("<H", v & 0xffff)
+        def u32(self, v): self.p += struct.pack("<I", v & 0xffffffff)
+        def name(self, s): self.p += s.encode("ascii", "replace")[:19].ljust(20, b"\0")
+        def zero(self, n): self.p += b"\0" * n
+    def chunk(cid, data):
+        out = bytearray(cid, "ascii") + struct.pack("<I", len(data)) + data
+        if len(data) & 1: out += b"\0"
+        return bytes(out)
+    def lst(kind, data):
+        return chunk("LIST", kind.encode("ascii") + data)
+    # (sample data, root, loop flag)
+    sets = []
+    for root in (48, 55, 60, 67):
+        d = _ep(root)
+        sets.append((d, root, True))
+    for root in (60, 67, 72, 79):
+        d = _bell(root)
+        sets.append((d, root, True))
+    smpl = bytearray(); shdr = B()
+    offsets = []
+    for d, root, loop in sets:
+        start = len(smpl) // 2
+        peak = max(1e-9, (float(np.max(np.abs(d))) if np is not None else max(abs(y) for y in d)))
+        for x in d:
+            smpl += struct.pack("<h", max(-32768, min(32767, int(round(x / peak * 0.72 * 32767)))))
+        end = len(smpl) // 2
+        offsets.append((start, end, root, loop))
+        loop_s = start + int(0.25 * SND_RATE) if loop else 0
+        loop_e = end - int(0.06 * SND_RATE) if loop else 0
+        shdr.name("s%02d" % root); shdr.u32(start); shdr.u32(end)
+        shdr.u32(loop_s); shdr.u32(loop_e); shdr.u32(SND_RATE)
+        shdr.put(bytes([root, 0])); shdr.u16(0); shdr.u16(1)
+    shdr.name("EOS"); shdr.zero(26)                 # a 46-byte terminal record
+    smplc = chunk("smpl", bytes(smpl))
+    sd = lst("sdta", smplc)
+    # two presets: 0 = electric piano (samples 0..3), 1 = bell (4..7)
+    phdr = B()
+    for name, prog, bag in (("Tiny Electric", 0, 0), ("Tiny Bell", 1, 1)):
+        phdr.name(name); phdr.u16(0); phdr.u16(0); phdr.u16(bag); phdr.u32(0); phdr.u32(0); phdr.u32(0)
+    phdr.name("EOP"); phdr.zero(18)
+    pbag = B(); pgen = B()
+    for inst in (0, 1):
+        pbag.u16(inst); pbag.u16(0)
+        pgen.u16(41); pgen.u16(inst)                # instrument
+    pbag.u16(2); pbag.u16(0)
+    pgen.u16(0); pgen.u16(0)
+    inst = B()
+    for first, last, name in ((0, 4, "Tiny Electric"), (4, 8, "Tiny Bell")):
+        inst.name(name); inst.u16(first)
+    inst.name("EOI"); inst.u16(8)
+    ibag = B(); igen = B()
+    for first, last, name in ((0, 4, "Tiny Electric"), (4, 8, "Tiny Bell")):
+        for i, (start, end, root, loop) in enumerate(offsets[first:last]):
+            ibag.u16(len(igen.p) // 4); ibag.u16(0)
+            lok = 0 if i == 0 else (root + (offsets[first + i - 1][2] - root) // 2 + 1)
+            hik = 127 if i == last - first - 1 else (root + (offsets[first + i + 1][2] - root) // 2)
+            igen.u16(43); igen.u16(lok | (hik << 8))    # key range
+            igen.u16(58); igen.u16(root)                  # root key
+            if loop:
+                igen.u16(54); igen.u16(1)                 # loop continuously
+            igen.u16(53); igen.u16(first + i)             # sample id
+    ibag.u16(8); ibag.u16(0)
+    igen.u16(0); igen.u16(0)
+    pdta = bytearray()
+    for cid, data in (("phdr", phdr.p), ("pbag", pbag.p), ("pmod", b""), ("pgen", pgen.p),
+                      ("inst", inst.p), ("ibag", ibag.p), ("imod", b""), ("igen", igen.p), ("shdr", shdr.p)):
+        pdta += chunk(cid, data)
+    body = b"sfbk" + sd + lst("pdta", bytes(pdta))
+    return b"RIFF" + struct.pack("<I", len(body)) + body
+
+
+def make_instruments():
+    os.makedirs(os.path.join(SOUNDS, "samples"), exist_ok=True)
+    ep_roots, bell_roots, bass_roots = (48, 55, 60, 67), (60, 67, 72, 79), (36, 43, 48, 55)
+    for kind, roots, fn in (("ep", ep_roots, _ep), ("bell", bell_roots, _bell), ("bass", bass_roots, _bass)):
+        for root in roots:
+            path = os.path.join(SOUNDS, "samples", "%s-%d.wav" % (kind, root))
+            _wav(path, fn(root))
+    def regions(kind, roots, loop, release):
+        out = []
+        for i, r in enumerate(roots):
+            lo = 0 if i == 0 else (roots[i - 1] + r) // 2 + 1
+            hi = 127 if i == len(roots) - 1 else (r + roots[i + 1]) // 2
+            out.append("<region> sample=samples/%s-%d.wav key=%d lokey=%d hikey=%d pitch_keycenter=%d "
+                       "loop_mode=%s ampeg_attack=0.004 ampeg_release=%s" %
+                       (kind, r, r, lo, hi, r, "loop_continuous" if loop else "no_loop", release))
+        return "\n".join(out)
+    for name, kind, roots, loop, rel in (("EP", "ep", ep_roots, True, "0.45"), ("Bell", "bell", bell_roots, False, "0.6"),
+                                         ("Bass", "bass", bass_roots, False, "0.18")):
+        with open(os.path.join(SOUNDS, name + ".sfz"), "w", newline="\n") as f:
+            f.write("<group>\nampeg_attack=0.004 ampeg_release=%s\n%s\n" % (rel, regions(kind, roots, loop, rel)))
+    with open(os.path.join(SOUNDS, "tinydaw.sf2"), "wb") as f:
+        f.write(_sf2_buf())
+    total = sum(os.path.getsize(os.path.join(SOUNDS, "samples", x)) for x in os.listdir(os.path.join(SOUNDS, "samples")))
+    total += os.path.getsize(os.path.join(SOUNDS, "tinydaw.sf2"))
+    total += sum(os.path.getsize(os.path.join(SOUNDS, x)) for x in ("EP.sfz", "Bell.sfz", "Bass.sfz"))
+    print("instruments: %.2f MB in examples/sounds" % (total / 1e6))
+
+
 if __name__ == "__main__":
+    make_instruments()
     import subprocess
     import tempfile
     tinydaw = os.path.join(ROOT, "tinydaw.exe" if os.name == "nt" else "tinydaw")

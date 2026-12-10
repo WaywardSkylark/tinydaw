@@ -9941,6 +9941,39 @@ int selftest(void)
               "a plugin state over 64 MB is left out of the saved project");
         if (S) project_free(S);
         free(S); remove(sp);
+
+#ifndef _WIN32
+        /* a write that fails must not import a partial take.  /dev/full is a write-only device
+         * that accepts open() and fails every write; a symlink makes the temporary .part hit it. */
+        if (file_exists("/dev/full")) {
+            Project *D = malloc(sizeof *D);
+            if (D) project_init(D);
+            const char *dp = tmpf("tinydaw-short-take.wav");
+            char part[1200];
+            snprintf(part, sizeof part, "%s.part", dp);
+            remove(dp); remove(part);
+            int linked = symlink("/dev/full", part) == 0;
+            float quiet[64] = {0};
+            char derr[200] = "";
+            int dr = D && linked ? sample_record(D, quiet, 64, dp, "Short", derr, sizeof derr) : -1;
+            check(D && linked && dr < 0 && !file_exists(dp),
+                  "a short recording write is refused and does not import a partial take");
+            if (D) project_free(D);
+            free(D); remove(dp); remove(part);
+        }
+#endif
+        /* crash marker: a marker means the previous run did not reach the clean exit */
+        const char *cp = tmpf("tinydaw-crash.marker");
+        remove(cp);
+        crash_marker_use_path(cp);
+        int c0 = crash_marker_check();
+        crash_marker_write();
+        int c1 = crash_marker_check();
+        crash_marker_clear();
+        int c2 = crash_marker_check();
+        check(c0 == 0 && c1 == 1 && c2 == 0,
+              "the crash marker is written at start, seen at the next start, and removed on clean exit");
+        remove(cp);
     }
 
     printf("%d failed\n", failures);

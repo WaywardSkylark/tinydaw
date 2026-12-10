@@ -109,6 +109,23 @@ way they are.
   three takes, their pitches/channels, the same start and one undo. The existing mono microphone
   test stays.
 
+### 2026-12-09: Fail closed on inputs and disk (0.13 phase 1)
+
+- Project frames, offsets and fades are checked with `frame_add`/`frame_ok` against a 60-hour
+  project limit; a hostile clip such as start/length 4e18 fails at its line instead of wrapping
+  signed `long`.
+- MIDI gets a two-million-note cap, a billion-tick cap, a 64-track cap and truncation detection;
+  WAV/FLAC/OGG imports get a two-hour/eight-channel (16-channel reader) cap and SFZ samples two
+  hours; rejected with a message.
+- Plugin state is capped at 64 MB when saving and loading. A larger state is dropped on load and
+  not written on save; the plugin starts fresh instead of exhausting memory.
+- Recording and bounce write a `.part` file, check every frame and `sf_close`, and only rename on
+  success. A failed take stays in memory and retries; autosave failures show once per streak.
+- A running marker is written at start and removed on a clean exit; when present, the next start
+  says tinydaw closed unexpectedly and points at recovery.
+- Tests: hostile clip, huge MIDI delta, 32-channel import, 64 MB plugin state, short write through
+  `/dev/full`, and marker write/check/clear.
+
 ### 2026-12-09: Microtonal tunings (0.13 phase 6)
 
 - New `src/tuning.c`: a bounds-checked Scala `.scl`/`.kbm` reader, built-ins (12-TET, just,

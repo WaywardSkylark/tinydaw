@@ -695,6 +695,14 @@ are linked, not copied; if one moves, its clips play silence until it's back.
 Unsaved work is autosaved every 30 seconds; after a crash, ☰ > **Recover unsaved work** brings it
 back. Projects also open by dropping them on the window or naming them on the command line.
 
+**If tinydaw closes unexpectedly.** tinydaw keeps a small marker while it is running and removes it
+on a clean exit. If the marker is still there at the next start, the status line says so even when
+there is no autosave to offer; if there is one, **File > Recover unsaved work** opens it. The
+autosave can be up to 30 seconds old, and a crash inside a plugin is still a crash of tinydaw
+itself. A recording is written to a temporary file first: if the disk fills, the take is kept in
+memory, the status line asks you to free space, and it retries saving; a short write never becomes
+a clip. Autosave failures are shown once, not silently.
+
 **Export** (Ctrl+E):
 
 | Option | Choices |
@@ -813,7 +821,8 @@ Linux and `%APPDATA%\tinydaw` on Windows.
 ## Limits
 
 A song holds up to 64 tracks, and far more sounds, clips and notes than a song needs (16,384
-sounds, 262,144 clips, about a million notes). Recording uses one audio interface with several
+sounds, 262,144 clips, about a million notes; imported audio is limited to two hours at the
+file's rate and sixteen channels, and MIDI files to 64 tracks and two million notes). Recording uses one audio interface with several
 inputs; two separate interfaces at once are not supported. Recording notes from the keyboard into a clip needs an instrument sound chosen,
 even when a plugin plays the track. Plugins are found and run inside tinydaw itself, so one that crashes
 takes tinydaw with it. A clip that spans a tempo change gets one time-stretch ratio for the whole clip, not a true

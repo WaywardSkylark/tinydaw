@@ -126,6 +126,31 @@ way they are.
 - Tests: hostile clip, huge MIDI delta, 32-channel import, 64 MB plugin state, short write through
   `/dev/full`, and marker write/check/clear.
 
+### 2026-12-09: Watchdog and reliable autosave (0.13 crash phase 2)
+
+- `project_save` now shares `project_write` with `project_serialize`: the song can be written to
+  memory (`open_memstream` on Linux, `tmpfile` on Windows) byte for byte as it is written to a file.
+- Autosave runs every five seconds while the song is dirty. The main thread serializes and copies a
+  stable snapshot for the watchdog/crash handler; a writer thread does `.part`, `fsync`, `rename`,
+  so disk speed never sits in a frame. Plugin state is captured on the main thread; a call over one
+  second says so once. A 64-track/5000-clip/20000-note project serializes in about 26 ms here.
+- A watchdog sees the main-thread heartbeat, honours pause markers around export, project open/save,
+  plugin scans, audio open and rate changes, ignores open file dialogs and the first three seconds,
+  and at ten seconds writes the latest snapshot/autosave plus `hung.marker` with the last status.
+  It removes the marker when the main thread returns; startup reports it like the crash marker.
+- The crash handler (sigaltstack + SIGSEGV/SIGBUS/SIGFPE/SIGILL/SIGABRT on Linux; unhandled
+  exception filter on Windows) writes only a pre-copied emergency buffer with open/write/fsync/
+  rename and re-raises. The next start moves a newer emergency file into the normal recovery path.
+- The slow sample rebuild in `set_rate` no longer runs under the audio lock: the output device is
+  paused while the project is rebuilt, then reopened. Other long operations (export, load/save,
+  plugin scans, file dialogs) are known work rather than lock-held I/O; no file, plugin or
+  stretching call was found inside a LOCK block. `se_apply`'s large in-memory edit transaction is
+  still under the lock, but does no I/O or plugin calls.
+- Tests: memory serialization equals project_save byte for byte; the writer thread writes a
+  submitted buffer; atomic writer leaves no `.part`; fake-clock watchdog stall/pause/grace; a
+  crashing child leaves the last serialized song in the emergency file; an emergency file becomes
+  the next autosave. Exports remain byte-identical.
+
 ### 2026-12-09: Microtonal tunings (0.13 phase 6)
 
 - New `src/tuning.c`: a bounds-checked Scala `.scl`/`.kbm` reader, built-ins (12-TET, just,

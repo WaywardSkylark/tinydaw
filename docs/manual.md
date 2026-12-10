@@ -692,16 +692,21 @@ Projects are small `.tdaw` files, saved in `Music/tinydaw` by default. They stor
 made rather than the audio, so they open at full quality at any sample rate. Imported audio files
 are linked, not copied; if one moves, its clips play silence until it's back.
 
-Unsaved work is autosaved every 30 seconds; after a crash, ☰ > **Recover unsaved work** brings it
-back. Projects also open by dropping them on the window or naming them on the command line.
+Unsaved work is autosaved every 5 seconds while it is changing; a writer thread puts the snapshot
+on disk, so a slow disk does not stop the window. After a crash, ☰ > **Recover unsaved work**
+brings it back. Projects also open by dropping them on the window or naming them on the command line.
 
 **If tinydaw closes unexpectedly.** tinydaw keeps a small marker while it is running and removes it
 on a clean exit. If the marker is still there at the next start, the status line says so even when
 there is no autosave to offer; if there is one, **File > Recover unsaved work** opens it. The
-autosave can be up to 30 seconds old, and a crash inside a plugin is still a crash of tinydaw
-itself. A recording is written to a temporary file first: if the disk fills, the take is kept in
-memory, the status line asks you to free space, and it retries saving; a short write never becomes
-a clip. Autosave failures are shown once, not silently.
+autosave can be up to 5 seconds old. If the window stops responding for ten seconds, a watchdog
+also writes the latest snapshot and a small note with what the interface was doing; the next start
+reports that too. A crash handler writes the latest in-memory snapshot to an emergency file using
+only async-signal-safe calls, and the next start offers it like an autosave. A crash inside a
+plugin is still a crash of tinydaw itself until plugins can be run protected (a later phase). A
+recording is written to a temporary file first: if the disk fills, the take is kept in memory, the
+status line asks you to free space, and it retries saving; a short write never becomes a clip.
+Autosave failures are shown once, not silently.
 
 **Export** (Ctrl+E):
 

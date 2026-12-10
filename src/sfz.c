@@ -200,51 +200,63 @@ SfInstrument *sfz_load(const char *path, char *err, size_t errn)
         if (comment) *comment = 0;
         char *q = trim(line);
         if (!*q) continue;
-        if (*q == '<') {
-            char *e = strchr(q, '>');
-            if (e) *e = 0;
-            char *h = q + 1;
-            if (!strcmp(h, "global")) {
-                if (in_region) add_region(s, &reg, path, err, errn);
-                in_region = 0;
-                memset(&global, 0, sizeof global);
-                global.hikey = global.hivel = 127;
-                global.keycenter = 60; global.sustain = 1; global.release = .05;
-                group = global;
-                mode = 1;
-            } else if (!strcmp(h, "group")) {
-                if (in_region) add_region(s, &reg, path, err, errn);
-                in_region = 0;
-                group = global;
-                mode = 2;
-            } else if (!strcmp(h, "region")) {
-                if (in_region) add_region(s, &reg, path, err, errn);
-                reg = group;
-                in_region = 1;
-                mode = 3;
-            } else if (!strcmp(h, "control")) {
-                if (in_region) add_region(s, &reg, path, err, errn);
-                in_region = 0;
-                mode = 0;
-            }
-            continue;
-        }
-        if (!mode) continue;
-        Cfg *tgt = mode == 1 ? &global : mode == 2 ? &group : &reg;
+        /* headers and opcodes may share a line ("<region> sample=a b.wav key=60"); a value runs
+         * up to the next "name=" or "<", so sample paths may contain spaces */
         char *scan = q;
         while (*scan) {
             while (*scan && isspace((unsigned char)*scan)) scan++;
             if (!*scan) break;
+            if (*scan == '<') {
+                char *e = strchr(scan, '>');
+                if (!e) break;
+                *e = 0;
+                char *h = scan + 1;
+                scan = e + 1;
+                if (!strcmp(h, "global")) {
+                    if (in_region) add_region(s, &reg, path, err, errn);
+                    in_region = 0;
+                    memset(&global, 0, sizeof global);
+                    global.hikey = global.hivel = 127;
+                    global.keycenter = 60; global.sustain = 1; global.release = .05;
+                    group = global;
+                    mode = 1;
+                } else if (!strcmp(h, "group")) {
+                    if (in_region) add_region(s, &reg, path, err, errn);
+                    in_region = 0;
+                    group = global;
+                    mode = 2;
+                } else if (!strcmp(h, "region")) {
+                    if (in_region) add_region(s, &reg, path, err, errn);
+                    reg = group;
+                    in_region = 1;
+                    mode = 3;
+                } else if (!strcmp(h, "control")) {
+                    if (in_region) add_region(s, &reg, path, err, errn);
+                    in_region = 0;
+                    mode = 0;
+                }
+                continue;
+            }
             char *eq = strchr(scan, '=');
             if (!eq) break;
-            char *k = scan;
-            char *v = eq + 1;
-            char *end = v;
-            while (*end && !isspace((unsigned char)*end)) end++;
+            char *k = scan, *v = eq + 1, *end = v;
+            for (;;) {
+                while (*end && !isspace((unsigned char)*end)) end++;
+                char *n = end;
+                while (*n && isspace((unsigned char)*n)) n++;
+                if (!*n || *n == '<') break;
+                char *w = n;
+                while (isalnum((unsigned char)*w) || *w == '_') w++;
+                if (w > n && *w == '=') break;
+                end = n;
+            }
             char save = *end;
             *eq = 0;
-            if (save) *end = 0;
-            apply_opt(tgt, trim(k), trim(v), &unsupported);
+            *end = 0;
+            if (mode) {
+                Cfg *tgt = mode == 1 ? &global : mode == 2 ? &group : &reg;
+                apply_opt(tgt, trim(k), trim(v), &unsupported);
+            }
             if (!save) break;
             scan = end + 1;
         }

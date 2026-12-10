@@ -457,7 +457,7 @@ static int test_sfz_write(const char *dir, const char *sfz, const char *wav)
     const char *wb = strrchr(wav, '/'); wb = wb ? wb + 1 : wav;
     fprintf(f, "<global>\ndefault_path=.\n<group>\nampeg_attack=0.01\nampeg_release=0.08\n"
                "<region>\nsample=%s\nlokey=0 hikey=60 pitch_keycenter=60 loop_mode=loop_continuous loop_start=100 loop_end=900\n"
-               "<region>\nsample=%s\nlokey=61 hikey=127 lovel=100 hivel=127 pitch_keycenter=72 tune=100 volume=-6 pan=-0.5 off_by=1\n"
+               "<region> sample=%s lokey=61 hikey=127 lovel=100 hivel=127 pitch_keycenter=72 tune=100 volume=-6 pan=-0.5 off_by=1\n"
                "unknown_opcode=1\n", wb, wb);
     fclose(f);
     return 1;
@@ -9659,7 +9659,7 @@ int selftest(void)
         SfInstrument *sz = sfzw ? sfz_load(sfzp, err, sizeof err) : NULL;
         check(sz && sz->nzones == 2 && sz->unsupported == 1 && sz->samples[0].channels == 2 &&
                   sz->zones[0].lokey == 0 && sz->zones[0].hikey == 60 && sz->zones[1].root == 72 && sz->zones[1].lovel == 100,
-              "an SFZ loads regions, a stereo sample and counts unknown opcodes");
+              "an SFZ loads regions (one with its opcodes on the header line), a stereo sample and counts unknown opcodes");
         if (sz) {
             SfTrack t; sf_track_init(&t);
             sf_track_note(&t, sz, 50, 100, 1);

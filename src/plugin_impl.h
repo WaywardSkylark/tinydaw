@@ -64,6 +64,7 @@ struct PlugInst {
     int active, processing;
     int setup_done;             /* VST3: setupProcessing called since it was last active */
     int in_ch, out_ch;          /* the main ports' channels: 0..2 (0 in = an instrument with no audio in) */
+    int cb_frames;              /* the audio callback's frames: protected scheduling uses it */
     int instrument;             /* takes notes */
     int latency;
     float *in[2], *out[2];      /* PLUG_MAX_FRAMES each */

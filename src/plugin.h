@@ -59,6 +59,7 @@ int plug_crashed(const PlugInst *pi);
 const char *plug_crash_text(const PlugInst *pi);
 int plug_underruns(const PlugInst *pi);
 int plug_child_pid(const PlugInst *pi);   /* protected: the host process, or 0 */
+void plug_set_callback_frames(PlugInst *pi, int frames);
 void plug_reset_underruns(PlugInst *pi);
 void plug_ref_set_error(int ref, const char *err);   /* runtime only: why a protected ref didn't open */
 const char *plug_ref_error(int ref);

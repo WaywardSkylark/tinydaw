@@ -5,13 +5,14 @@
 
 #include <stdatomic.h>
 #include <stdint.h>
+#include <sys/types.h>
 
 #define PH_MAGIC 0x54445850u          /* "TDXP" */
 #define PH_VERSION 1u
 #define PH_MAX_FRAMES 4096
 #define PH_MAX_EVENTS 1024
 #define PH_MAX_FEEDBACK 256
-#define PH_BUFS 8
+#define PH_BUFS 16
 
 typedef struct {
     uint32_t frame;                    /* into the block */
@@ -81,6 +82,6 @@ typedef struct { uint32_t status, w, h; } PhGuiReply;
 int plug_protected_supported(void);
 
 /* child entry point (plugin_host.c): called from main before SDL starts */
-int plug_host_run(const char *shm_name, int ctrl_fd, int wake_fd);
+int plug_host_run(const char *shm_name, int ctrl_fd, int wake_fd, pid_t parent_pid);
 
 #endif

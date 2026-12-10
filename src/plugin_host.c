@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* tinydaw: child side of the crash-protected plugin bridge (Linux).  One process per protected
- * plugin instance; the parent starts this program as `tinydaw --plugin-host SHM CTRL_FD`.
+ * plugin instance; the parent starts this program as
+ * `tinydaw --plugin-host SHM CTRL_FD WAKE_FD PARENT_PID`.
  *
  * Protocol (see protected.h):
  *   - audio crosses a shared PhShm.  The parent writes block N into in[N % PH_BUFS], fills frames,
@@ -32,11 +33,12 @@
 
 #ifdef _WIN32
 
-int plug_host_run(const char *shm_name, int ctrl_fd, int wake_fd)
+int plug_host_run(const char *shm_name, int ctrl_fd, int wake_fd, pid_t parent_pid)
 {
     (void)shm_name;
     (void)ctrl_fd;
     (void)wake_fd;
+    (void)parent_pid;
     return -1;
 }
 
@@ -48,13 +50,16 @@ int plug_host_run(const char *shm_name, int ctrl_fd, int wake_fd)
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -613,8 +618,30 @@ static int host_open_shm(const char *name)
     return shm_open(name, O_RDWR, 0600);
 }
 
-int plug_host_run(const char *shm_name, int ctrl_fd, int wake_fd)
+/* Close every inherited descriptor above the three the parent passes (3/4/5, plus stdio).  A plugin
+ * host must not keep the parent's files, sockets or eventfds open after the parent dies. */
+static void host_close_inherited(void)
 {
+#if defined(SYS_close_range)
+    if (syscall(SYS_close_range, 6U, ~0U, 0U) == 0) return;
+#endif
+    long max = sysconf(_SC_OPEN_MAX);
+    if (max < 0 || max > 65536) max = 65536;
+    for (int fd = 6; fd < max; fd++) close(fd);
+}
+
+int plug_host_run(const char *shm_name, int ctrl_fd, int wake_fd, pid_t parent_pid)
+{
+    /* Die with the parent, even if a plugin call is stuck and never looks at the control socket.
+     * If it cannot be armed, fail the host rather than risk outliving the parent. */
+    if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0) {
+        host_error("arming the parent-death signal");
+        _exit(1);
+    }
+    /* The parent may already have died before the signal was armed: the signal would not arrive. */
+    if (parent_pid <= 0 || getppid() != parent_pid) _exit(1);
+    host_close_inherited();
+
     /* A crashing plugin must not leave a core dump behind.  This is best-effort: a sandbox may not
      * allow lowering the limit, which is harmless here. */
     (void)setrlimit(RLIMIT_CORE, &(struct rlimit){0, 0});

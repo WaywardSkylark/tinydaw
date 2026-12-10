@@ -146,6 +146,8 @@ void open_audio(void)
     want.format = AUDIO_F32SYS;
     want.channels = 2;
     want.samples = SR > 96000 ? 2048 : SR > 48000 ? 1024 : 512;   /* about 10 ms */
+    const char *bf = getenv("TINYDAW_AUDIO_FRAMES");               /* a test hook for device buffer sizes */
+    if (bf) { int v = atoi(bf); if (v >= 64 && v <= 4096) want.samples = (Uint16)v; }
     want.callback = audio_cb;
     dev = SDL_OpenAudioDevice(audio_out[0] ? audio_out : NULL, 0, &want, &have, 0);
     if (!dev && audio_out[0]) {         /* that device has gone: use the default */

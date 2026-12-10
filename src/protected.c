@@ -36,10 +36,15 @@ typedef struct {
     double hb_time;
     atomic_int crashed;
     int fade, underruns;
+    int offline;                /* this instance is an export/bounce: only crashes here warn */
     int fade_pos, last_n;
     float last[2][PLUG_MAX_FRAMES];
     int gui_was;
     long tail;
+    int L;                      /* shared blocks of scheduling latency: ceil(k/256) + 1 */
+    int silent_until;           /* startup/latency-change blocks through here are silence, not underruns */
+    int base_latency;           /* the child's reported latency, before our scheduling lookahead */
+    long base_tail;             /* the child's reported tail, before our scheduling lookahead */
     unsigned char *state;       /* the last good state, for save while crashed and restart */
     size_t nstate;
     char error[200];
@@ -149,7 +154,7 @@ static void prot_crash(Prot *p, const char *why)
     if (atomic_exchange_explicit(&p->crashed, 1, memory_order_acq_rel)) return;
     p->fade = 0;
     snprintf(p->error, sizeof p->error, "%s", why ? why : "plugin host stopped");
-    plug_child_crash_note(p->id, p->last_frame);
+    if (p->offline) plug_child_crash_note(p->id, p->last_frame);
     if (p->pid > 0) {
         kill(p->pid, SIGKILL);
         waitpid(p->pid, NULL, 0);
@@ -225,7 +230,7 @@ static int spawn_host(PlugInst *pi, const PlugInfo *info, const void *state, siz
         return -1;
     }
     int sv[2];
-    if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) {
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) != 0) {
         close(wake);
         snprintf(err, errlen, "can't make the protected plugin's control socket");
         return -1;
@@ -250,7 +255,12 @@ static int spawn_host(PlugInst *pi, const PlugInfo *info, const void *state, siz
     posix_spawn_file_actions_adddup2(&fa, shm_src, 4);
     posix_spawn_file_actions_adddup2(&fa, ctrl_src, 3);
     posix_spawn_file_actions_adddup2(&fa, wake_src, 5);
-    char *argv[] = {exe, "--plugin-host", "4", "3", "5", NULL};
+    char pidarg[24], shmarg[8], ctrlarg[8], wakearg[8];
+    snprintf(pidarg, sizeof pidarg, "%d", (int)getpid());
+    snprintf(shmarg, sizeof shmarg, "4");
+    snprintf(ctrlarg, sizeof ctrlarg, "3");
+    snprintf(wakearg, sizeof wakearg, "5");
+    char *argv[] = {exe, "--plugin-host", shmarg, ctrlarg, wakearg, pidarg, NULL};
     pid_t pid = -1;
     int rc = posix_spawn(&pid, exe, &fa, NULL, argv, environ);
     posix_spawn_file_actions_destroy(&fa);
@@ -264,6 +274,7 @@ static int spawn_host(PlugInst *pi, const PlugInfo *info, const void *state, siz
         return -1;
     }
     snprintf(p->id, sizeof p->id, "%s", info->id);
+    p->offline = pi->offline;
     p->fd = sv[0];
     p->wake = wake;
     p->pid = pid;
@@ -323,8 +334,12 @@ static int spawn_host(PlugInst *pi, const PlugInfo *info, const void *state, siz
         pi->val[i] = pi->aval[i] = pw[i].current;
     }
     pi->in_ch = (int)r->in_ch; pi->out_ch = (int)r->out_ch; pi->instrument = (int)r->instrument;
-    pi->latency = (int)r->latency + (pi->offline ? 0 : PROT_BLOCK);
-    p->tail = (long)r->tail + (pi->offline ? 0 : PROT_BLOCK);
+    p->base_latency = (int)r->latency;
+    p->base_tail = (long)r->tail;
+    p->L = 2;                       /* until the first run knows the callback size: 256 frames */
+    p->silent_until = 0;
+    pi->latency = p->base_latency + (pi->offline ? 0 : 2 * PROT_BLOCK);
+    p->tail = p->base_tail + (pi->offline ? 0 : 2 * PROT_BLOCK);
     pi->active = 1;
     if (p->shm) {
         atomic_store(&p->shm->latency, (int)r->latency);
@@ -392,7 +407,20 @@ static void prot_run(PlugInst *pi, int k, int n0, int n1, int first)
         p->fade_pos += k;
         return;
     }
+    /* The child processes a whole callback of k frames.  Let the parent read L blocks behind, where
+     * L is the callback's 256-frame blocks plus one: the child has had L callbacks to finish by then. */
+    int cb = k > pi->cb_frames ? k : pi->cb_frames;   /* direct runs use k; the mixer records its callback */
+    if (cb < PROT_BLOCK) cb = PROT_BLOCK;
+    int L = (cb + PROT_BLOCK - 1) / PROT_BLOCK + 1;
+    if (L > PH_BUFS - 2) L = PH_BUFS - 2;   /* leave two ring slots for the blocks just written */
+    if (L > 6) L = 6;
     unsigned N = ++p->seq, b = N % PH_BUFS;
+    if (N == 1 || L != p->L) {              /* first run or a buffer-size change */
+        p->L = L;
+        p->silent_until = pi->offline ? 0 : (int)(N + (unsigned)L);
+        pi->latency = p->base_latency + (pi->offline ? 0 : L * PROT_BLOCK);
+        p->tail = p->base_tail + (pi->offline ? 0 : L * PROT_BLOCK);
+    }
     p->last_frame = pi->song_frame;
     PhShm *s = p->shm;
     uint32_t ec = 0;
@@ -438,14 +466,18 @@ static void prot_run(PlugInst *pi, int k, int n0, int n1, int first)
             return;
         }
         for (int c = 0; c < 2; c++) for (int i = 0; i < k; i++) pi->out[c][i] = s->out[b][c][i];
+    } else if (N <= (unsigned)p->silent_until) {
+        /* startup or a buffer-size change: silence, not a missed deadline */
+        for (int c = 0; c < 2; c++) for (int i = 0; i < k; i++) pi->out[c][i] = 0;
     } else {
-        unsigned prev = (N - 1) % PH_BUFS;
-        if (N > 1 && atomic_load_explicit(&s->seq_out, memory_order_acquire) >= N - 1) {
+        unsigned src = N - (unsigned)p->L;
+        if (atomic_load_explicit(&s->seq_out, memory_order_acquire) >= src) {
+            unsigned prev = src % PH_BUFS;
             for (int c = 0; c < 2; c++) for (int i = 0; i < k; i++) pi->out[c][i] = s->out[prev][c][i];
-            p->last_n = k;
+            p->last_n = k;                  /* the block actually output, after the latency shift */
             for (int c = 0; c < 2; c++) for (int i = 0; i < k; i++) p->last[c][i] = pi->out[c][i];
         } else {
-            if (N > 1) p->underruns++;          /* the startup block is silence, not a missed block */
+            p->underruns++;                 /* the child missed the deadline for the block we need */
             for (int c = 0; c < 2; c++) for (int i = 0; i < k; i++) pi->out[c][i] = 0;
         }
     }
@@ -644,6 +676,8 @@ int plug_crashed(const PlugInst *pi)
     (void)pi; return 0;
 #endif
 }
+
+void plug_set_callback_frames(PlugInst *pi, int frames) { if (pi) pi->cb_frames = frames > 0 ? frames : 256; }
 
 void plug_reset_underruns(PlugInst *pi)
 {

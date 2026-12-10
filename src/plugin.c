@@ -530,6 +530,7 @@ static PlugInst *plug_open_info(const PlugInfo *info, const char *id, double rat
     pi->rate = rate;
     pi->offline = offline;
     pi->in_ch = pi->out_ch = 2;
+    pi->cb_frames = 256;
     snprintf(pi->id, sizeof pi->id, "%s", id);
     atomic_flag_clear(&pi->producing);
     for (int c = 0; c < 2; c++) {
@@ -845,18 +846,23 @@ unsigned char *plug_save(PlugInst *pi, size_t *n, void (*lock)(int on))
 static char ref_error[MAX_PLUGS][200];
 static char child_crash_id[128];
 static long child_crash_frame;
-static int child_crashed;
-void plug_child_crash_clear(void) { child_crashed = 0; child_crash_id[0] = 0; child_crash_frame = 0; }
+static atomic_int child_crashed;
+void plug_child_crash_clear(void)
+{
+    atomic_store_explicit(&child_crashed, 0, memory_order_release);
+    child_crash_id[0] = 0;
+    child_crash_frame = 0;
+}
 void plug_child_crash_note(const char *id, long frame)
 {
-    if (child_crashed) return;
-    child_crashed = 1;
+    if (atomic_load_explicit(&child_crashed, memory_order_acquire)) return;
     snprintf(child_crash_id, sizeof child_crash_id, "%s", id ? id : "");
     child_crash_frame = frame > 0 ? frame : 0;
+    atomic_store_explicit(&child_crashed, 1, memory_order_release);
 }
 int plug_child_crash_take(char *id, size_t n, long *frame)
 {
-    if (!child_crashed) return 0;
+    if (!atomic_load_explicit(&child_crashed, memory_order_acquire)) return 0;
     snprintf(id, n, "%s", child_crash_id);
     if (frame) *frame = child_crash_frame;
     return 1;

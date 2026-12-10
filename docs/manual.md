@@ -553,7 +553,9 @@ installed: `~/.clap`, `~/.vst3`, `/usr/lib/clap` and `/usr/lib/vst3` on Linux; `
   window running, and the plugin shows **Plugin crashed** with **Restart plugin**. Restarting
   reopens the child, restores the last good state and parameters, and sends all-notes-off. The
   switch is saved with the plugin, so a live set reopens protected. Export and bounce wait for the
-  child instead of adding the block, and a protected export matches the native one. Windows hides
+  child instead of adding the block, and a protected export matches the native one. If a protected
+  plugin crashes during an export, the export finishes with that track silent but the status line
+  and the command line say which plugin crashed and from which m:ss it is silent. Windows hides
   this switch until the next phase; VST3 is not protected yet.
 - **Their own windows:** **Window** opens the plugin's own window, with all its controls. A protected
   plugin's window is a separate top-level window owned by its child process. Its settings

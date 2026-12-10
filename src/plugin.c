@@ -518,16 +518,9 @@ static PlugInst *open_insts[512];
 static int nopen;
 
 extern const PlugOps PLUG_PROTECTED_OPS;
-PlugInst *plug_open_ex(const char *id, double rate, const void *state, size_t n, int offline, int protected,
-                       char *err, size_t errlen)
+static PlugInst *plug_open_info(const PlugInfo *info, const char *id, double rate, const void *state, size_t n,
+                                int offline, int protected, char *err, size_t errlen)
 {
-    note_main();
-    plug_scan(NULL);
-    const PlugInfo *info = plug_info(plug_find(id));
-    if (!info) {
-        snprintf(err, errlen, "%s isn't installed", id);
-        return NULL;
-    }
     PlugInst *pi = calloc(1, sizeof *pi);
     if (!pi) {
         snprintf(err, errlen, "out of memory");
@@ -562,6 +555,37 @@ PlugInst *plug_open_ex(const char *id, double rate, const void *state, size_t n,
     return pi;
 }
 
+PlugInst *plug_open_ex(const char *id, double rate, const void *state, size_t n, int offline, int protected,
+                       char *err, size_t errlen)
+{
+    note_main();
+    plug_scan(NULL);
+    const PlugInfo *info = plug_info(plug_find(id));
+    if (!info) {
+        snprintf(err, errlen, "%s isn't installed", id);
+        return NULL;
+    }
+    return plug_open_info(info, id, rate, state, n, offline, protected, err, errlen);
+}
+
+/* Used by --plugin-host: open exactly the file the parent named, without scanning every plugin again. */
+PlugInst *plug_open_at(const char *path, int format, int index, const char *id, double rate, const void *state,
+                       size_t n, int offline, char *err, size_t errlen)
+{
+    note_main();
+    if (!path || !path[0] || !id || !id[0] || format < 0 || format >= PLUG_FORMATS) {
+        snprintf(err, errlen, "bad plugin identity");
+        return NULL;
+    }
+    PlugInfo info;
+    memset(&info, 0, sizeof info);
+    info.format = format;
+    info.index = index;
+    snprintf(info.id, sizeof info.id, "%s", id);
+    snprintf(info.name, sizeof info.name, "%s", id);
+    snprintf(info.path, sizeof info.path, "%s", path);
+    return plug_open_info(&info, id, rate, state, n, offline, 0, err, errlen);
+}
 PlugInst *plug_open(const char *id, double rate, const void *state, size_t n, int offline, char *err, size_t errlen)
 {
     return plug_open_ex(id, rate, state, n, offline, 0, err, errlen);
@@ -819,6 +843,25 @@ unsigned char *plug_save(PlugInst *pi, size_t *n, void (*lock)(int on))
 }
 
 static char ref_error[MAX_PLUGS][200];
+static char child_crash_id[128];
+static long child_crash_frame;
+static int child_crashed;
+void plug_child_crash_clear(void) { child_crashed = 0; child_crash_id[0] = 0; child_crash_frame = 0; }
+void plug_child_crash_note(const char *id, long frame)
+{
+    if (child_crashed) return;
+    child_crashed = 1;
+    snprintf(child_crash_id, sizeof child_crash_id, "%s", id ? id : "");
+    child_crash_frame = frame > 0 ? frame : 0;
+}
+int plug_child_crash_take(char *id, size_t n, long *frame)
+{
+    if (!child_crashed) return 0;
+    snprintf(id, n, "%s", child_crash_id);
+    if (frame) *frame = child_crash_frame;
+    return 1;
+}
+
 void plug_ref_set_error(int ref, const char *err)
 {
     if (ref >= 0 && ref < MAX_PLUGS) snprintf(ref_error[ref], sizeof ref_error[ref], "%s", err ? err : "");

@@ -32,10 +32,11 @@
 
 #ifdef _WIN32
 
-int plug_host_run(const char *shm_name, int ctrl_fd)
+int plug_host_run(const char *shm_name, int ctrl_fd, int wake_fd)
 {
     (void)shm_name;
     (void)ctrl_fd;
+    (void)wake_fd;
     return -1;
 }
 
@@ -51,6 +52,7 @@ int plug_host_run(const char *shm_name, int ctrl_fd)
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -58,7 +60,7 @@ int plug_host_run(const char *shm_name, int ctrl_fd)
 
 #define PH_STATE_LIMIT (64u * 1024u * 1024u)       /* a plugin state above this is refused */
 #define PH_ID_LIMIT 128                            /* the id is shorter than this, including its NUL */
-#define PH_MSG_LIMIT (sizeof(PhOpen) + PH_ID_LIMIT + PH_STATE_LIMIT)
+#define PH_MSG_LIMIT (sizeof(PhOpen) + PH_ID_LIMIT + PH_PATH_LIMIT + PH_STATE_LIMIT)
 #define PH_MAX_PARAMS 4096                         /* protected.c keeps at most this many */
 #define PH_OUT_LIMIT (128u * 1024u * 1024u)        /* unsent control replies (the parent reads them) */
 
@@ -80,12 +82,6 @@ static unsigned long long host_now_ms(void)
 static void host_beat(PhShm *s)
 {
     atomic_store_explicit(&s->heartbeat, host_now_ms(), memory_order_relaxed);
-}
-
-static void host_nap_ms(int ms)
-{
-    struct timespec t = {0, (long)ms * 1000000L};
-    nanosleep(&t, NULL);
 }
 
 /* ---- outgoing control messages: a small queue that never blocks the caller ---- */
@@ -196,20 +192,6 @@ static void ctrl_in_clear(CtrlIn *in)
     in->hdr_got = 0;
 }
 
-/* This executable also scans plugins (--scan-plugin), so a misbehaving file is looked at in yet
- * another process instead of being loaded here.  Use the same cache the parent uses when it exists. */
-static void host_prepare_scan(void)
-{
-    char exe[1100] = "";
-    ssize_t k = readlink("/proc/self/exe", exe, sizeof exe - 1);
-    if (k <= 0) return;
-    exe[k] = 0;
-    char dir[900], cache[1100];
-    user_dir("config", dir, sizeof dir);
-    snprintf(cache, sizeof cache, "%s/plugins.cache", dir);
-    plug_set_scanner(exe, cache);
-}
-
 static int queue_open_reply(OutQ *out, PlugInst *pi, const char *error, PhOpenReply *meta)
 {
     PhOpenReply r;
@@ -288,7 +270,11 @@ static int handle_open(PhShm *s, PlugInst **pip, OutQ *out, const unsigned char 
         queue_open_reply(out, NULL, "the plugin state is too large", NULL);
         return CTRL_OPEN_FAILED;
     }
-    size_t need = sizeof o + (size_t)o.id_len + (size_t)o.state_len;
+    if (o.path_len >= PH_PATH_LIMIT) {
+        queue_open_reply(out, NULL, "bad plugin path length", NULL);
+        return CTRL_OPEN_FAILED;
+    }
+    size_t need = sizeof o + (size_t)o.id_len + (size_t)o.path_len + (size_t)o.state_len;
     if (need != len) {
         queue_open_reply(out, NULL, "bad open message length", NULL);
         return CTRL_OPEN_FAILED;
@@ -302,16 +288,17 @@ static int handle_open(PhShm *s, PlugInst **pip, OutQ *out, const unsigned char 
         return CTRL_CONTINUE;
     }
 
-    char id[PH_ID_LIMIT];
+    char id[PH_ID_LIMIT], path[PH_PATH_LIMIT];
     memcpy(id, body + sizeof o, o.id_len);
     id[o.id_len] = 0;
-    const void *state = o.state_len ? body + sizeof o + o.id_len : NULL;
+    memcpy(path, body + sizeof o + o.id_len, o.path_len);
+    path[o.path_len] = 0;
+    const void *state = o.state_len ? body + sizeof o + o.id_len + o.path_len : NULL;
 
     host_beat(s);
-    host_prepare_scan();
-    plug_scan(NULL);
     char err[200] = "";
-    PlugInst *pi = plug_open(id, o.rate, state, o.state_len, o.offline != 0, err, sizeof err);
+    PlugInst *pi = plug_open_at(path, (int)o.format, (int)o.index, id, o.rate, state, o.state_len,
+                                o.offline != 0, err, sizeof err);
     host_beat(s);
     if (!pi) {
         queue_open_reply(out, NULL, err, NULL);
@@ -626,8 +613,12 @@ static int host_open_shm(const char *name)
     return shm_open(name, O_RDWR, 0600);
 }
 
-int plug_host_run(const char *shm_name, int ctrl_fd)
+int plug_host_run(const char *shm_name, int ctrl_fd, int wake_fd)
 {
+    /* A crashing plugin must not leave a core dump behind.  This is best-effort: a sandbox may not
+     * allow lowering the limit, which is harmless here. */
+    (void)setrlimit(RLIMIT_CORE, &(struct rlimit){0, 0});
+
     if (!shm_name || !shm_name[0] || ctrl_fd < 0) return -1;
 
     int shmfd = host_open_shm(shm_name);
@@ -721,7 +712,7 @@ int plug_host_run(const char *shm_name, int ctrl_fd)
 
         /* Wait briefly for control, keeping the heartbeat fresh.  This is also where the child
          * sleeps; replies are queued above, so no control write can block audio processing. */
-        cr = ctrl_service(ctrl_fd, &in, s, &pi, &out, &closed, 1);
+        cr = ctrl_service(ctrl_fd, &in, s, &pi, &out, &closed, 0);
         if (cr == CTRL_FATAL || cr == CTRL_OPEN_FAILED) {
             outq_flush_wait(ctrl_fd, &out, s, 1000);
             rc = -1;
@@ -736,8 +727,13 @@ int plug_host_run(const char *shm_name, int ctrl_fd)
             rc = 0;
             break;
         }
+        /* Sleep until an audio block or a control message; no 500 Hz idle polling. */
+        struct pollfd pfd[2] = {{wake_fd, POLLIN, 0}, {ctrl_fd, POLLIN, 0}};
+        if (poll(pfd, 2, 1000) > 0 && (pfd[0].revents & POLLIN)) {
+            uint64_t n = 0;
+            while (read(wake_fd, &n, sizeof n) > 0) {}
+        }
         host_beat(s);
-        host_nap_ms(1);
     }
 
     if (pi) plug_close(pi);

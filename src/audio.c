@@ -1567,6 +1567,7 @@ static int write_audio(const char *path, const ExportOptions *o, const float *bu
 int project_export(const Project *p, const ExportOptions *o, const char *base, char *msg, size_t msglen)
 {
     recovery_pause("exporting");
+    plug_child_crash_clear();
     long a = 0, b = project_end(p);
     if (o->loop_only) {
         if (p->loop_end <= p->loop_start) {
@@ -1638,6 +1639,17 @@ int project_export(const Project *p, const ExportOptions *o, const char *base, c
     else
         snprintf(msg, msglen, "Exported %d stems like %s (%s, %g kHz, %s)", files, first, f->name,
                  rate / 1000.0, depth);
+    char cid[128];
+    long cf = 0;
+    if (plug_child_crash_take(cid, sizeof cid, &cf)) {
+        const char *name = cid;
+        for (int i = 0; i < p->nplugs; i++)
+            if (!strcmp(p->plugs[i].id, cid)) { name = p->plugs[i].name; break; }
+        long sec = cf / (SR > 0 ? SR : 48000);
+        size_t at = strlen(msg);
+        snprintf(msg + at, msglen > at ? msglen - at : 0,
+                 ". WARNING: %s crashed during export; its track is silent from %ld:%02ld", name, sec / 60, sec % 60);
+    }
     recovery_resume();
     return 0;
 }

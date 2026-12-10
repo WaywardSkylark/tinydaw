@@ -51,13 +51,20 @@ PlugInst *plug_open(const char *id, double rate, const void *state, size_t n, in
 /* `protected`: run a CLAP plugin in its own host process (Linux phase 3); ignored on Windows. */
 PlugInst *plug_open_ex(const char *id, double rate, const void *state, size_t n, int offline, int protected,
                        char *err, size_t errlen);
+PlugInst *plug_open_at(const char *path, int format, int index, const char *id, double rate, const void *state,
+                       size_t n, int offline, char *err, size_t errlen);
 int plug_protected_supported(void);
 int plug_is_protected(const PlugInst *pi);
 int plug_crashed(const PlugInst *pi);
 const char *plug_crash_text(const PlugInst *pi);
 int plug_underruns(const PlugInst *pi);
+int plug_child_pid(const PlugInst *pi);   /* protected: the host process, or 0 */
+void plug_reset_underruns(PlugInst *pi);
 void plug_ref_set_error(int ref, const char *err);   /* runtime only: why a protected ref didn't open */
 const char *plug_ref_error(int ref);
+void plug_child_crash_clear(void);
+void plug_child_crash_note(const char *id, long frame);
+int plug_child_crash_take(char *id, size_t n, long *frame);   /* 1 if a protected child crashed */
 void plug_request_restart(PlugInst *pi);
 /* How long it keeps sounding after its input stops, in frames (PLUG_TAIL_INFINITE: until it's switched off). */
 #define PLUG_TAIL_INFINITE 0x7fffffff

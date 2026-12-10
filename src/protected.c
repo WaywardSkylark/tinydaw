@@ -14,6 +14,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
+#include <sys/eventfd.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -25,6 +26,7 @@ extern char **environ;
 
 typedef struct {
     int fd;                     /* parent's end of the control socketpair */
+    int wake;                   /* eventfd: one write per audio block */
     pid_t pid;
     char shm_name[80];
     PhShm *shm;
@@ -32,17 +34,24 @@ typedef struct {
     unsigned seq;
     unsigned long long hb_seen;
     double hb_time;
-    int crashed, fade, underruns;
+    atomic_int crashed;
+    int fade, underruns;
+    int fade_pos, last_n;
+    float last[2][PLUG_MAX_FRAMES];
     int gui_was;
     long tail;
     unsigned char *state;       /* the last good state, for save while crashed and restart */
     size_t nstate;
     char error[200];
+    char id[128];
+    long last_frame;
 } Prot;
 
 #define PROT_BLOCK 256           /* fx.c's block: one block of extra latency, reported to PDC */
 #define PROT_TIMEOUT_MS 10000.0
+#define PROT_OPEN_TIMEOUT_MS 10000.0  /* review minimum; phase 4 moves host open off the main thread */
 #define PROT_HB_MS 2000.0
+#define PROT_POLL_MS 50
 
 static double now_ms(void)
 {
@@ -62,17 +71,47 @@ static int send_all(int fd, const void *p, size_t n)
     return 0;
 }
 
-static int recv_all(int fd, void *p, size_t n, double limit_ms)
+static void prot_crash(Prot *p, const char *why);
+
+/* Receive exactly n bytes, watching the child while waiting.  The socket poll is cut into short slices
+ * so a hung child is noticed after the heartbeat timeout, not after the whole control-reply timeout. */
+static int recv_all_watch(Prot *p, int fd, void *dst, size_t n, double limit_ms)
 {
-    unsigned char *b = p;
+    unsigned char *b = dst;
     double end = now_ms() + limit_ms;
     while (n) {
+        double left = end - now_ms();
+        if (left <= 0) return -1;
         struct pollfd pf = {fd, POLLIN, 0};
-        int left = (int)(end - now_ms());
-        if (left <= 0 || poll(&pf, 1, left) <= 0) return -1;
-        ssize_t k = read(fd, b, n);
-        if (k <= 0) return -1;
-        b += k; n -= (size_t)k;
+        int slice = left > PROT_POLL_MS ? PROT_POLL_MS : (left > 1.0 ? (int)left : 1);
+        int pr = poll(&pf, 1, slice);
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        if (pr > 0) {
+            ssize_t k = read(fd, b, n);
+            if (k <= 0) return -1;
+            b += k; n -= (size_t)k;
+            continue;
+        }
+        if (!p) continue;
+        if (p->pid <= 0) { prot_crash(p, "plugin host crashed"); return -1; }
+        int st;
+        pid_t w = waitpid(p->pid, &st, WNOHANG);
+        if (w == p->pid) {
+            p->pid = -1;                       /* already reaped: prot_crash must not wait again */
+            prot_crash(p, "plugin host crashed");
+            return -1;
+        }
+        if (p->shm) {
+            unsigned long long hb = atomic_load_explicit(&p->shm->heartbeat, memory_order_acquire);
+            if (hb != p->hb_seen) { p->hb_seen = hb; p->hb_time = now_ms(); }
+        }
+        if (now_ms() - p->hb_time > PROT_HB_MS) {
+            prot_crash(p, "plugin host stopped responding");
+            return -1;
+        }
     }
     return 0;
 }
@@ -83,27 +122,34 @@ static int send_msg(int fd, uint32_t type, const void *p, uint32_t n)
     return send_all(fd, &m, sizeof m) == 0 && (!n || send_all(fd, p, n) == 0) ? 0 : -1;
 }
 
-/* control replies are small except state; caller frees *body */
-static int recv_msg(int fd, uint32_t want, void **body, uint32_t *n, double limit_ms)
+/* control replies are small except state; caller frees *body.  p is optional: the open path stays
+ * context-free (recv_msg_open) and gets the 10 s cap below. */
+static int recv_msg(Prot *p, int fd, uint32_t want, void **body, uint32_t *n, double limit_ms)
 {
     PhMsg m;
     *body = NULL; *n = 0;
-    if (recv_all(fd, &m, sizeof m, limit_ms) != 0 || m.type != want || m.len > (uint32_t)PLUG_STATE_MAX) return -1;
+    if (recv_all_watch(p, fd, &m, sizeof m, limit_ms) != 0 || m.type != want || m.len > (uint32_t)PLUG_STATE_MAX) return -1;
     if (m.len) {
         *body = malloc(m.len);
         if (!*body) return -1;
-        if (recv_all(fd, *body, m.len, limit_ms) != 0) { free(*body); *body = NULL; return -1; }
+        if (recv_all_watch(p, fd, *body, m.len, limit_ms) != 0) { free(*body); *body = NULL; return -1; }
     }
     *n = m.len;
     return 0;
 }
 
+static int recv_msg_open(int fd, uint32_t want, void **body, uint32_t *n, double limit_ms)
+{
+    return recv_msg(NULL, fd, want, body, n, limit_ms);
+}
+
 static void prot_crash(Prot *p, const char *why)
 {
-    if (!p || p->crashed) return;
-    p->crashed = 1;
+    if (!p) return;
+    if (atomic_exchange_explicit(&p->crashed, 1, memory_order_acq_rel)) return;
     p->fade = 0;
     snprintf(p->error, sizeof p->error, "%s", why ? why : "plugin host stopped");
+    plug_child_crash_note(p->id, p->last_frame);
     if (p->pid > 0) {
         kill(p->pid, SIGKILL);
         waitpid(p->pid, NULL, 0);
@@ -117,6 +163,8 @@ static void prot_cleanup(Prot *p)
     if (p->pid > 0) { kill(p->pid, SIGKILL); waitpid(p->pid, NULL, 0); p->pid = -1; }
     if (p->fd >= 0) close(p->fd);
     p->fd = -1;
+    if (p->wake >= 0) close(p->wake);
+    p->wake = -1;
     if (p->shm && p->shm != MAP_FAILED) munmap(p->shm, p->shm_size);
     p->shm = NULL;
     p->shm_name[0] = 0;
@@ -130,7 +178,7 @@ static int read_state(PlugInst *pi, Prot *p)
     (void)pi;
     if (send_msg(p->fd, PHM_STATE_GET, NULL, 0) != 0) return -1;
     void *b = NULL; uint32_t n = 0;
-    if (recv_msg(p->fd, PHM_STATE_REPLY, &b, &n, PROT_TIMEOUT_MS) != 0 || n < sizeof(PhStateReply)) {
+    if (recv_msg(p, p->fd, PHM_STATE_REPLY, &b, &n, PROT_TIMEOUT_MS) != 0 || n < sizeof(PhStateReply)) {
         free(b); return -1;
     }
     PhStateReply *r = b;
@@ -149,7 +197,7 @@ static int spawn_host(PlugInst *pi, const PlugInfo *info, const void *state, siz
 {
     Prot *p = pi->impl;
     if (!p) {
-        p = calloc(1, sizeof *p); p->fd = -1;
+        p = calloc(1, sizeof *p); p->fd = -1; p->wake = -1;
         pi->impl = p;
     }
     /* a fresh shared block */
@@ -171,55 +219,84 @@ static int spawn_host(PlugInst *pi, const PlugInfo *info, const void *state, siz
     atomic_store(&p->shm->version, PH_VERSION);
     atomic_store(&p->shm->heartbeat, 0);
 
+    int wake = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    if (wake < 0) {
+        snprintf(err, errlen, "can't make the protected plugin's wakeup");
+        return -1;
+    }
     int sv[2];
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) {
+        close(wake);
         snprintf(err, errlen, "can't make the protected plugin's control socket");
         return -1;
     }
     char exe[1100] = "";
     ssize_t k = readlink("/proc/self/exe", exe, sizeof exe - 1);
     exe[k > 0 ? k : 0] = 0;
+    /* duplicate to high numbers first: the three targets (3, 4, 5) must not alias the source fds */
+    int shm_src = fcntl(fd, F_DUPFD_CLOEXEC, 100);
+    int ctrl_src = fcntl(sv[1], F_DUPFD_CLOEXEC, 101);
+    int wake_src = fcntl(wake, F_DUPFD_CLOEXEC, 102);
+    if (shm_src < 0 || ctrl_src < 0 || wake_src < 0) {
+        if (shm_src >= 0) close(shm_src);
+        if (ctrl_src >= 0) close(ctrl_src);
+        if (wake_src >= 0) close(wake_src);
+        close(sv[0]); close(sv[1]); close(wake); close(fd);
+        snprintf(err, errlen, "can't pass the protected plugin's descriptors");
+        return -1;
+    }
     posix_spawn_file_actions_t fa;
     posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_adddup2(&fa, fd, 4);
-    posix_spawn_file_actions_adddup2(&fa, sv[1], 3);
-    char *argv[] = {exe, "--plugin-host", "4", "3", NULL};
+    posix_spawn_file_actions_adddup2(&fa, shm_src, 4);
+    posix_spawn_file_actions_adddup2(&fa, ctrl_src, 3);
+    posix_spawn_file_actions_adddup2(&fa, wake_src, 5);
+    char *argv[] = {exe, "--plugin-host", "4", "3", "5", NULL};
     pid_t pid = -1;
     int rc = posix_spawn(&pid, exe, &fa, NULL, argv, environ);
     posix_spawn_file_actions_destroy(&fa);
     close(sv[1]);
     close(fd);
+    close(shm_src); close(ctrl_src); close(wake_src);
     if (rc != 0) {
+        close(wake);
         close(sv[0]);
         snprintf(err, errlen, "can't start the protected plugin host");
         return -1;
     }
+    snprintf(p->id, sizeof p->id, "%s", info->id);
     p->fd = sv[0];
+    p->wake = wake;
     p->pid = pid;
     p->seq = 0;
     p->hb_seen = 0;
     p->hb_time = now_ms();
-    p->crashed = 0;
+    p->fade_pos = p->last_n = 0;
+    atomic_store_explicit(&p->crashed, 0, memory_order_release);
 
     size_t il = strlen(info->id);
     if (il > 127 || n > PLUG_STATE_MAX) {
         snprintf(err, errlen, "the plugin's identity or state is too large");
         return -1;
     }
-    PhOpen o = {PH_MAGIC, pi->rate, (uint32_t)pi->offline, (uint32_t)il, (uint32_t)n};
-    unsigned char *body = malloc(sizeof o + il + n);
+    size_t pl = strlen(info->path);
+    if (pl >= PH_PATH_LIMIT || pl < 1) { snprintf(err, errlen, "the plugin's path is too long"); return -1; }
+    PhOpen o = {.magic = PH_MAGIC, .rate = pi->rate, .offline = (uint32_t)pi->offline, .id_len = (uint32_t)il,
+                .state_len = (uint32_t)n, .path_len = (uint32_t)pl, .format = (uint32_t)info->format,
+                .index = (uint32_t)info->index};
+    unsigned char *body = malloc(sizeof o + il + pl + n);
     if (!body) { snprintf(err, errlen, "out of memory"); return -1; }
     memcpy(body, &o, sizeof o);
     memcpy(body + sizeof o, info->id, il);
-    if (n) memcpy(body + sizeof o + il, state, n);
-    int bad = send_msg(p->fd, PHM_OPEN, body, (uint32_t)(sizeof o + il + n));
+    memcpy(body + sizeof o + il, info->path, pl);
+    if (n) memcpy(body + sizeof o + il + pl, state, n);
+    int bad = send_msg(p->fd, PHM_OPEN, body, (uint32_t)(sizeof o + il + pl + n));
     free(body);
     if (bad) { snprintf(err, errlen, "can't send the protected plugin's open message"); return -1; }
 
     void *rb = NULL; uint32_t rn = 0;
-    if (recv_msg(p->fd, PHM_OPEN_REPLY, &rb, &rn, 30000.0) != 0 || rn < sizeof(PhOpenReply)) {
+    if (recv_msg_open(p->fd, PHM_OPEN_REPLY, &rb, &rn, PROT_OPEN_TIMEOUT_MS) != 0 || rn < sizeof(PhOpenReply)) {
         free(rb);
-        snprintf(err, errlen, "the protected plugin host didn't answer");
+        snprintf(err, errlen, "the protected plugin host didn't answer within 10 s");
         return -1;
     }
     PhOpenReply *r = rb;
@@ -269,7 +346,7 @@ static int spawn_host(PlugInst *pi, const PlugInfo *info, const void *state, siz
 static int prot_open(PlugInst *pi, const PlugInfo *info, const void *state, size_t n, char *err, size_t errlen)
 {
     Prot *p = calloc(1, sizeof *p);
-    p->fd = -1;
+    p->fd = -1; p->wake = -1;
     pi->impl = p;
     if (spawn_host(pi, info, state, n, err, errlen) != 0) {
         prot_cleanup(p);
@@ -304,13 +381,19 @@ static void prot_run(PlugInst *pi, int k, int n0, int n1, int first)
         for (int c = 0; c < 2; c++) for (int i = 0; i < k; i++) pi->out[c][i] = 0;
         return;
     }
-    if (p->crashed) {
-        float g = p->fade < 256 ? 1.0f - p->fade / 256.0f : 0.0f;
-        for (int c = 0; c < 2; c++) for (int i = 0; i < k; i++) pi->out[c][i] *= g;
-        p->fade += k;
+    if (atomic_load_explicit(&p->crashed, memory_order_acquire)) {
+        /* one fade of the last good block, then zeros: never repeat the stale block every callback */
+        for (int c = 0; c < 2; c++)
+            for (int i = 0; i < k; i++) {
+                int at = p->fade_pos + i;
+                float g = at < 256 ? 1.0f - at / 256.0f : 0.0f;
+                pi->out[c][i] = i < p->last_n ? p->last[c][i] * g : 0.0f;
+            }
+        p->fade_pos += k;
         return;
     }
     unsigned N = ++p->seq, b = N % PH_BUFS;
+    p->last_frame = pi->song_frame;
     PhShm *s = p->shm;
     uint32_t ec = 0;
     for (int i = n0; i < n1 && ec < PH_MAX_EVENTS; i++) {
@@ -337,6 +420,7 @@ static void prot_run(PlugInst *pi, int k, int n0, int n1, int first)
     s->song_frame = pi->song_frame;
     s->playing = pi->playing;
     atomic_store_explicit(&s->seq_in, N, memory_order_release);
+    if (p->wake >= 0) { uint64_t one = 1; (void)write(p->wake, &one, sizeof one); }
     if (pi->offline) {
         double end = now_ms() + 30000.0;
         while (atomic_load_explicit(&s->seq_out, memory_order_acquire) < N) {
@@ -349,7 +433,7 @@ static void prot_run(PlugInst *pi, int k, int n0, int n1, int first)
             if (now_ms() > end) { prot_crash(p, "the plugin host didn't finish an offline block"); break; }
             struct timespec t = {0, 100000}; nanosleep(&t, NULL);
         }
-        if (p->crashed) {
+        if (atomic_load_explicit(&p->crashed, memory_order_acquire)) {
             for (int c = 0; c < 2; c++) for (int i = 0; i < k; i++) pi->out[c][i] = 0;
             return;
         }
@@ -358,8 +442,10 @@ static void prot_run(PlugInst *pi, int k, int n0, int n1, int first)
         unsigned prev = (N - 1) % PH_BUFS;
         if (N > 1 && atomic_load_explicit(&s->seq_out, memory_order_acquire) >= N - 1) {
             for (int c = 0; c < 2; c++) for (int i = 0; i < k; i++) pi->out[c][i] = s->out[prev][c][i];
+            p->last_n = k;
+            for (int c = 0; c < 2; c++) for (int i = 0; i < k; i++) p->last[c][i] = pi->out[c][i];
         } else {
-            p->underruns++;
+            if (N > 1) p->underruns++;          /* the startup block is silence, not a missed block */
             for (int c = 0; c < 2; c++) for (int i = 0; i < k; i++) pi->out[c][i] = 0;
         }
     }
@@ -370,7 +456,7 @@ static unsigned char *prot_save(PlugInst *pi, size_t *n)
     *n = 0;
     Prot *p = pi->impl;
     if (!p) return NULL;
-    if (!p->crashed && read_state(pi, p) != 0) prot_crash(p, "the plugin host stopped while saving");
+    if (!atomic_load_explicit(&p->crashed, memory_order_acquire) && read_state(pi, p) != 0) prot_crash(p, "the plugin host stopped while saving");
     if (!p->state) return NULL;
     unsigned char *copy = malloc(p->nstate ? p->nstate : 1);
     if (copy && p->nstate) memcpy(copy, p->state, p->nstate);
@@ -381,7 +467,7 @@ static unsigned char *prot_save(PlugInst *pi, size_t *n)
 static int prot_set_state(PlugInst *pi, const void *data, size_t n, char *err, size_t errlen)
 {
     Prot *p = pi->impl;
-    if (!p || p->crashed) { snprintf(err, errlen, "the plugin is offline"); return -1; }
+    if (!p || atomic_load_explicit(&p->crashed, memory_order_acquire)) { snprintf(err, errlen, "the plugin is offline"); return -1; }
     if (n > PLUG_STATE_MAX) { snprintf(err, errlen, "state is too large"); return -1; }
     uint32_t len = (uint32_t)(sizeof(PhStateReply) + n);
     PhStateReply h = {0, (uint32_t)n};
@@ -392,7 +478,7 @@ static int prot_set_state(PlugInst *pi, const void *data, size_t n, char *err, s
     free(body);
     if (bad) { snprintf(err, errlen, "the plugin host stopped"); return -1; }
     void *rb = NULL; uint32_t rn = 0;
-    if (recv_msg(p->fd, PHM_STATE_REPLY, &rb, &rn, PROT_TIMEOUT_MS) != 0 || rn < sizeof(PhStateReply)) {
+    if (recv_msg(p, p->fd, PHM_STATE_REPLY, &rb, &rn, PROT_TIMEOUT_MS) != 0 || rn < sizeof(PhStateReply)) {
         free(rb); prot_crash(p, "plugin host stopped while loading state");
         snprintf(err, errlen, "the plugin host didn't answer"); return -1;
     }
@@ -423,7 +509,7 @@ static void prot_idle(PlugInst *pi)
             prot_crash(p, WIFSIGNALED(st) ? "plugin host crashed" : "plugin host exited");
         }
     }
-    if (!p->crashed && p->shm) {
+    if (!atomic_load_explicit(&p->crashed, memory_order_acquire) && p->shm) {
         unsigned long long hb = atomic_load_explicit(&p->shm->heartbeat, memory_order_acquire);
         if (hb != p->hb_seen) { p->hb_seen = hb; p->hb_time = now_ms(); }
         if (now_ms() - p->hb_time > PROT_HB_MS) prot_crash(p, "plugin host stopped responding");
@@ -453,9 +539,10 @@ static int prot_restart(PlugInst *pi)
     if (vals) for (int i = 0; i < np; i++) vals[i] = pi->val[i];
     if (p->pid > 0) { kill(p->pid, SIGKILL); waitpid(p->pid, NULL, 0); p->pid = -1; }
     if (p->fd >= 0) { close(p->fd); p->fd = -1; }
+    if (p->wake >= 0) { close(p->wake); p->wake = -1; }
     if (p->shm && p->shm != MAP_FAILED) { munmap(p->shm, p->shm_size); p->shm = NULL; }
     p->shm_name[0] = 0;
-    p->crashed = 0; p->fade = 0; p->seq = 0;
+    atomic_store_explicit(&p->crashed, 0, memory_order_release); p->fade = 0; p->fade_pos = 0; p->last_n = 0; p->seq = 0;
     PlugInfo info;
     memset(&info, 0, sizeof info);
     snprintf(info.id, sizeof info.id, "%s", pi->id);
@@ -493,10 +580,10 @@ static int prot_gui_open(PlugInst *pi, uintptr_t parent, int *w, int *h)
     (void)parent;
     Prot *p = pi->impl;
     *w = *h = 0;
-    if (!p || p->crashed) return 0;
+    if (!p || atomic_load_explicit(&p->crashed, memory_order_acquire)) return 0;
     if (send_msg(p->fd, PHM_GUI_OPEN, NULL, 0) != 0) { prot_crash(p, "plugin host stopped"); return 0; }
     void *rb = NULL; uint32_t rn = 0;
-    if (recv_msg(p->fd, PHM_GUI_REPLY, &rb, &rn, 3000.0) != 0 || rn < sizeof(PhGuiReply)) {
+    if (recv_msg(p, p->fd, PHM_GUI_REPLY, &rb, &rn, 3000.0) != 0 || rn < sizeof(PhGuiReply)) {
         free(rb); prot_crash(p, "plugin window didn't open"); return 0;
     }
     PhGuiReply *r = rb;
@@ -512,14 +599,14 @@ static void prot_gui_close(PlugInst *pi)
     Prot *p = pi->impl;
     if (!p) return;
     p->gui_was = 0;
-    if (!p->crashed && p->fd >= 0) send_msg(p->fd, PHM_GUI_CLOSE, NULL, 0);
+    if (!atomic_load_explicit(&p->crashed, memory_order_acquire) && p->fd >= 0) send_msg(p->fd, PHM_GUI_CLOSE, NULL, 0);
 }
 static int prot_gui_resizable(PlugInst *pi) { (void)pi; return 0; }
 static void prot_gui_set_size(PlugInst *pi, int *w, int *h) { (void)pi; (void)w; (void)h; }
 static int prot_has_gui(PlugInst *pi)
 {
     Prot *p = pi->impl;
-    if (!p || !p->shm || p->crashed) return 0;
+    if (!p || !p->shm || atomic_load_explicit(&p->crashed, memory_order_acquire)) return 0;
     return atomic_load(&p->shm->has_gui) ? 2 : 0;   /* 2: a window of its own, in the child */
 }
 
@@ -552,7 +639,27 @@ int plug_crashed(const PlugInst *pi)
 {
 #ifndef _WIN32
     Prot *p = pi ? pi->impl : NULL;
-    return p && p->crashed;
+    return p && atomic_load_explicit(&p->crashed, memory_order_acquire);
+#else
+    (void)pi; return 0;
+#endif
+}
+
+void plug_reset_underruns(PlugInst *pi)
+{
+#ifndef _WIN32
+    Prot *p = pi ? pi->impl : NULL;
+    if (p) p->underruns = 0;
+#else
+    (void)pi;
+#endif
+}
+
+int plug_child_pid(const PlugInst *pi)
+{
+#ifndef _WIN32
+    Prot *p = pi ? pi->impl : NULL;
+    return p && p->pid > 0 ? (int)p->pid : 0;
 #else
     (void)pi; return 0;
 #endif
@@ -572,7 +679,7 @@ const char *plug_crash_text(const PlugInst *pi)
 {
 #ifndef _WIN32
     Prot *p = pi ? pi->impl : NULL;
-    return p && p->crashed ? p->error : "";
+    return p && atomic_load_explicit(&p->crashed, memory_order_acquire) ? p->error : "";
 #else
     (void)pi; return "";
 #endif

@@ -11,7 +11,7 @@
 #define PH_MAX_FRAMES 4096
 #define PH_MAX_EVENTS 1024
 #define PH_MAX_FEEDBACK 256
-#define PH_BUFS 4
+#define PH_BUFS 8
 
 typedef struct {
     uint32_t frame;                    /* into the block */
@@ -52,12 +52,15 @@ enum {
 };
 typedef struct { uint32_t type, len; } PhMsg;
 
+#define PH_PATH_LIMIT 1100
 typedef struct {
     uint32_t magic;
     double rate;
     uint32_t offline;
     uint32_t id_len;
-    uint32_t state_len;                /* follows the id */
+    uint32_t state_len;
+    uint32_t path_len;
+    uint32_t format, index;
 } PhOpen;
 
 typedef struct {
@@ -78,6 +81,6 @@ typedef struct { uint32_t status, w, h; } PhGuiReply;
 int plug_protected_supported(void);
 
 /* child entry point (plugin_host.c): called from main before SDL starts */
-int plug_host_run(const char *shm_name, int ctrl_fd);
+int plug_host_run(const char *shm_name, int ctrl_fd, int wake_fd);
 
 #endif

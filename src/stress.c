@@ -23,7 +23,7 @@ static int add_plugin(int track, const char *name, int format, int instrument)
     }
     LOCK();
     int ref = plugref_add(&P, plug_info(i)->id, plug_info(i)->name);
-    if (ref >= 0 && format == PLUG_CLAP && getenv("TINYDAW_STRESS_PROTECTED")) P.plugs[ref].protected = 1;
+    if (ref >= 0 && getenv("TINYDAW_STRESS_PROTECTED")) P.plugs[ref].protected = 1;
     if (ref >= 0 && instrument) P.tracks[track].instrument = ref + 1;
     else if (ref >= 0 && P.tracks[track].rack.n < RACK_SLOTS) P.tracks[track].rack.fx[P.tracks[track].rack.n++] = (RackFx){FXR_PLUGIN, 1, {(float)ref}};
     UNLOCK();

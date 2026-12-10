@@ -12,6 +12,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
 #include <sys/eventfd.h>
@@ -32,8 +33,11 @@ typedef struct {
     PhShm *shm;
     size_t shm_size;
     unsigned seq;
-    unsigned long long hb_seen;
-    double hb_time;
+    unsigned long long hb_seen;       /* main thread's beat */
+    unsigned long long audio_seen;    /* audio thread's beat */
+    unsigned long long seq_seen;
+    double hb_time, audio_time, seq_time, busy_time;
+    int busy_prev;
     atomic_int crashed;
     int fade, underruns;
     int offline;                /* this instance is an export/bounce: only crashes here warn */
@@ -51,11 +55,39 @@ typedef struct {
     char error[200];
     char id[128];
     long last_frame;
+    /* startup/restart happens on a worker thread: the main thread keeps running while a child plugin
+     * initialises.  ready is set once the attempt has finished (success or failure); starting stays 1
+     * until prot_idle has published the result.  The worker fills the plain fields below before it
+     * stores worker_done with release ordering; only the main thread reads them, after acquiring it. */
+    pthread_t worker;
+    int worker_running;
+    atomic_int ready;           /* an open/restart attempt has finished (see start_failed) */
+    atomic_int starting;        /* the worker is running, or done and not yet published by prot_idle */
+    atomic_int start_failed;
+    atomic_int worker_done;
+    atomic_int cancel;          /* prot_close: ask the worker to stop waiting on the child */
+    atomic_int worker_pid;      /* the child, once spawned: so close can unblock a send/recv */
+    int worker_ok;
+    char worker_err[200];
+    unsigned char *next_state;  /* the state the worker read from a newly opened child */
+    size_t next_nstate;
+    /* parameters/metadata are staged here by spawn_host and published to pi by prot_idle, so the main
+     * thread never sees a half-filled PlugInst during startup */
+    PlugParam *next_pinfo;
+    double *next_val, *next_aval;
+    int next_np;
+    int next_in_ch, next_out_ch, next_instrument;
+    int next_latency, next_has_gui;
+    long next_tail;
+    double *restart_vals;       /* values to put back after an async restart */
+    int restart_np;
+    int was_restart;
 } Prot;
 
 #define PROT_BLOCK 256           /* fx.c's block: one block of extra latency, reported to PDC */
 #define PROT_TIMEOUT_MS 10000.0
 #define PROT_OPEN_TIMEOUT_MS 10000.0  /* review minimum; phase 4 moves host open off the main thread */
+#define PROT_CLOSE_JOIN_MS 200.0      /* prot_close: let a cancelling worker finish before killing the child */
 #define PROT_HB_MS 2000.0
 #define PROT_POLL_MS 50
 
@@ -78,14 +110,18 @@ static int send_all(int fd, const void *p, size_t n)
 }
 
 static void prot_crash(Prot *p, const char *why);
+static int prot_gui_open(PlugInst *pi, uintptr_t parent, int *w, int *h);
 
 /* Receive exactly n bytes, watching the child while waiting.  The socket poll is cut into short slices
- * so a hung child is noticed after the heartbeat timeout, not after the whole control-reply timeout. */
-static int recv_all_watch(Prot *p, int fd, void *dst, size_t n, double limit_ms)
+ * so a hung child is noticed after the heartbeat timeout, not after the whole control-reply timeout.
+ * `watch` 0 is the open path: it must not heartbeat (a child may legitimately spend seconds in plugin
+ * init), but it still observes `cancel` so prot_close can stop it. */
+static int recv_all_watch(Prot *p, int fd, void *dst, size_t n, double limit_ms, int watch)
 {
     unsigned char *b = dst;
     double end = now_ms() + limit_ms;
     while (n) {
+        if (p && atomic_load_explicit(&p->cancel, memory_order_acquire)) return -1;
         double left = end - now_ms();
         if (left <= 0) return -1;
         struct pollfd pf = {fd, POLLIN, 0};
@@ -101,22 +137,26 @@ static int recv_all_watch(Prot *p, int fd, void *dst, size_t n, double limit_ms)
             b += k; n -= (size_t)k;
             continue;
         }
-        if (!p) continue;
+        if (!watch || !p) continue;
         if (p->pid <= 0) { prot_crash(p, "plugin host crashed"); return -1; }
         int st;
         pid_t w = waitpid(p->pid, &st, WNOHANG);
         if (w == p->pid) {
             p->pid = -1;                       /* already reaped: prot_crash must not wait again */
+            atomic_store_explicit(&p->worker_pid, 0, memory_order_release);
             prot_crash(p, "plugin host crashed");
             return -1;
         }
         if (p->shm) {
-            unsigned long long hb = atomic_load_explicit(&p->shm->heartbeat, memory_order_acquire);
+            unsigned long long hb = atomic_load_explicit(&p->shm->main_beat, memory_order_acquire);
+            if (!hb) hb = atomic_load_explicit(&p->shm->heartbeat, memory_order_acquire);
             if (hb != p->hb_seen) { p->hb_seen = hb; p->hb_time = now_ms(); }
-        }
-        if (now_ms() - p->hb_time > PROT_HB_MS) {
-            prot_crash(p, "plugin host stopped responding");
-            return -1;
+            int busy = atomic_load_explicit(&p->shm->main_busy, memory_order_acquire);
+            if (busy && !p->busy_prev) p->busy_time = now_ms();
+            p->busy_prev = busy;
+            double limit = busy ? 30000.0 : PROT_HB_MS;
+            double since = busy ? p->busy_time : p->hb_time;
+            if (now_ms() - since > limit) { prot_crash(p, busy ? "plugin host's long call stopped" : "plugin host stopped responding"); return -1; }
         }
     }
     return 0;
@@ -130,23 +170,29 @@ static int send_msg(int fd, uint32_t type, const void *p, uint32_t n)
 
 /* control replies are small except state; caller frees *body.  p is optional: the open path stays
  * context-free (recv_msg_open) and gets the 10 s cap below. */
-static int recv_msg(Prot *p, int fd, uint32_t want, void **body, uint32_t *n, double limit_ms)
+static int recv_msg_watch(Prot *p, int fd, uint32_t want, void **body, uint32_t *n, double limit_ms, int watch)
 {
     PhMsg m;
     *body = NULL; *n = 0;
-    if (recv_all_watch(p, fd, &m, sizeof m, limit_ms) != 0 || m.type != want || m.len > (uint32_t)PLUG_STATE_MAX) return -1;
+    if (recv_all_watch(p, fd, &m, sizeof m, limit_ms, watch) != 0 || m.type != want || m.len > (uint32_t)PLUG_STATE_MAX) return -1;
     if (m.len) {
         *body = malloc(m.len);
         if (!*body) return -1;
-        if (recv_all_watch(p, fd, *body, m.len, limit_ms) != 0) { free(*body); *body = NULL; return -1; }
+        if (recv_all_watch(p, fd, *body, m.len, limit_ms, watch) != 0) { free(*body); *body = NULL; return -1; }
     }
     *n = m.len;
     return 0;
 }
 
-static int recv_msg_open(int fd, uint32_t want, void **body, uint32_t *n, double limit_ms)
+static int recv_msg(Prot *p, int fd, uint32_t want, void **body, uint32_t *n, double limit_ms)
 {
-    return recv_msg(NULL, fd, want, body, n, limit_ms);
+    return recv_msg_watch(p, fd, want, body, n, limit_ms, 1);
+}
+
+/* the open reply: watch for cancellation, but not for heartbeats (the child is still initialising) */
+static int recv_msg_open(Prot *p, int fd, uint32_t want, void **body, uint32_t *n, double limit_ms)
+{
+    return recv_msg_watch(p, fd, want, body, n, limit_ms, 0);
 }
 
 static void prot_crash(Prot *p, const char *why)
@@ -160,6 +206,7 @@ static void prot_crash(Prot *p, const char *why)
         kill(p->pid, SIGKILL);
         waitpid(p->pid, NULL, 0);
         p->pid = -1;
+        atomic_store_explicit(&p->worker_pid, 0, memory_order_release);
     }
 }
 
@@ -167,6 +214,7 @@ static void prot_cleanup(Prot *p)
 {
     if (!p) return;
     if (p->pid > 0) { kill(p->pid, SIGKILL); waitpid(p->pid, NULL, 0); p->pid = -1; }
+    atomic_store_explicit(&p->worker_pid, 0, memory_order_release);
     if (p->fd >= 0) close(p->fd);
     p->fd = -1;
     if (p->wake >= 0) close(p->wake);
@@ -177,11 +225,27 @@ static void prot_cleanup(Prot *p)
     free(p->state);
     p->state = NULL;
     p->nstate = 0;
+    free(p->next_state);
+    p->next_state = NULL;
+    p->next_nstate = 0;
+    free(p->next_pinfo);
+    p->next_pinfo = NULL;
+    free(p->next_val);
+    p->next_val = NULL;
+    free(p->next_aval);
+    p->next_aval = NULL;
+    p->next_np = 0;
+    free(p->restart_vals);
+    p->restart_vals = NULL;
+    p->restart_np = 0;
 }
 
-static int read_state(PlugInst *pi, Prot *p)
+/* Ask the child for its state and return a malloc'd copy.  Kept separate from read_state so the worker
+ * can fill next_state without touching the last good p->state that prot_save may read during startup. */
+static int read_state_copy(PlugInst *pi, Prot *p, unsigned char **out, size_t *outn)
 {
     (void)pi;
+    *out = NULL; *outn = 0;
     if (send_msg(p->fd, PHM_STATE_GET, NULL, 0) != 0) return -1;
     void *b = NULL; uint32_t n = 0;
     if (recv_msg(p, p->fd, PHM_STATE_REPLY, &b, &n, PROT_TIMEOUT_MS) != 0 || n < sizeof(PhStateReply)) {
@@ -192,20 +256,40 @@ static int read_state(PlugInst *pi, Prot *p)
     unsigned char *copy = r->n ? malloc(r->n) : NULL;
     if (r->n && !copy) { free(b); return -1; }
     if (r->n) memcpy(copy, (unsigned char *)b + sizeof *r, r->n);
-    free(p->state);
-    p->state = copy;
-    p->nstate = r->n;
+    *out = copy;
+    *outn = r->n;
     free(b);
     return 0;
 }
 
-static int spawn_host(PlugInst *pi, const PlugInfo *info, const void *state, size_t n, char *err, size_t errlen)
+static int read_state(PlugInst *pi, Prot *p)
+{
+    unsigned char *copy = NULL;
+    size_t nn = 0;
+    if (read_state_copy(pi, p, &copy, &nn) != 0) return -1;
+    free(p->state);
+    p->state = copy;
+    p->nstate = nn;
+    return 0;
+}
+
+static int spawn_proc(PlugInst *pi, const PlugInfo *info, char *err, size_t errlen)
 {
     Prot *p = pi->impl;
     if (!p) {
         p = calloc(1, sizeof *p); p->fd = -1; p->wake = -1;
         pi->impl = p;
     }
+    free(p->next_state);                /* a previous attempt that never got published */
+    p->next_state = NULL;
+    p->next_nstate = 0;
+    free(p->next_pinfo);
+    p->next_pinfo = NULL;
+    free(p->next_val);
+    p->next_val = NULL;
+    free(p->next_aval);
+    p->next_aval = NULL;
+    p->next_np = 0;
     /* a fresh shared block */
     p->shm_size = sizeof(PhShm);
     int fd = memfd_create("tinydaw-plugin-ph", MFD_CLOEXEC);   /* fds, not a path: portable inside the sandbox */
@@ -230,6 +314,7 @@ static int spawn_host(PlugInst *pi, const PlugInfo *info, const void *state, siz
         snprintf(err, errlen, "can't make the protected plugin's wakeup");
         return -1;
     }
+    int wake_read = wake;
     int sv[2];
     if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) != 0) {
         close(wake);
@@ -242,7 +327,7 @@ static int spawn_host(PlugInst *pi, const PlugInfo *info, const void *state, siz
     /* duplicate to high numbers first: the three targets (3, 4, 5) must not alias the source fds */
     int shm_src = fcntl(fd, F_DUPFD_CLOEXEC, 100);
     int ctrl_src = fcntl(sv[1], F_DUPFD_CLOEXEC, 101);
-    int wake_src = fcntl(wake, F_DUPFD_CLOEXEC, 102);
+    int wake_src = fcntl(wake_read, F_DUPFD_CLOEXEC, 102);
     if (shm_src < 0 || ctrl_src < 0 || wake_src < 0) {
         if (shm_src >= 0) close(shm_src);
         if (ctrl_src >= 0) close(ctrl_src);
@@ -279,12 +364,20 @@ static int spawn_host(PlugInst *pi, const PlugInfo *info, const void *state, siz
     p->fd = sv[0];
     p->wake = wake;
     p->pid = pid;
+    atomic_store_explicit(&p->worker_pid, pid, memory_order_release);
     p->seq = 0;
-    p->hb_seen = 0;
-    p->hb_time = now_ms();
+    p->hb_seen = p->audio_seen = p->seq_seen = 0;
+    p->hb_time = p->audio_time = p->seq_time = p->busy_time = now_ms();
+    p->busy_prev = 0;
     p->fade_pos = p->last_n = 0;
     atomic_store_explicit(&p->crashed, 0, memory_order_release);
 
+    return 0;                            /* spawned; the handshake runs on the worker */
+}
+
+static int prot_handshake(PlugInst *pi, const PlugInfo *info, const void *state, size_t n, Prot *p,
+                          char *err, size_t errlen)
+{
     size_t il = strlen(info->id);
     if (il > 127 || n > PLUG_STATE_MAX) {
         snprintf(err, errlen, "the plugin's identity or state is too large");
@@ -306,7 +399,7 @@ static int spawn_host(PlugInst *pi, const PlugInfo *info, const void *state, siz
     if (bad) { snprintf(err, errlen, "can't send the protected plugin's open message"); return -1; }
 
     void *rb = NULL; uint32_t rn = 0;
-    if (recv_msg_open(p->fd, PHM_OPEN_REPLY, &rb, &rn, PROT_OPEN_TIMEOUT_MS) != 0 || rn < sizeof(PhOpenReply)) {
+    if (recv_msg_open(p, p->fd, PHM_OPEN_REPLY, &rb, &rn, PROT_OPEN_TIMEOUT_MS) != 0 || rn < sizeof(PhOpenReply)) {
         free(rb);
         snprintf(err, errlen, "the protected plugin host didn't answer within 10 s");
         return -1;
@@ -322,35 +415,42 @@ static int spawn_host(PlugInst *pi, const PlugInfo *info, const void *state, siz
         free(rb);
         return -1;
     }
-    if (plug_params_alloc(pi, (int)r->nparams) != 0) {
+    int np = (int)r->nparams;
+    PlugParam *npinfo = calloc((size_t)(np > 0 ? np : 1), sizeof *npinfo);
+    double *nval = calloc((size_t)(np > 0 ? np : 1), sizeof *nval);
+    double *naval = calloc((size_t)(np > 0 ? np : 1), sizeof *naval);
+    if (!npinfo || !nval || !naval) {
+        free(npinfo); free(nval); free(naval);
         snprintf(err, errlen, "out of memory");
         free(rb);
         return -1;
     }
     PhParamWire *pw = (PhParamWire *)((unsigned char *)rb + sizeof *r);
     for (uint32_t i = 0; i < r->nparams; i++) {
-        snprintf(pi->pinfo[i].name, sizeof pi->pinfo[i].name, "%s", pw[i].name);
-        pi->pinfo[i].min = pw[i].min; pi->pinfo[i].max = pw[i].max; pi->pinfo[i].def = pw[i].def;
-        pi->pinfo[i].id = pw[i].id; pi->pinfo[i].stepped = (int)pw[i].stepped; pi->pinfo[i].hidden = (int)pw[i].hidden;
-        pi->val[i] = pi->aval[i] = pw[i].current;
+        snprintf(npinfo[i].name, sizeof npinfo[i].name, "%s", pw[i].name);
+        npinfo[i].min = pw[i].min; npinfo[i].max = pw[i].max; npinfo[i].def = pw[i].def;
+        npinfo[i].id = pw[i].id; npinfo[i].stepped = (int)pw[i].stepped; npinfo[i].hidden = (int)pw[i].hidden;
+        nval[i] = naval[i] = pw[i].current;
     }
-    pi->in_ch = (int)r->in_ch; pi->out_ch = (int)r->out_ch; pi->instrument = (int)r->instrument;
-    p->base_latency = (int)r->latency;
-    p->base_tail = (long)r->tail;
+    free(p->next_pinfo); free(p->next_val); free(p->next_aval);
+    p->next_pinfo = npinfo; p->next_val = nval; p->next_aval = naval; p->next_np = np;
+    p->next_in_ch = (int)r->in_ch; p->next_out_ch = (int)r->out_ch; p->next_instrument = (int)r->instrument;
+    p->next_latency = (int)r->latency;
+    p->next_tail = (long)r->tail;
+    p->next_has_gui = (int)r->has_gui;
     p->L = 2;                       /* until the first run knows the callback size: 256 frames */
     p->silent_until = 0;
-    pi->latency = p->base_latency + (pi->offline ? 0 : 2 * PROT_BLOCK);
-    p->tail = p->base_tail + (pi->offline ? 0 : 2 * PROT_BLOCK);
-    pi->active = 1;
     if (p->shm) {
-        atomic_store(&p->shm->latency, (int)r->latency);
-        atomic_store(&p->shm->in_ch, pi->in_ch);
-        atomic_store(&p->shm->out_ch, pi->out_ch);
-        atomic_store(&p->shm->instrument, pi->instrument);
-        atomic_store(&p->shm->has_gui, (int)r->has_gui);
+        atomic_store(&p->shm->latency, p->next_latency);
+        atomic_store(&p->shm->in_ch, p->next_in_ch);
+        atomic_store(&p->shm->out_ch, p->next_out_ch);
+        atomic_store(&p->shm->instrument, p->next_instrument);
+        atomic_store(&p->shm->has_gui, p->next_has_gui);
     }
     free(rb);
-    if (read_state(pi, p) != 0) {
+    /* Keep this out of p->state: prot_save may read the last good state while we are starting.  prot_idle
+     * publishes next_state once the whole attempt succeeds. */
+    if (read_state_copy(pi, p, &p->next_state, &p->next_nstate) != 0) {
         snprintf(err, errlen, "the protected plugin couldn't save its state");
         return -1;
     }
@@ -359,16 +459,169 @@ static int spawn_host(PlugInst *pi, const PlugInfo *info, const void *state, siz
 #endif /* !_WIN32 */
 
 #ifndef _WIN32
+/* ---- open/restart on a worker thread ---- */
+
+typedef struct {
+    Prot *p;
+    PlugInst *pi;
+    PlugInfo info;
+    unsigned char *state;
+    size_t n;
+} ProtStart;
+
+/* spawn_host uses pi->impl (p) and fills the worker's staging fields.  It must be the only thread
+ * touching the child's socket and shared memory until prot_idle publishes the result. */
+static void *prot_start_thread(void *arg)
+{
+    ProtStart *a = arg;
+    Prot *p = a->p;
+    p->worker_ok = prot_handshake(a->pi, &a->info, a->state, a->n, p, p->worker_err, sizeof p->worker_err) == 0;
+    free(a->state);
+    free(a);
+    atomic_store_explicit(&p->worker_done, 1, memory_order_release);
+    return NULL;
+}
+
+static int prot_start_worker(PlugInst *pi, Prot *p, const PlugInfo *info, const void *state, size_t n,
+                             char *err, size_t errlen)
+{
+    ProtStart *a = calloc(1, sizeof *a);
+    if (!a) { snprintf(err, errlen, "out of memory"); return -1; }
+    a->p = p; a->pi = pi; a->info = *info;
+    if (n) {
+        a->state = malloc(n);
+        if (!a->state) {
+            free(a);
+            snprintf(err, errlen, "out of memory");
+            return -1;
+        }
+        memcpy(a->state, state, n);
+        a->n = n;
+    }
+    p->worker_ok = 0;
+    p->worker_err[0] = 0;
+    atomic_store_explicit(&p->worker_done, 0, memory_order_release);
+    atomic_store_explicit(&p->cancel, 0, memory_order_release);
+    atomic_store_explicit(&p->start_failed, 0, memory_order_release);
+    atomic_store_explicit(&p->ready, 0, memory_order_release);
+    atomic_store_explicit(&p->starting, 1, memory_order_release);
+    if (pthread_create(&p->worker, NULL, prot_start_thread, a) != 0) {
+        free(a->state);
+        free(a);
+        atomic_store_explicit(&p->starting, 0, memory_order_release);
+        snprintf(err, errlen, "can't start the protected plugin's worker thread");
+        return -1;
+    }
+    p->worker_running = 1;
+    return 0;
+}
+
+/* Stop a worker that close (or a restart while one is still running) must not leave behind.  A normal
+ * cancellation completes within one poll slice; if the worker is blocked writing a large state or open
+ * message, killing the child unblocks it.  Always join, so no thread outlives its Prot. */
+static void prot_stop_worker(Prot *p)
+{
+    if (!p->worker_running) return;
+    atomic_store_explicit(&p->cancel, 1, memory_order_release);
+    double end = now_ms() + PROT_CLOSE_JOIN_MS;
+    while (!atomic_load_explicit(&p->worker_done, memory_order_acquire) && now_ms() < end) {
+        struct timespec t = {0, 1000000};
+        nanosleep(&t, NULL);
+    }
+    if (!atomic_load_explicit(&p->worker_done, memory_order_acquire)) {
+        int cpid = atomic_load_explicit(&p->worker_pid, memory_order_acquire);
+        if (cpid > 0) kill(cpid, SIGKILL);
+    }
+    pthread_join(p->worker, NULL);
+    p->worker_running = 0;
+}
+
+/* Called from prot_idle (main thread) when the worker has finished.  On success, publish the staged
+ * parameters/metadata and state before ready becomes visible to the audio thread. */
+static void prot_publish_start(PlugInst *pi, Prot *p)
+{
+    if (!atomic_load_explicit(&p->worker_done, memory_order_acquire)) return;
+    if (p->worker_running) { pthread_join(p->worker, NULL); p->worker_running = 0; }
+    int was_restart = p->was_restart;
+    if (!p->worker_ok) {
+        free(p->next_state); p->next_state = NULL; p->next_nstate = 0;
+        free(p->next_pinfo); p->next_pinfo = NULL;
+        free(p->next_val); p->next_val = NULL;
+        free(p->next_aval); p->next_aval = NULL;
+        p->next_np = 0;
+        free(p->restart_vals); p->restart_vals = NULL; p->restart_np = 0;
+        p->was_restart = 0;
+        if (!atomic_load_explicit(&p->crashed, memory_order_acquire))
+            prot_crash(p, p->worker_err[0] ? p->worker_err : "the protected plugin wouldn't start");
+        atomic_store_explicit(&p->start_failed, 1, memory_order_release);
+        atomic_store_explicit(&p->starting, 0, memory_order_release);
+        atomic_store_explicit(&p->ready, 1, memory_order_release);
+        return;
+    }
+    free(pi->pinfo); pi->pinfo = p->next_pinfo; p->next_pinfo = NULL;
+    free(pi->val); pi->val = p->next_val; p->next_val = NULL;
+    free(pi->aval); pi->aval = p->next_aval; p->next_aval = NULL;
+    pi->np = p->next_np;
+    pi->in_ch = p->next_in_ch; pi->out_ch = p->next_out_ch; pi->instrument = p->next_instrument;
+    p->base_latency = p->next_latency;
+    p->base_tail = p->next_tail;
+    pi->latency = p->base_latency + (pi->offline ? 0 : 2 * PROT_BLOCK);
+    p->tail = p->base_tail + (pi->offline ? 0 : 2 * PROT_BLOCK);
+    free(p->state);
+    p->state = p->next_state; p->nstate = p->next_nstate;
+    p->next_state = NULL; p->next_nstate = 0;
+    if (was_restart) {
+        for (int i = 0; p->restart_vals && i < p->restart_np && i < pi->np; i++)
+            pi->val[i] = pi->aval[i] = p->restart_vals[i];
+        free(p->restart_vals); p->restart_vals = NULL; p->restart_np = 0;
+        pi->npend = 0;
+        for (int i = 0; i < pi->np && pi->npend < PLUG_MAX_PEND; i++)
+            pi->pend[pi->npend++] = (PlugPend){i, pi->val[i], 0};
+        p->was_restart = 0;
+    }
+    atomic_store_explicit(&p->ready, 1, memory_order_release);
+    atomic_store_explicit(&p->starting, 0, memory_order_release);
+    if (was_restart && p->gui_was) {
+        int w = 0, h = 0;
+        prot_gui_open(pi, 0, &w, &h);
+    }
+}
+
+static void prot_publish_start(PlugInst *pi, Prot *p);
+
 static int prot_open(PlugInst *pi, const PlugInfo *info, const void *state, size_t n, char *err, size_t errlen)
 {
     Prot *p = calloc(1, sizeof *p);
+    if (!p) { snprintf(err, errlen, "out of memory"); return -1; }
     p->fd = -1; p->wake = -1;
     pi->impl = p;
-    if (spawn_host(pi, info, state, n, err, errlen) != 0) {
+    /* plugin.c copies aval from val as soon as open returns; give it valid empty arrays while the
+     * worker fills the real ones into the staging area. */
+    if (plug_params_alloc(pi, 0) != 0) {
+        snprintf(err, errlen, "out of memory");
+        free(p);
+        pi->impl = NULL;
+        return -1;
+    }
+    if (spawn_proc(pi, info, err, errlen) != 0) {
         prot_cleanup(p);
         free(p);
         pi->impl = NULL;
         return -1;
+    }
+    if (prot_start_worker(pi, p, info, state, n, err, errlen) != 0) {
+        prot_stop_worker(p);
+        prot_cleanup(p);
+        free(p);
+        pi->impl = NULL;
+        return -1;
+    }
+    if (pi->offline) {                    /* export has no UI frames to publish the worker result */
+        while (!atomic_load_explicit(&p->worker_done, memory_order_acquire)) {
+            struct timespec ts = {0, 1000000};
+            nanosleep(&ts, NULL);
+        }
+        prot_publish_start(pi, p);
     }
     return 0;
 }
@@ -377,6 +630,7 @@ static void prot_close(PlugInst *pi)
 {
     Prot *p = pi->impl;
     if (!p) return;
+    prot_stop_worker(p);
     if (p->fd >= 0) send_msg(p->fd, PHM_CLOSE, NULL, 0);
     if (p->pid > 0) {
         for (int i = 0; i < 50; i++) {
@@ -393,7 +647,8 @@ static void prot_close(PlugInst *pi)
 static void prot_run(PlugInst *pi, int k, int n0, int n1, int first)
 {
     Prot *p = pi->impl;
-    if (!p || !p->shm) {
+    if (!p || !atomic_load_explicit(&p->ready, memory_order_acquire) || !p->shm) {
+        /* starting or restarting: silence, and no child, shared memory or underrun accounting touched */
         for (int c = 0; c < 2; c++) for (int i = 0; i < k; i++) pi->out[c][i] = 0;
         return;
     }
@@ -464,9 +719,12 @@ static void prot_run(PlugInst *pi, int k, int n0, int n1, int first)
             if (p->pid > 0 && waitpid(p->pid, NULL, WNOHANG) == p->pid) {
                 p->pid = -1; prot_crash(p, "plugin host crashed"); break;
             }
-            unsigned long long hb = atomic_load_explicit(&s->heartbeat, memory_order_acquire);
-            if (hb != p->hb_seen) { p->hb_seen = hb; p->hb_time = now_ms(); }
-            if (now_ms() - p->hb_time > PROT_HB_MS) { prot_crash(p, "plugin host stopped responding"); break; }
+            unsigned long long hb = atomic_load_explicit(&s->main_beat, memory_order_acquire);
+            unsigned long long ab = atomic_load_explicit(&s->audio_beat, memory_order_acquire);
+            if (hb && hb != p->hb_seen) { p->hb_seen = hb; p->hb_time = now_ms(); }
+            if (!ab) ab = hb;
+            if (ab != p->audio_seen) { p->audio_seen = ab; p->audio_time = now_ms(); }
+            if (now_ms() - p->audio_time > PROT_HB_MS) { prot_crash(p, "plugin audio thread stopped responding"); break; }
             if (now_ms() > end) { prot_crash(p, "the plugin host didn't finish an offline block"); break; }
             struct timespec t = {0, 100000}; nanosleep(&t, NULL);
         }
@@ -497,7 +755,10 @@ static unsigned char *prot_save(PlugInst *pi, size_t *n)
     *n = 0;
     Prot *p = pi->impl;
     if (!p) return NULL;
-    if (!atomic_load_explicit(&p->crashed, memory_order_acquire) && read_state(pi, p) != 0) prot_crash(p, "the plugin host stopped while saving");
+    /* While starting/restarting the worker owns the socket: hand back the last good state (or NULL). */
+    if (!atomic_load_explicit(&p->starting, memory_order_acquire) &&
+        !atomic_load_explicit(&p->crashed, memory_order_acquire) && read_state(pi, p) != 0)
+        prot_crash(p, "the plugin host stopped while saving");
     if (!p->state) return NULL;
     unsigned char *copy = malloc(p->nstate ? p->nstate : 1);
     if (copy && p->nstate) memcpy(copy, p->state, p->nstate);
@@ -508,7 +769,13 @@ static unsigned char *prot_save(PlugInst *pi, size_t *n)
 static int prot_set_state(PlugInst *pi, const void *data, size_t n, char *err, size_t errlen)
 {
     Prot *p = pi->impl;
-    if (!p || atomic_load_explicit(&p->crashed, memory_order_acquire)) { snprintf(err, errlen, "the plugin is offline"); return -1; }
+    if (!p || atomic_load_explicit(&p->starting, memory_order_acquire) ||
+        !atomic_load_explicit(&p->ready, memory_order_acquire) ||
+        atomic_load_explicit(&p->crashed, memory_order_acquire)) {
+        snprintf(err, errlen, p && atomic_load_explicit(&p->starting, memory_order_acquire) ?
+                 "the plugin is starting" : "the plugin is offline");
+        return -1;
+    }
     if (n > PLUG_STATE_MAX) { snprintf(err, errlen, "state is too large"); return -1; }
     uint32_t len = (uint32_t)(sizeof(PhStateReply) + n);
     PhStateReply h = {0, (uint32_t)n};
@@ -542,6 +809,12 @@ static void prot_idle(PlugInst *pi)
 {
     Prot *p = pi->impl;
     if (!p) return;
+    if (atomic_load_explicit(&p->starting, memory_order_acquire)) {
+        prot_publish_start(pi, p);
+        if (atomic_load_explicit(&p->starting, memory_order_acquire)) return;   /* worker still running */
+        if (atomic_load_explicit(&p->start_failed, memory_order_acquire)) return;
+    }
+    if (!atomic_load_explicit(&p->ready, memory_order_acquire)) return;
     if (p->pid > 0) {
         int st;
         pid_t w = waitpid(p->pid, &st, WNOHANG);
@@ -551,9 +824,26 @@ static void prot_idle(PlugInst *pi)
         }
     }
     if (!atomic_load_explicit(&p->crashed, memory_order_acquire) && p->shm) {
-        unsigned long long hb = atomic_load_explicit(&p->shm->heartbeat, memory_order_acquire);
-        if (hb != p->hb_seen) { p->hb_seen = hb; p->hb_time = now_ms(); }
-        if (now_ms() - p->hb_time > PROT_HB_MS) prot_crash(p, "plugin host stopped responding");
+        unsigned long long hb = atomic_load_explicit(&p->shm->main_beat, memory_order_acquire);
+        unsigned long long ab = atomic_load_explicit(&p->shm->audio_beat, memory_order_acquire);
+        if (!hb) hb = atomic_load_explicit(&p->shm->heartbeat, memory_order_acquire);
+        if (hb && hb != p->hb_seen) { p->hb_seen = hb; p->hb_time = now_ms(); }
+        if (!ab) ab = hb;
+        if (ab != p->audio_seen) { p->audio_seen = ab; p->audio_time = now_ms(); }
+        int busy = atomic_load_explicit(&p->shm->main_busy, memory_order_acquire);
+        if (busy && !p->busy_prev) p->busy_time = now_ms();
+        p->busy_prev = busy;
+        double limit = busy ? 30000.0 : PROT_HB_MS;
+        double since = busy ? p->busy_time : p->hb_time;
+        if (now_ms() - since > limit) prot_crash(p, busy ? "plugin host's long call stopped" : "plugin host's main thread stopped");
+        if (!atomic_load_explicit(&p->crashed, memory_order_acquire) && now_ms() - p->audio_time > PROT_HB_MS)
+            prot_crash(p, "plugin host's audio thread stopped");
+        unsigned seq = atomic_load_explicit(&p->shm->seq_in, memory_order_acquire);
+        if (seq != p->seq_seen) { p->seq_seen = seq; p->seq_time = now_ms(); }
+        if (!atomic_load_explicit(&p->crashed, memory_order_acquire) && seq > 0 &&
+            atomic_load_explicit(&p->shm->seq_out, memory_order_acquire) < seq &&
+            now_ms() - p->seq_time > PROT_HB_MS)
+            prot_crash(p, "plugin host's audio thread is stuck");
         unsigned head = atomic_load_explicit(&p->shm->fb_head, memory_order_acquire);
         unsigned tail = atomic_load_explicit(&p->shm->fb_tail, memory_order_acquire);
         while (tail != head) {
@@ -570,41 +860,54 @@ static void prot_idle(PlugInst *pi)
 
 static void prot_stop(PlugInst *pi) { (void)pi; }
 
-static int prot_gui_open(PlugInst *pi, uintptr_t parent, int *w, int *h);
 static int prot_restart(PlugInst *pi)
 {
     Prot *p = pi->impl;
     if (!p) return 0;
+    prot_stop_worker(p);                 /* a start still in flight: cancel it before replacing it */
+    free(p->next_state); p->next_state = NULL; p->next_nstate = 0;
+    free(p->next_pinfo); p->next_pinfo = NULL;
+    free(p->next_val); p->next_val = NULL;
+    free(p->next_aval); p->next_aval = NULL;
+    p->next_np = 0;
     int np = pi->np;
-    double *vals = calloc((size_t)(np > 0 ? np : 1), sizeof *vals);
-    if (vals) for (int i = 0; i < np; i++) vals[i] = pi->val[i];
-    if (p->pid > 0) { kill(p->pid, SIGKILL); waitpid(p->pid, NULL, 0); p->pid = -1; }
+    double *vals = NULL;
+    if (np > 0) {
+        vals = malloc((size_t)np * sizeof *vals);
+        if (vals) for (int i = 0; i < np; i++) vals[i] = pi->val[i];
+    }
+    free(p->restart_vals);
+    p->restart_vals = vals;
+    p->restart_np = vals ? np : 0;
+    if (p->pid > 0) {
+        kill(p->pid, SIGKILL);
+        waitpid(p->pid, NULL, 0);
+        p->pid = -1;
+        atomic_store_explicit(&p->worker_pid, 0, memory_order_release);
+    }
     if (p->fd >= 0) { close(p->fd); p->fd = -1; }
     if (p->wake >= 0) { close(p->wake); p->wake = -1; }
     if (p->shm && p->shm != MAP_FAILED) { munmap(p->shm, p->shm_size); p->shm = NULL; }
     p->shm_name[0] = 0;
-    atomic_store_explicit(&p->crashed, 0, memory_order_release); p->fade = 0; p->fade_pos = 0; p->last_n = 0; p->seq = 0;
+    atomic_store_explicit(&p->crashed, 0, memory_order_release);
+    p->fade = 0; p->fade_pos = 0; p->last_n = 0; p->seq = 0;
+    p->was_restart = 1;
     PlugInfo info;
     memset(&info, 0, sizeof info);
     snprintf(info.id, sizeof info.id, "%s", pi->id);
     int idx = plug_find(pi->id);
     if (idx >= 0) info = *plug_info(idx);
     char err[200] = "";
-    if (spawn_host(pi, &info, p->state, p->nstate, err, sizeof err) != 0) {
+    if (spawn_proc(pi, &info, err, sizeof err) != 0 ||
+        prot_start_worker(pi, p, &info, p->state, p->nstate, err, sizeof err) != 0) {
         prot_crash(p, err);
-        free(vals);
+        atomic_store_explicit(&p->start_failed, 1, memory_order_release);
+        atomic_store_explicit(&p->ready, 1, memory_order_release);
+        free(p->restart_vals); p->restart_vals = NULL; p->restart_np = 0;
+        p->was_restart = 0;
         return 0;
     }
-    for (int i = 0; i < np && i < pi->np; i++) pi->val[i] = pi->aval[i] = vals ? vals[i] : pi->val[i];
-    pi->npend = 0;
-    for (int i = 0; i < pi->np && pi->npend < PLUG_MAX_PEND; i++)
-        pi->pend[pi->npend++] = (PlugPend){i, pi->val[i], 0};
-    free(vals);
-    if (p->gui_was) {
-        int w = 0, h = 0;
-        prot_gui_open(pi, 0, &w, &h);
-    }
-    return 1;
+    return 1;                            /* immediately: the worker opens it and prot_idle publishes */
 }
 
 static void prot_flush(PlugInst *pi) { (void)pi; }
@@ -612,7 +915,7 @@ static void prot_flush(PlugInst *pi) { (void)pi; }
 static long prot_tail(PlugInst *pi)
 {
     Prot *p = pi->impl;
-    if (!p || !p->shm) return 0;
+    if (!p || !atomic_load_explicit(&p->ready, memory_order_acquire)) return 0;
     return p->tail;
 }
 
@@ -621,18 +924,18 @@ static int prot_gui_open(PlugInst *pi, uintptr_t parent, int *w, int *h)
     (void)parent;
     Prot *p = pi->impl;
     *w = *h = 0;
-    if (!p || atomic_load_explicit(&p->crashed, memory_order_acquire)) return 0;
+    if (!p || !atomic_load_explicit(&p->ready, memory_order_acquire) ||
+        atomic_load_explicit(&p->crashed, memory_order_acquire)) return 0;
     if (send_msg(p->fd, PHM_GUI_OPEN, NULL, 0) != 0) { prot_crash(p, "plugin host stopped"); return 0; }
     void *rb = NULL; uint32_t rn = 0;
-    if (recv_msg(p, p->fd, PHM_GUI_REPLY, &rb, &rn, 3000.0) != 0 || rn < sizeof(PhGuiReply)) {
+    if (recv_msg(p, p->fd, PHM_GUI_REPLY, &rb, &rn, 30000.0) != 0 || rn < sizeof(PhGuiReply)) {
         free(rb); prot_crash(p, "plugin window didn't open"); return 0;
     }
     PhGuiReply *r = rb;
     int ok = r->status != 0;
     if (ok) { *w = (int)r->w; *h = (int)r->h; p->gui_was = 1; }
     free(rb);
-    if (!ok) prot_crash(p, "plugin window didn't open");
-    return ok;
+    return ok;                               /* a normal "no window here" is not a crash */
 }
 
 static void prot_gui_close(PlugInst *pi)
@@ -640,14 +943,16 @@ static void prot_gui_close(PlugInst *pi)
     Prot *p = pi->impl;
     if (!p) return;
     p->gui_was = 0;
-    if (!atomic_load_explicit(&p->crashed, memory_order_acquire) && p->fd >= 0) send_msg(p->fd, PHM_GUI_CLOSE, NULL, 0);
+    if (atomic_load_explicit(&p->ready, memory_order_acquire) &&
+        !atomic_load_explicit(&p->crashed, memory_order_acquire) && p->fd >= 0) send_msg(p->fd, PHM_GUI_CLOSE, NULL, 0);
 }
 static int prot_gui_resizable(PlugInst *pi) { (void)pi; return 0; }
 static void prot_gui_set_size(PlugInst *pi, int *w, int *h) { (void)pi; (void)w; (void)h; }
 static int prot_has_gui(PlugInst *pi)
 {
     Prot *p = pi->impl;
-    if (!p || !p->shm || atomic_load_explicit(&p->crashed, memory_order_acquire)) return 0;
+    if (!p || !atomic_load_explicit(&p->ready, memory_order_acquire) || !p->shm ||
+        atomic_load_explicit(&p->crashed, memory_order_acquire)) return 0;
     return atomic_load(&p->shm->has_gui) ? 2 : 0;   /* 2: a window of its own, in the child */
 }
 
@@ -676,6 +981,16 @@ int plug_is_protected(const PlugInst *pi)
     return pi && pi->ops == &PLUG_PROTECTED_OPS;
 }
 
+int plug_starting(const PlugInst *pi)
+{
+#ifndef _WIN32
+    Prot *p = pi ? pi->impl : NULL;
+    return p && atomic_load_explicit(&p->starting, memory_order_acquire);
+#else
+    (void)pi; return 0;
+#endif
+}
+
 int plug_crashed(const PlugInst *pi)
 {
 #ifndef _WIN32
@@ -702,7 +1017,10 @@ int plug_child_pid(const PlugInst *pi)
 {
 #ifndef _WIN32
     Prot *p = pi ? pi->impl : NULL;
-    return p && p->pid > 0 ? (int)p->pid : 0;
+    if (!p) return 0;
+    if (atomic_load_explicit(&p->starting, memory_order_acquire))
+        return atomic_load_explicit(&p->worker_pid, memory_order_acquire);   /* spawned by the worker */
+    return p->pid > 0 ? (int)p->pid : 0;
 #else
     (void)pi; return 0;
 #endif

@@ -4320,16 +4320,16 @@ static int plugin_params(int x, int y, int w, const RackFx *f, int key, int s)
         }
         return y;
     }
+    if (ref >= 0 && ref < P.nplugs && plug_starting(pi)) {
+        text(x + 16, y + 4, "Starting the plugin…", DIM);
+        y += 30;
+        return y;
+    }
     if (ref >= 0 && ref < P.nplugs) {
 #ifndef _WIN32
         int prot = P.plugs[ref].protected;
-        int fi = plug_find(P.plugs[ref].id);
-        int clap = fi >= 0 && plug_info(fi)->format == PLUG_CLAP;
         char label[80];
-        if (!clap) {
-            text(x + 16, y + 4, "Protected is CLAP-only in this phase", DIM);
-            y += 30;
-        } else {
+        {
         snprintf(label, sizeof label, "Protected: %s", prot ? "on" : "off");
         if (button((SDL_Rect){x + 16, y, w - 32, 26}, label, prot)) {
             size_t sn = 0;

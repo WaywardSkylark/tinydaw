@@ -526,7 +526,7 @@ static PlugInst *plug_open_info(const PlugInfo *info, const char *id, double rat
         snprintf(err, errlen, "out of memory");
         return NULL;
     }
-    pi->ops = protected && info->format == PLUG_CLAP && plug_protected_supported() ? &PLUG_PROTECTED_OPS : OPS[info->format];
+    pi->ops = protected && plug_protected_supported() ? &PLUG_PROTECTED_OPS : OPS[info->format];
     pi->rate = rate;
     pi->offline = offline;
     pi->in_ch = pi->out_ch = 2;

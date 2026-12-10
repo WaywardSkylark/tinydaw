@@ -5,9 +5,11 @@
  *
  * Protocol (see protected.h):
  *   - audio crosses a shared PhShm.  The parent writes block N into in[N % PH_BUFS], fills frames,
- *     transport and ev[N % PH_BUFS], then publishes seq_in = N with release ordering.  This process
- *     processes the block, writes out[N % PH_BUFS], and publishes seq_out = N.  It owns seq_out and
- *     heartbeat (CLOCK_MONOTONIC milliseconds); the parent owns seq_in, frames and the transport.
+ *     transport and ev[N % PH_BUFS], then publishes seq_in = N with release ordering and wakes the
+ *     audio thread through wake_fd.  The audio thread processes the block, writes out[N % PH_BUFS],
+ *     and publishes seq_out = N.  It owns seq_out and audio_beat (CLOCK_MONOTONIC milliseconds);
+ *     main owns main_beat (and the old heartbeat field); the parent owns seq_in, frames, transport
+ *     and the "closed" flag's meaning.
  *   - control crosses ctrl_fd as an 8-byte PhMsg header followed by len bytes.  OPEN carries a
  *     PhOpen, the id, the file path and the state (each length-prefixed).  OPEN_REPLY is a
  *     PhOpenReply followed by nparams PhParamWire records.  STATE_GET/STATE_SET use a PhStateReply
@@ -17,6 +19,12 @@
  *   - PH_EV_NOTE has key, vel, on and frame.  PH_EV_PARAM carries the plugin parameter index in
  *     param and the value in val.  Parameter changes the plugin makes itself are fed back with param
  *     set to the plugin's own parameter id, which is what protected.c maps back to its index.
+ *
+ * After a successful OPEN the child has two OS threads.  The main/control thread owns control
+ * messages, plug_idle's callbacks/timers/fds, GUI, state and open metadata.  The audio thread owns
+ * process_block and feedback, and is the only thread that calls stop_processing.  It starts after
+ * OPEN (never before) and waits on wake_fd, so no side is a 500 Hz poller.  CLOSE/EOF stops and
+ * joins it before main deactivates and destroys the plugin.
  *
  * The first argument is normally a POSIX shared-memory name.  A parent that cannot rely on a shared
  * /dev/shm may instead pass a decimal inherited fd (protected.c's memfd path); both are accepted.
@@ -50,6 +58,7 @@ int plug_host_run(const char *shm_name, int ctrl_fd, int wake_fd, pid_t parent_p
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,9 +93,19 @@ static unsigned long long host_now_ms(void)
     return (unsigned long long)t.tv_sec * 1000ull + (unsigned long long)t.tv_nsec / 1000000ull;
 }
 
-static void host_beat(PhShm *s)
+/* The control/GUI/timer thread beats even while no audio arrives.  heartbeat is the pre-split field,
+ * kept fresh for a parent that still watches it; main_beat is the field the parent uses for this role. */
+static void host_beat_main(PhShm *s)
 {
-    atomic_store_explicit(&s->heartbeat, host_now_ms(), memory_order_relaxed);
+    unsigned long long now = host_now_ms();
+    atomic_store_explicit(&s->main_beat, now, memory_order_relaxed);
+    atomic_store_explicit(&s->heartbeat, now, memory_order_relaxed);
+}
+
+/* The audio thread's beat: one store per block, and one whenever its wake wait times out. */
+static void host_beat_audio(PhShm *s)
+{
+    atomic_store_explicit(&s->audio_beat, host_now_ms(), memory_order_relaxed);
 }
 
 /* ---- outgoing control messages: a small queue that never blocks the caller ---- */
@@ -174,7 +193,7 @@ static void outq_flush_wait(int fd, OutQ *q, PhShm *s, int ms)
         if (outq_flush(fd, q) != 0) break;
         struct pollfd pf = {fd, POLLOUT, 0};
         poll(&pf, 1, 10);
-        host_beat(s);
+        host_beat_main(s);
     }
 }
 
@@ -254,9 +273,11 @@ static int queue_open_reply(OutQ *out, PlugInst *pi, const char *error, PhOpenRe
     return bad;
 }
 
-static int handle_open(PhShm *s, PlugInst **pip, OutQ *out, const unsigned char *body, size_t len)
+static int handle_open(PhShm *s, PlugInst **pip, OutQ *out, const unsigned char *body, size_t len,
+                       uint32_t *open_seq)
 {
     PhOpen o;
+    *open_seq = 0;
     memset(&o, 0, sizeof o);
     if (len < sizeof o) {
         queue_open_reply(out, NULL, "the open message is too short", NULL);
@@ -300,15 +321,20 @@ static int handle_open(PhShm *s, PlugInst **pip, OutQ *out, const unsigned char 
     path[o.path_len] = 0;
     const void *state = o.state_len ? body + sizeof o + o.id_len + o.path_len : NULL;
 
-    host_beat(s);
+    host_beat_main(s);
     char err[200] = "";
     PlugInst *pi = plug_open_at(path, (int)o.format, (int)o.index, id, o.rate, state, o.state_len,
                                 o.offline != 0, err, sizeof err);
-    host_beat(s);
+    host_beat_main(s);
     if (!pi) {
         queue_open_reply(out, NULL, err, NULL);
         return CTRL_OPEN_FAILED;
     }
+
+    /* Blocks the parent publishes after it gets OPEN_REPLY have seq_in above this.  Anything already
+     * published while the open was in flight cannot expect processing (no reply existed yet), so the
+     * audio thread starts from here rather than replaying stale slots. */
+    *open_seq = atomic_load_explicit(&s->seq_in, memory_order_acquire);
 
     /* build the reply first: the parent reads its metadata from these same values */
     PhOpenReply meta;
@@ -322,7 +348,7 @@ static int handle_open(PhShm *s, PlugInst **pip, OutQ *out, const unsigned char 
     atomic_store_explicit(&s->out_ch, (int)meta.out_ch, memory_order_relaxed);
     atomic_store_explicit(&s->instrument, (int)meta.instrument, memory_order_relaxed);
     atomic_store_explicit(&s->has_gui, (int)meta.has_gui, memory_order_relaxed);
-    host_beat(s);
+    host_beat_main(s);
     if (meta.status != 0) {
         plug_close(pi);
         return CTRL_OPEN_FAILED;
@@ -410,25 +436,41 @@ static int handle_gui_open(PlugInst *pi, OutQ *out)
     return bad == 0 ? CTRL_CONTINUE : CTRL_FATAL;
 }
 
-static int handle_control(PhShm *s, PlugInst **pip, OutQ *out, uint32_t type, const unsigned char *body, size_t len)
+static int handle_control(PhShm *s, PlugInst **pip, OutQ *out, uint32_t type, const unsigned char *body,
+                          size_t len, uint32_t *open_seq)
 {
     switch (type) {
-    case PHM_OPEN:
-        return handle_open(s, pip, out, body, len);
+    case PHM_OPEN: {
+        /* Main only, and the one call that can take as long as the plugin likes to load. */
+        atomic_store_explicit(&s->main_busy, 1, memory_order_release);
+        int r = handle_open(s, pip, out, body, len, open_seq);
+        atomic_store_explicit(&s->main_busy, 0, memory_order_release);
+        return r;
+    }
     case PHM_CLOSE:
-        if (*pip) {
-            plug_close(*pip);
-            *pip = NULL;
-        }
+        /* The audio thread may be in process_block: mark the close and let the main loop stop and join
+         * it before plug_close (which would otherwise deactivate under the audio thread's feet). */
         atomic_store_explicit(&s->closed, 1, memory_order_release);
         outq_push(out, PHM_CLOSE, NULL, 0);
         return CTRL_CLOSE;
-    case PHM_STATE_GET:
-        return handle_state_get(s, *pip, out);
-    case PHM_STATE_SET:
-        return handle_state_set(*pip, out, body, len);
-    case PHM_GUI_OPEN:
-        return handle_gui_open(*pip, out);
+    case PHM_STATE_GET: {
+        atomic_store_explicit(&s->main_busy, 1, memory_order_release);
+        int r = handle_state_get(s, *pip, out);
+        atomic_store_explicit(&s->main_busy, 0, memory_order_release);
+        return r;
+    }
+    case PHM_STATE_SET: {
+        atomic_store_explicit(&s->main_busy, 1, memory_order_release);
+        int r = handle_state_set(*pip, out, body, len);
+        atomic_store_explicit(&s->main_busy, 0, memory_order_release);
+        return r;
+    }
+    case PHM_GUI_OPEN: {
+        atomic_store_explicit(&s->main_busy, 1, memory_order_release);
+        int r = handle_gui_open(*pip, out);
+        atomic_store_explicit(&s->main_busy, 0, memory_order_release);
+        return r;
+    }
     case PHM_GUI_CLOSE:
         if (*pip) plug_gui_close(*pip);
         return CTRL_CONTINUE;
@@ -447,7 +489,8 @@ static int handle_control(PhShm *s, PlugInst **pip, OutQ *out, uint32_t type, co
 
 /* Read control messages without ever waiting on a partial one.  A message body may be up to 64 MiB,
  * so it can be completed over several calls while audio blocks are processed in between. */
-static int ctrl_service(int fd, CtrlIn *in, PhShm *s, PlugInst **pip, OutQ *out, int *closed, int timeout_ms)
+static int ctrl_service(int fd, CtrlIn *in, PhShm *s, PlugInst **pip, OutQ *out, int *closed, int timeout_ms,
+                        uint32_t *open_seq)
 {
     if (timeout_ms > 0) {
         struct pollfd pf = {fd, POLLIN, 0};
@@ -499,7 +542,7 @@ static int ctrl_service(int fd, CtrlIn *in, PhShm *s, PlugInst **pip, OutQ *out,
             if (in->body_got < in->body_len) continue;
         }
 
-        int rc = handle_control(s, pip, out, in->hdr.type, in->body, in->body_len);
+        int rc = handle_control(s, pip, out, in->hdr.type, in->body, in->body_len, open_seq);
         ctrl_in_clear(in);
         if (rc != CTRL_CONTINUE) {
             if (rc == CTRL_CLOSE) *closed = 1;
@@ -565,6 +608,7 @@ static int event_param_index(PlugInst *pi, uint32_t p)
 static void process_block(PhShm *s, PlugInst *pi, uint32_t seq, int *restart_sent)
 {
     unsigned b = seq % PH_BUFS;
+    host_beat_audio(s);
     uint32_t frames = atomic_load_explicit(&s->frames, memory_order_relaxed);
     if (frames > PH_MAX_FRAMES) frames = PH_MAX_FRAMES;
     int n = (int)frames;
@@ -602,8 +646,147 @@ static void process_block(PhShm *s, PlugInst *pi, uint32_t seq, int *restart_sen
         s->out[b][1][i] = mix[2 * i + 1];
     }
     atomic_store_explicit(&s->seq_out, seq, memory_order_release);
-    host_beat(s);
+    host_beat_audio(s);
     publish_feedback(s, pi, restart_sent);
+}
+
+/* ---- main-thread idle ---- */
+
+/* plug_idle() also drains the single-consumer to_ui queue.  That queue's consumer is the audio thread
+ * now: publish_feedback is the only place that turns a plugin's own parameter reports into PH_EV_PARAM.
+ * Two consumers would drop reports and corrupt head/tail, so main runs the rest of plug_idle -- its
+ * on_main_thread callback, timers and plugin file descriptors -- itself.  (plugin.c is not ours to
+ * change here.) */
+static void main_idle(PlugInst *pi)
+{
+    if (!pi) return;
+    pi->ops->idle(pi);
+
+    double t = (double)host_now_ms();
+    for (int k = 0; k < pi->ntimers; k++)
+        if (t >= pi->timers[k].next) {
+            pi->timers[k].next = t + pi->timers[k].period_ms;
+            pi->timers[k].fn(pi, pi->timers[k].ctx, pi->timers[k].id);
+        }
+    for (int k = 0; k < pi->nfds; k++) {
+        struct pollfd p = {pi->fds[k].fd,
+                           (short)(((pi->fds[k].flags & 1) ? POLLIN : 0) |
+                                   ((pi->fds[k].flags & 2) ? POLLOUT : 0)),
+                           0};
+        if (poll(&p, 1, 0) > 0 && p.revents) {
+            int fl = ((p.revents & POLLIN) ? 1 : 0) | ((p.revents & POLLOUT) ? 2 : 0) |
+                     ((p.revents & (POLLERR | POLLHUP)) ? 4 : 0);
+            pi->fds[k].fn(pi, pi->fds[k].ctx, pi->fds[k].fd, fl);
+        }
+    }
+}
+
+/* ---- the audio thread ---- */
+
+typedef struct {
+    PhShm *s;
+    PlugInst *pi;
+    int wake_fd;
+    pthread_t thread;
+    atomic_int stop;            /* main asks it to finish */
+    atomic_int failed;          /* it couldn't wait for blocks: main tears the host down */
+    uint32_t start_seq;         /* seq_in when OPEN succeeded; later blocks are ours */
+    int restart_sent;
+} Audio;
+
+/* eventfd is non-blocking: read its counter down completely, EAGAIN is success. */
+static int wake_drain(int fd)
+{
+    uint64_t n;
+    for (;;) {
+        ssize_t k = read(fd, &n, sizeof n);
+        if (k > 0) continue;
+        if (k < 0 && errno == EINTR) continue;
+        if (k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return 0;
+        return -1;
+    }
+}
+
+static void *audio_main(void *arg)
+{
+    Audio *a = arg;
+    PhShm *s = a->s;
+    PlugInst *pi = a->pi;
+    uint32_t last_in = a->start_seq;
+
+    host_beat_audio(s);
+    for (;;) {
+        if (atomic_load_explicit(&a->stop, memory_order_acquire)) break;
+
+        /* A block wakes us; the timeout keeps audio_beat fresh while the timeline is stopped and makes
+         * the stop flag visible without a second fd. */
+        struct pollfd pf = {a->wake_fd, POLLIN, 0};
+        int pr;
+        do pr = poll(&pf, 1, 100);
+        while (pr < 0 && errno == EINTR);
+        if (pr < 0) {
+            atomic_store_explicit(&a->failed, 1, memory_order_release);
+            break;
+        }
+        if (pr > 0) {
+            if (pf.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+                atomic_store_explicit(&a->failed, 1, memory_order_release);
+                break;
+            }
+            if ((pf.revents & POLLIN) && wake_drain(a->wake_fd) != 0) {
+                atomic_store_explicit(&a->failed, 1, memory_order_release);
+                break;
+            }
+        }
+        host_beat_audio(s);
+        if (atomic_load_explicit(&a->stop, memory_order_acquire)) break;
+
+        uint32_t cur = atomic_load_explicit(&s->seq_in, memory_order_acquire);
+        while (last_in != cur) {
+            uint32_t n = last_in + 1;
+            /* If the parent ran far ahead, the oldest ring slots were overwritten.  Catch up at the
+             * newest slot that is still useful instead of replaying stale blocks forever. */
+            if ((uint32_t)(cur - n) > (uint32_t)(PH_BUFS - 2)) n = cur - (PH_BUFS - 2);
+            process_block(s, pi, n, &a->restart_sent);
+            last_in = n;
+            host_beat_audio(s);
+            if (atomic_load_explicit(&a->stop, memory_order_acquire)) break;
+            cur = atomic_load_explicit(&s->seq_in, memory_order_acquire);
+        }
+    }
+
+    /* CLAP's stop_processing belongs to the audio thread.  Release what is sounding, stop here, and
+     * leave pi->processing == 0; main's plug_close then only deactivates and destroys. */
+    plug_notes_release(pi);
+    if (pi->processing) {
+        plug_audio_enter();
+        pi->ops->stop(pi);
+        plug_audio_leave();
+    }
+    return NULL;
+}
+
+static int audio_start(Audio *a, PlugInst *pi, uint32_t start_seq)
+{
+    a->pi = pi;
+    a->start_seq = start_seq;
+    a->restart_sent = 0;
+    atomic_store_explicit(&a->stop, 0, memory_order_release);
+    atomic_store_explicit(&a->failed, 0, memory_order_release);
+    return pthread_create(&a->thread, NULL, audio_main, a);
+}
+
+/* Main only.  Signal, wake the poll above, and wait for process_block (if any) to finish. */
+static void audio_stop(Audio *a, int *live)
+{
+    if (!*live) return;
+    atomic_store_explicit(&a->stop, 1, memory_order_release);
+    if (a->wake_fd >= 0) {
+        uint64_t one = 1;
+        (void)write(a->wake_fd, &one, sizeof one);
+    }
+    pthread_join(a->thread, NULL);
+    *live = 0;
 }
 
 /* The parent normally names a POSIX shared-memory object.  A parent that cannot rely on a shared
@@ -678,91 +861,82 @@ int plug_host_run(const char *shm_name, int ctrl_fd, int wake_fd, pid_t parent_p
         munmap(s, sizeof(PhShm));
         return -1;
     }
+    if (wake_fd >= 0) {
+        int wfl = fcntl(wake_fd, F_GETFL, 0);
+        if (wfl < 0 || fcntl(wake_fd, F_SETFL, wfl | O_NONBLOCK) < 0) {
+            host_error("making the audio wakeup non-blocking");
+            munmap(s, sizeof(PhShm));
+            return -1;
+        }
+    }
 
     CtrlIn in;
     memset(&in, 0, sizeof in);
     OutQ out;
     memset(&out, 0, sizeof out);
     PlugInst *pi = NULL;
-    uint32_t last_in = atomic_load_explicit(&s->seq_in, memory_order_acquire);
-    int restart_sent = 0;
     int closed = 0;
+    int fatal = 0;
     int rc = 0;
 
-    host_beat(s);
+    Audio audio;
+    memset(&audio, 0, sizeof audio);
+    atomic_init(&audio.stop, 0);
+    atomic_init(&audio.failed, 0);
+    audio.s = s;
+    audio.wake_fd = wake_fd;
+    int audio_live = 0;
+
+    host_beat_main(s);
 
     for (;;) {
-        host_beat(s);
+        host_beat_main(s);
 
-        int cr = ctrl_service(ctrl_fd, &in, s, &pi, &out, &closed, 0);
-        if (cr == CTRL_FATAL || cr == CTRL_OPEN_FAILED) {
-            outq_flush_wait(ctrl_fd, &out, s, 1000);
-            rc = -1;
-            break;
-        }
-        if (cr == CTRL_CLOSE || closed) {
-            outq_flush(ctrl_fd, &out);
-            rc = 0;
-            break;
-        }
-        if (cr == CTRL_EOF) {
-            rc = 0;
-            break;
-        }
+        /* Main only waits on control; the audio thread owns wake_fd.  A 50 ms timeout is the idle
+         * cadence (there is no 500 Hz poll anywhere). */
+        uint32_t open_seq = 0;
+        int cr = ctrl_service(ctrl_fd, &in, s, &pi, &out, &closed, 50, &open_seq);
+        if (cr == CTRL_FATAL || cr == CTRL_OPEN_FAILED) { fatal = 1; rc = -1; break; }
+        if (cr == CTRL_CLOSE || closed) { rc = 0; break; }
+        if (cr == CTRL_EOF) { rc = 0; break; }
 
-        if (!pi) {
-            /* no audio before OPEN: keep the sequence marker current */
-            last_in = atomic_load_explicit(&s->seq_in, memory_order_acquire);
-        } else {
-            uint32_t cur = atomic_load_explicit(&s->seq_in, memory_order_acquire);
-            while (last_in != cur) {
-                uint32_t n = last_in + 1;
-                /* If the parent ran far ahead, the oldest ring slots were overwritten.  Catch up at the
-                 * newest slot that is still useful instead of replaying stale blocks forever. */
-                if ((uint32_t)(cur - n) > (uint32_t)(PH_BUFS - 2)) n = cur - (PH_BUFS - 2);
-                process_block(s, pi, n, &restart_sent);
-                last_in = n;
+        if (pi && !audio_live) {
+            if (audio_start(&audio, pi, open_seq) != 0) {
+                fprintf(stderr, "tinydaw plugin host: could not start the audio thread\n");
+                /* Replace the success reply that is still queued with a clean open failure. */
+                outq_free(&out);
+                queue_open_reply(&out, NULL, "the plugin host could not start its audio thread", NULL);
+                plug_close(pi);
+                pi = NULL;
+                fatal = 1;
+                rc = -1;
+                break;
             }
-            /* callbacks, timers and plugin file descriptors, then anything they reported */
-            plug_idle();
-            publish_feedback(s, pi, &restart_sent);
+            audio_live = 1;
         }
 
-        if (atomic_load_explicit(&s->closed, memory_order_acquire)) {
-            rc = 0;
-            break;
-        }
+        /* Send what control asked for (an OPEN_REPLY, a state reply, ...) before idling. */
         if (outq_flush(ctrl_fd, &out) < 0) {
             rc = 0;                           /* the parent went away */
             break;
         }
 
-        /* Wait briefly for control, keeping the heartbeat fresh.  This is also where the child
-         * sleeps; replies are queued above, so no control write can block audio processing. */
-        cr = ctrl_service(ctrl_fd, &in, s, &pi, &out, &closed, 0);
-        if (cr == CTRL_FATAL || cr == CTRL_OPEN_FAILED) {
-            outq_flush_wait(ctrl_fd, &out, s, 1000);
+        /* Main's idle work: on_main_thread callbacks, timers and plugin fds.  Never process audio. */
+        if (pi) main_idle(pi);
+
+        if (audio_live && atomic_load_explicit(&audio.failed, memory_order_acquire)) {
+            fatal = 1;
             rc = -1;
             break;
         }
-        if (cr == CTRL_CLOSE || closed) {
-            outq_flush(ctrl_fd, &out);
-            rc = 0;
-            break;
-        }
-        if (cr == CTRL_EOF) {
-            rc = 0;
-            break;
-        }
-        /* Sleep until an audio block or a control message; no 500 Hz idle polling. */
-        struct pollfd pfd[2] = {{wake_fd, POLLIN, 0}, {ctrl_fd, POLLIN, 0}};
-        if (poll(pfd, 2, 1000) > 0 && (pfd[0].revents & POLLIN)) {
-            uint64_t n = 0;
-            while (read(wake_fd, &n, sizeof n) > 0) {}
-        }
-        host_beat(s);
+        if (atomic_load_explicit(&s->closed, memory_order_acquire)) { rc = 0; break; }
     }
 
+    /* Always stop the audio thread before plug_close: it stops processing from its own thread and
+     * pi->processing becomes 0, so main's close only deactivates and destroys. */
+    audio_stop(&audio, &audio_live);
+    if (fatal) outq_flush_wait(ctrl_fd, &out, s, 1000);
+    else outq_flush(ctrl_fd, &out);
     if (pi) plug_close(pi);
     atomic_store_explicit(&s->closed, 1, memory_order_release);
     ctrl_in_clear(&in);

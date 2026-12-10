@@ -55,6 +55,7 @@ PlugInst *plug_open_at(const char *path, int format, int index, const char *id, 
                        size_t n, int offline, char *err, size_t errlen);
 int plug_protected_supported(void);
 int plug_is_protected(const PlugInst *pi);
+int plug_starting(const PlugInst *pi);    /* protected: 1 while its host is opening/restarting (output is silence) */
 int plug_crashed(const PlugInst *pi);
 const char *plug_crash_text(const PlugInst *pi);
 int plug_underruns(const PlugInst *pi);

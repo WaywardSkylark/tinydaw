@@ -34,7 +34,10 @@ typedef struct {
     atomic_uint frames;
     atomic_int latency, in_ch, out_ch, instrument, has_gui;
     atomic_int closed;
-    atomic_ullong heartbeat;
+    atomic_ullong heartbeat;     /* legacy/main: the main thread */
+    atomic_ullong audio_beat;    /* the audio thread, only while it is alive */
+    atomic_ullong main_beat;     /* the control/GUI/timer thread */
+    atomic_int main_busy;        /* a declared long main-thread call: state/open/gui */
     double bpm, beats;
     int64_t song_frame;
     int playing;

@@ -9882,8 +9882,15 @@ int selftest(void)
             }
             fclose(sfp);
         }
+#ifdef _WIN32
+        if (fbuf) {                              /* the file is written in text mode there: CRLF */
+            size_t w = 0;
+            for (size_t i = 0; i < flen; i++) if (fbuf[i] != '\r') fbuf[w++] = fbuf[i];
+            flen = w;
+        }
+#endif
         check(ser && sbuf && fbuf && slen == flen && !memcmp(sbuf, fbuf, slen),
-              "serializing the demo in memory is byte for byte project_save's file");
+              "serializing the demo in memory is byte for byte project_save's file (line ends aside on Windows)");
         free(sbuf); free(fbuf); remove(sp);
 
         recovery_use_paths(tmpf("tinydaw-atomic-autosave.tdaw"), tmpf("tinydaw-atomic-emergency.tdaw"),

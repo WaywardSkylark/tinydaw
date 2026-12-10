@@ -46,12 +46,6 @@ int main(int argc, char **argv)
     }
 #endif
     if (argc == 3 && !strcmp(argv[1], "--scan-plugin")) return plug_scan_child(argv[2]);   /* (the scanner: one file) */
-    if (argc == 2 && !strcmp(argv[1], "--crash-test")) {   /* a deliberate crash for the recovery test */
-        recovery_install_crash_handler();
-        recovery_set_latest((const unsigned char *)"crash-test song", 16);
-        recovery_test_crash();
-        return 0;
-    }
     const char *export_path = NULL, *shot = NULL, *save_path = NULL;
     int demo = 0, test = 0, format_given = 0, crashed_last = 0, hung_last = 0;
     const char *beat_arg = NULL;

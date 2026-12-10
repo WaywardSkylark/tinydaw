@@ -7,6 +7,42 @@ way they are.
 
 ## 0.13.0 (released 2026-12-09)
 
+### 2026-12-10: Protected plugins, crash phase 3 (Linux, CLAP MVP)
+
+- **User model.** A per-instance **Protected** switch (default off) is saved as
+  `plugprotected <ref> 1` beside the plugin. Native stays the fast path. Protected starts one child
+  process per plugin instance, the same tinydaw executable in a new `--plugin-host` mode.
+- **Bridge.** `src/protected.h` defines the shared block: four audio double buffers, sequence
+  numbers, transport, event and feedback rings. `src/protected.c` is the parent `PlugOps` backend;
+  it spawns with a socketpair for control and an inherited memfd for the block (a path-less
+  shared mapping also works inside sandboxes), then never waits in the audio callback. The parent
+  sends block N, writes the previous completed block, and counts an underrun when the child misses
+  it. One 256-frame block is added to `plug_latency` (and not to offline mode).
+- **Carried.** Open/close, parameter metadata/values both ways, state get/set (64 MiB cap checked
+  before the child), note on/off with frame offsets, transport, latency/tail, restart requests and
+  all-notes-off. Offline waits for each block synchronously, so protected export is sample-exact
+  with native (verified).
+- **Crash/hang.** `plug_idle` reaps the child and watches a heartbeat; after two seconds it kills
+  and marks the instance. The track fades over 256 frames, the plugin keeps its last state and the
+  project keeps the reference; **Restart plugin** respawns, restores state/params and resumes.
+  Messages appear in the plugin panel and the status line; saving a crashed plugin saves its last
+  good state.
+- **Window.** The child opens the plugin's own top-level window; Phase 3 uses X11/XWayland (the
+  existing CLAP GUI path), with pure Wayland and embedding left for phase 4.
+- **Windows.** The switch is hidden and `plug_protected_supported()` is false; the rest compiles and
+  the native self-test passes. VST3 protection is phase 4.
+- **Tests.** `tests/test-protected.c` has six CLAP fixtures (normal gain, crash/hang in process,
+  crash in state load, crash in GUI create, slow process). The self-test covers native vs protected
+  offline equality, realtime PDC latency, crash/hang/state/GUI detection, restart, persistence and
+  the protected switch. `tests/test-protected.sh` / `make test-protected` adds native-vs-protected
+  byte equality, a crash with another track still playing, and a hang; both stay up.
+- **Measured.** 5.33 ms added latency at 48 kHz/256 frames. A real CLAP stress run with Dragonfly
+  Room Reverb protected had 0 slow/stalled callbacks, slowest parent callback 0.38 ms (native
+  4.19 ms); the child does the plugin work. Crash reap is immediate; a hang is killed after the
+  2 s heartbeat (smoke script ~2.05 s end to end). Protected offline export and native export are
+  byte-identical. Phase 4: VST3, grouped hosts, native Wayland/embedding, per-instance memory and
+  startup measurement.
+
 ### 2026-12-07: one Put on timeline, a console that fits, and the review leftovers
 
 - **Part 1, one beat action.** Create > Beats and Drums share the words **Put on timeline** and the

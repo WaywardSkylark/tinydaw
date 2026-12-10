@@ -544,7 +544,19 @@ installed: `~/.clap`, `~/.vst3`, `/usr/lib/clap` and `/usr/lib/vst3` on Linux; `
   files in Music/tinydaw/Sets; the Synth's are kept as recipes. Old builds open the first note (the
   set line is unknown to them). The same **Keep as sounds** button is on the Synth-compatible Track
   page for a track playing the built-in Synth.
-- **Their own windows:** **Window** opens the plugin's own window, with all its controls. Its settings
+- **Protected (Linux, CLAP):** a plugin's panel has a **Protected** switch. Off (the default) is the
+  fast native path; on runs that instance in a child process of its own. The child owns the plugin and
+  its window (a separate top-level window), while tinydaw keeps the parameter list and the saved
+  state. Protected audio is one mixer block late (256 frames, 5.3 ms at 48 kHz), and that block is
+  reported to delay compensation like the plugin's own latency. If the child crashes or stops
+  answering for about two seconds, tinydaw fades that track out, keeps the rest of the song and the
+  window running, and the plugin shows **Plugin crashed** with **Restart plugin**. Restarting
+  reopens the child, restores the last good state and parameters, and sends all-notes-off. The
+  switch is saved with the plugin, so a live set reopens protected. Export and bounce wait for the
+  child instead of adding the block, and a protected export matches the native one. Windows hides
+  this switch until the next phase; VST3 is not protected yet.
+- **Their own windows:** **Window** opens the plugin's own window, with all its controls. A protected
+  plugin's window is a separate top-level window owned by its child process. Its settings
   also show as sliders in tinydaw (up to 64 of them).
 - **Automation:** a track's macros can link to a plugin's settings (in **Links**), so a macro knob or
   its automation lane can move them.
@@ -702,8 +714,10 @@ there is no autosave to offer; if there is one, **File > Recover unsaved work** 
 autosave can be up to 5 seconds old. If the window stops responding for ten seconds, a watchdog
 also writes the latest snapshot and a small note with what the interface was doing; the next start
 reports that too. A crash handler writes the latest in-memory snapshot to an emergency file using
-only async-signal-safe calls, and the next start offers it like an autosave. A crash inside a
-plugin is still a crash of tinydaw itself until plugins can be run protected (a later phase). A
+only async-signal-safe calls, and the next start offers it like an autosave. A plugin can be run
+**Protected** (Linux, CLAP) so a crash or hang takes only that plugin's track down; see the Plugins
+section. VST3 plugins and the Windows build still run natively, so one of those that crashes takes
+tinydaw with it. A
 recording is written to a temporary file first: if the disk fills, the take is kept in memory, the
 status line asks you to free space, and it retries saving; a short write never becomes a clip.
 Autosave failures are shown once, not silently.
@@ -837,8 +851,9 @@ A song holds up to 64 tracks, and far more sounds, clips and notes than a song n
 sounds, 262,144 clips, about a million notes; imported audio is limited to two hours at the
 file's rate and sixteen channels, and MIDI files to 64 tracks and two million notes). Recording uses one audio interface with several
 inputs; two separate interfaces at once are not supported. Recording notes from the keyboard into a clip needs an instrument sound chosen,
-even when a plugin plays the track. Plugins are found and run inside tinydaw itself, so one that crashes
-takes tinydaw with it. A clip that spans a tempo change gets one time-stretch ratio for the whole clip, not a true
+even when a plugin plays the track. Plugins normally run inside tinydaw itself, so one that crashes
+takes tinydaw with it. A CLAP plugin can be **Protected** on Linux (one child per instance, one
+256-frame block of latency); VST3 and Windows protection are later phases. A clip that spans a tempo change gets one time-stretch ratio for the whole clip, not a true
 per-segment warp. Microtonal tuning changes pitched playback, not plugin/MIDI note numbers; the
 Singer, chord detection and Theory's note names stay 12-TET. SF2 filter, modulation-envelope and LFO generators are ignored in this version. The drum patterns are approximations of each style, meant as a starting point,
 and the Singer sounds synthetic.

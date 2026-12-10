@@ -520,6 +520,7 @@ class Song2(Song):
         if lfo:
             for i, L in enumerate(lfo[:2] if isinstance(lfo, (list, tuple)) else [lfo]):
                 for key, val in L.items():
+                    if key == "retrigger": key = "retrig"   # the project format's spelling
                     fields["lfo%d_%s" % (i + 1, key)] = val
         if mod:
             for key, val in mod.items():

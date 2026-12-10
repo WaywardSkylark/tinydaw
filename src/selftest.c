@@ -4,10 +4,12 @@
 #include "midi_out.h"
 #include "sf.h"
 #include "tuning.h"
+#include "recovery.h"
 #include "workspace_presets.h"
 #include <sndfile.h>
 #ifndef _WIN32
 #include <unistd.h>
+#include <sys/wait.h>
 #endif
 
 #ifdef _WIN32
@@ -7377,6 +7379,19 @@ int selftest(void)
         check(ok && U->nclips == 5000 && U->nnotes == 20000 && U->nautos == 6000 && U->ntracks == MAX_TRACKS &&
               U->clips[4999].track == 4999 % MAX_TRACKS && U->notes[19999].start == 19999L * 500,
               "5000 clips, 20000 notes, 6000 automation points and 64 tracks save and load");
+        {
+            unsigned char *xb = NULL;
+            size_t xn = 0;
+            char xm[200];
+            Uint64 t0 = SDL_GetPerformanceCounter(), tf = SDL_GetPerformanceFrequency();
+            int passes = 3;
+            for (int k = 0; k < passes; k++) {
+                if (project_serialize(T, "", &xb, &xn, xm, sizeof xm) != 0) break;
+                free(xb); xb = NULL;
+            }
+            double ms = (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / tf / passes;
+            printf("  (64-track, 5000-clip, 20000-note serialization: %.2f ms per pass)\n", ms);
+        }
         if (ok) project_free(U);
         free(U);
         remove(tp);
@@ -9844,6 +9859,33 @@ int selftest(void)
         }
         check(1, "truncated Scala files fail without reading past their text");
         project_free(T); free(T);
+    }
+
+    /* ---- reliable autosave: memory serialization and recovery machinery (phase 2) */
+    {
+        new_project();
+        make_demo();
+        char smsg[1200];
+        unsigned char *sbuf = NULL;
+        size_t slen = 0;
+        const char *sp = tmpf("tinydaw-serialize.tdaw");
+        int ser = project_serialize(&P, "", &sbuf, &slen, smsg, sizeof smsg) == 0 &&
+                  project_save(&P, sp, smsg, sizeof smsg) == 0;
+        FILE *sfp = ser ? fopen(sp, "rb") : NULL;
+        unsigned char *fbuf = NULL;
+        size_t flen = 0;
+        if (sfp) {
+            fseek(sfp, 0, SEEK_END); long n = ftell(sfp); fseek(sfp, 0, SEEK_SET);
+            if (n >= 0) {
+                fbuf = malloc((size_t)n ? (size_t)n : 1);
+                if (fbuf && fread(fbuf, 1, (size_t)n, sfp) == (size_t)n) flen = (size_t)n;
+            }
+            fclose(sfp);
+        }
+        check(ser && sbuf && fbuf && slen == flen && !memcmp(sbuf, fbuf, slen),
+              "serializing the demo in memory is byte for byte project_save's file");
+        free(sbuf); free(fbuf); remove(sp);
+
     }
 
     /* ---- crash resistance: hostile inputs fail closed (phase 1) */

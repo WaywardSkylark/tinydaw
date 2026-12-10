@@ -904,6 +904,8 @@ int crash_marker_check(void);
 void crash_marker_write(void);
 void crash_marker_clear(void);
 void crash_marker_use_path(const char *path);
+int project_serialize(const struct Project *p, const char *base, unsigned char **out, size_t *outlen,
+                      char *msg, size_t msglen);
 void update_title(void);
 int save_to(const char *path);
 void replace_project(Project *np);

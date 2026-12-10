@@ -129,15 +129,10 @@ static const char *kind_of(const Sample *s)
     return "raw";
 }
 
-int project_save(const Project *p, const char *path, char *msg, size_t msglen)
+static int project_write(FILE *f, const Project *p, const char *path, int *state_skipped, int *raw)
 {
-    char tmp[1100];
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "w");
-    if (!f) {
-        snprintf(msg, msglen, "can't write %s: %s", path, strerror(errno));
-        return -1;
-    }
+    *state_skipped = 0;
+    *raw = 0;
     fprintf(f, MAGIC "\n");
     fprintf(f, "saved-by tinydaw %s\n", TINYDAW_VERSION);   /* for people reading the file; ignored on load */
     fprintf(f, "rate %d\nbpm %.17g\na4 %.17g\nmaster %.9g\n", SR, p->bpm, p->a4, p->master);
@@ -161,10 +156,9 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
             fx->sc_source, fx->sc_release, fx->bend_range);
     fprintf(f, "dynamics %d %.9g %.9g %.9g %.9g %.9g %d %.9g\n", fx->comp_on, fx->comp_thresh, fx->comp_ratio,
             fx->comp_attack, fx->comp_release, fx->comp_makeup, fx->limit_on, fx->limit_ceiling);
-    int state_skipped = 0;
     for (int i = 0; i < p->nplugs; i++) {           /* plugins, before the racks that use them */
         fprintf(f, "plugin %d %s %s\n", i, p->plugs[i].id, p->plugs[i].name);
-        if (p->plugs[i].nstate > PLUG_STATE_MAX) state_skipped = 1;
+        if (p->plugs[i].nstate > PLUG_STATE_MAX) *state_skipped = 1;
         else b64_write(f, i, p->plugs[i].state, p->plugs[i].nstate);
     }
     for (int t = 0; t < p->ntracks; t++) {
@@ -213,11 +207,10 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
         fprintf(f, "trackdyn %.9g %d %.9g %.9g %.9g %.9g %.9g\n", tr->width, tr->comp_on, tr->comp_thresh,
                 tr->comp_ratio, tr->comp_attack, tr->comp_release, tr->comp_makeup);
     }
-    int raw = 0;
     for (int i = 0; i < p->nsamples; i++) {
         const Sample *s = &p->samples[i];
         const char *kind = kind_of(s);
-        raw += !strcmp(kind, "raw");
+        *raw += !strcmp(kind, "raw");
         fprintf(f, "sample %s %ld %s\n", kind, s->frames, s->name);
         if (s->generated || s->drawn) {
             const GenParams *g = &s->gen;
@@ -343,8 +336,23 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
         fprintf(f, "pad %d %d %d %.9g %d %d %.9g %d %d\n", i, pd->sample, pd->mode, pd->volume, pd->pitch, pd->track,
                 pd->pan, pd->kind, pd->note);
     }
+    return ferror(f) ? -1 : 0;
+}
+
+int project_save(const Project *p, const char *path, char *msg, size_t msglen)
+{
+    char tmp[1100];
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(tmp, "w");
+    if (!f) {
+        snprintf(msg, msglen, "can't write %s: %s", path, strerror(errno));
+        return -1;
+    }
+    int state_skipped = 0;
+    int raw = 0;
+    int wr = project_write(f, p, path, &state_skipped, &raw);
     int bad = ferror(f);
-    if (fclose(f) != 0 || bad || replace_file(tmp, path) != 0) {   /* write then rename: never a half-written file */
+    if (wr != 0 || fclose(f) != 0 || bad || replace_file(tmp, path) != 0) {   /* write then rename: never a half-written file */
         snprintf(msg, msglen, "can't write %s: %s", path, strerror(errno));
         remove(tmp);
         return -1;
@@ -353,6 +361,45 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
     snprintf(msg, msglen, "Saved %s (%d clips, %d sounds)%s%s", base, p->nclips, p->nsamples,
              raw ? " - some sounds have no recipe and will load as silence" : "",
              state_skipped ? " - a plugin state was too large and starts fresh" : "");
+    return 0;
+}
+
+/* Serialize the song the same way project_save writes it, but into memory.  base is the song's
+ * folder (for relative SF paths); it may be "" for a new song. */
+int project_serialize(const Project *p, const char *base, unsigned char **out, size_t *outlen,
+                      char *msg, size_t msglen)
+{
+    *out = NULL;
+    *outlen = 0;
+    int state_skipped = 0;
+#ifdef _WIN32
+    FILE *f = tmpfile();
+    if (!f) { snprintf(msg, msglen, "can't make a temporary buffer: %s", strerror(errno)); return -1; }
+    int raw = 0;
+    int wr = project_write(f, p, base, &state_skipped, &raw);
+    if (wr != 0 || fflush(f) != 0 || fseek(f, 0, SEEK_END) != 0) { fclose(f); return -1; }
+    long n = ftell(f);
+    if (n < 0 || fseek(f, 0, SEEK_SET) != 0) { fclose(f); return -1; }
+    unsigned char *buf = malloc((size_t)n ? (size_t)n : 1);
+    if (!buf || fread(buf, 1, (size_t)n, f) != (size_t)n) { free(buf); fclose(f); return -1; }
+    fclose(f);
+    *out = buf; *outlen = (size_t)n;
+#else
+    char *buf = NULL;
+    size_t len = 0;
+    FILE *f = open_memstream(&buf, &len);
+    if (!f) { snprintf(msg, msglen, "can't make a memory buffer: %s", strerror(errno)); return -1; }
+    int raw = 0;
+    int wr = project_write(f, p, base, &state_skipped, &raw);
+    if (wr != 0 || fclose(f) != 0) {
+        free(buf);
+        snprintf(msg, msglen, "can't serialize the song");
+        return -1;
+    }
+    *out = (unsigned char *)buf; *outlen = len;
+#endif
+    (void)state_skipped;
+    (void)raw;
     return 0;
 }
 

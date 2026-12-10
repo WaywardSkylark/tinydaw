@@ -14,3 +14,4 @@ __pycache__/
 /tools/tdaw-random-c-san
 /tools/.test-tmp.*
 /tools/tdaw-random-gui
+!examples/sounds/samples/*.wav

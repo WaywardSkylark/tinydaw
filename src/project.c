@@ -20,6 +20,15 @@
 #include <string.h>
 
 #define MAGIC "tinydaw-project 1"
+/* A song is frame-based; the shared limit is 2 h at 192 kHz and fits a 32-bit long. */
+#define MAX_PROJECT_LINES 4000000
+static int frame_ok(long v) { return v >= 0 && v <= MAX_PROJECT_FRAME; }
+static int frame_add(long a, long b, long *out)
+{
+    if (!frame_ok(a) || !frame_ok(b) || a > MAX_PROJECT_FRAME - b) return 0;
+    *out = a + b;
+    return 1;
+}
 
 /* plugin state in the file: base64, a line at a time (the reader's lines are 2 KB) */
 static const char *path_dirname(const char *path)
@@ -61,6 +70,14 @@ static void b64_write(FILE *f, int ref, const unsigned char *d, size_t n)
 static int b64_append(PlugRef *r, const char *s)
 {
     size_t len = strcspn(s, " \r\n"), add = len / 4 * 3;
+    if (r->state_overflow) return -1;
+    if (add >= PLUG_STATE_MAX || r->nstate > PLUG_STATE_MAX - add - 1) {
+        free(r->state);
+        r->state = NULL;
+        r->nstate = 0;
+        r->state_overflow = 1;
+        return -1;
+    }
     unsigned char *nb = realloc(r->state, r->nstate + add + 1);
     if (!nb) return 0;
     r->state = nb;
@@ -144,9 +161,11 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
             fx->sc_source, fx->sc_release, fx->bend_range);
     fprintf(f, "dynamics %d %.9g %.9g %.9g %.9g %.9g %d %.9g\n", fx->comp_on, fx->comp_thresh, fx->comp_ratio,
             fx->comp_attack, fx->comp_release, fx->comp_makeup, fx->limit_on, fx->limit_ceiling);
+    int state_skipped = 0;
     for (int i = 0; i < p->nplugs; i++) {           /* plugins, before the racks that use them */
         fprintf(f, "plugin %d %s %s\n", i, p->plugs[i].id, p->plugs[i].name);
-        b64_write(f, i, p->plugs[i].state, p->plugs[i].nstate);
+        if (p->plugs[i].nstate > PLUG_STATE_MAX) state_skipped = 1;
+        else b64_write(f, i, p->plugs[i].state, p->plugs[i].nstate);
     }
     for (int t = 0; t < p->ntracks; t++) {
         const Track *tr = &p->tracks[t];
@@ -331,8 +350,9 @@ int project_save(const Project *p, const char *path, char *msg, size_t msglen)
         return -1;
     }
     const char *base = path_base(path);
-    snprintf(msg, msglen, "Saved %s (%d clips, %d sounds)%s", base, p->nclips, p->nsamples,
-             raw ? " - some sounds have no recipe and will load as silence" : "");
+    snprintf(msg, msglen, "Saved %s (%d clips, %d sounds)%s%s", base, p->nclips, p->nsamples,
+             raw ? " - some sounds have no recipe and will load as silence" : "",
+             state_skipped ? " - a plugin state was too large and starts fresh" : "");
     return 0;
 }
 
@@ -453,7 +473,8 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
         snprintf(msg, msglen, "%s is not a tinydaw project", path);
         return -1;
     }
-    int old_rate = g_rate, ntracks = 0, missing = 0, in_sample = 0, lineno = 1;
+    int old_rate = g_rate, ntracks = 0, missing = 0, in_sample = 0, lineno = 1, state_dropped = 0;
+    long nlines = 1;
     unsung = 0;
     Pending s;
     project_init(p);
@@ -461,6 +482,10 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
 
     while (fgets(line, sizeof line, f)) {
         lineno++;
+        if (++nlines > MAX_PROJECT_LINES) {
+            snprintf(msg, msglen, "%s has too many lines", path);
+            goto fail;
+        }
         line[strcspn(line, "\r\n")] = 0;
         char word[16] = "";
         sscanf(line, "%15s", word);
@@ -514,10 +539,11 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
         } else if (!strcmp(word, "master")) {
             ok = sscanf(line, "master %f", &p->master) == 1;
         } else if (!strcmp(word, "loop")) {
-            ok = sscanf(line, "loop %d %ld %ld", &p->loop, &p->loop_start, &p->loop_end) == 3;
+            ok = sscanf(line, "loop %d %ld %ld", &p->loop, &p->loop_start, &p->loop_end) == 3 &&
+                 frame_ok(p->loop_start) && frame_ok(p->loop_end);
         } else if (!strcmp(word, "playhead")) {
             long ph = 0;
-            ok = sscanf(line, "playhead %ld", &ph) == 1;
+            ok = sscanf(line, "playhead %ld", &ph) == 1 && frame_ok(ph);
             p->playhead = ph;
         } else if (!strcmp(word, "instrument")) {
             ok = sscanf(line, "instrument %d %d %d", &p->inst_sample, &p->inst_root, &p->inst_track) >= 2;
@@ -600,8 +626,11 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
             if (ok) ok = plugref_add(p, id, nm > 0 ? line + nm : id) == ref;
         } else if (!strcmp(word, "plugstate")) {
             int ref = -1, at = 0;
-            ok = sscanf(line, "plugstate %d %n", &ref, &at) >= 1 && at > 0 && ref >= 0 && ref < p->nplugs &&
-                 b64_append(&p->plugs[ref], line + at);
+            if (sscanf(line, "plugstate %d %n", &ref, &at) >= 1 && at > 0 && ref >= 0 && ref < p->nplugs) {
+                int br = b64_append(&p->plugs[ref], line + at);
+                if (br < 0) state_dropped = 1;
+                else ok = br;
+            } else ok = 0;
         } else if (!strcmp(word, "bus")) {
             int b = -1, nm = 0;
             Bus bs;
@@ -674,7 +703,7 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
         } else if (!strcmp(word, "sample")) {
             memset(&s, 0, sizeof s);
             s.src = -1;
-            ok = sscanf(line, "sample %15s %ld", s.kind, &s.frames) == 2;
+            ok = sscanf(line, "sample %15s %ld", s.kind, &s.frames) == 2 && frame_ok(s.frames);
             snprintf(s.name, sizeof s.name, "%.95s", rest_after(line, 3));
             in_sample = ok;
         } else if (in_sample && !strcmp(word, "gen")) {
@@ -784,22 +813,27 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
                         &c.length, &c.gain_db, &c.fade_in, &c.fade_out, &c.pattern, &c.root, &c.bend) >= 5 &&
                  c.sample >= 0 && c.sample < p->nsamples && c.track >= 0 && c.track < MAX_TRACKS;
             if (c.pattern < 0 && !drum_find(p, -c.pattern)) ok = 0;   /* a drum clip whose pattern is missing */
+            if (c.start < 0) c.start = 0;                             /* old files: clamp, as they always did */
+            if (c.offset < 0) c.offset = 0;
+            if (c.length < 1) c.length = 1;
+            if (c.fade_in < 0) c.fade_in = 0;
+            if (c.fade_out < 0) c.fade_out = 0;
+            if (ok && (!frame_ok(c.start) || !frame_ok(c.offset) || !frame_ok(c.length) ||
+                       !frame_ok(c.fade_in) || !frame_ok(c.fade_out))) ok = 0;
+            long cend = 0, fend = 0;
+            if (ok && (!frame_add(c.start, c.length, &cend) || !frame_add(c.fade_in, c.fade_out, &fend) ||
+                       fend > c.length)) ok = 0;
             if (ok && c.pattern && p->nclips < MAX_CLIPS) {   /* a note or drum clip */
-                if (c.offset < 0) c.offset = 0;
-                if (c.length < 1) c.length = 1;
-                if (c.start < 0) c.start = 0;
-                if (c.fade_in < 0 || c.fade_in > c.length) c.fade_in = 0;
-                if (c.fade_out < 0 || c.fade_in + c.fade_out > c.length) c.fade_out = 0;
+                if (c.fade_in > c.length) c.fade_in = 0;
+                if (c.fade_in + c.fade_out > c.length) c.fade_out = 0;
                 p->clips[p->nclips++] = c;
             } else if (ok && p->nclips < MAX_CLIPS) {
                 long fr = p->samples[c.sample].frames;
-                if (c.offset < 0) c.offset = 0;
                 if (c.offset > fr - 1) c.offset = fr - 1;
-                if (c.offset + c.length > fr) c.length = fr - c.offset;
+                if (c.offset > fr - c.length) c.length = fr - c.offset;
                 if (c.length < 1) c.length = 1;
-                if (c.start < 0) c.start = 0;
-                if (c.fade_in < 0 || c.fade_in > c.length) c.fade_in = 0;
-                if (c.fade_out < 0 || c.fade_in + c.fade_out > c.length) c.fade_out = 0;
+                if (c.fade_in > c.length) c.fade_in = 0;
+                if (c.fade_in + c.fade_out > c.length) c.fade_out = 0;
                 p->clips[p->nclips++] = c;
             }
         } else if (!strcmp(word, "section")) {
@@ -850,7 +884,8 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
             ok = sscanf(line, "slot %d %d %d %lf %d %d %d %d %ld %ld %f %d %n", &t, &i, &sl.kind, &sl.beats, &sl.bar,
                         &c->sample, &c->pattern, &c->root, &c->offset, &c->length, &c->gain_db, &c->bend, &nm) >= 12 &&
                  t >= 0 && t < MAX_TRACKS && i >= 0 && i < MAX_SCENES && sl.kind > SLOT_EMPTY && sl.kind <= SLOT_RANGE &&
-                 sl.beats > 0 && sl.beats < 100000 && sl.bar >= 0 && c->sample >= 0 && c->sample < p->nsamples;
+                 sl.beats > 0 && sl.beats < 100000 && sl.bar >= 0 && c->sample >= 0 && c->sample < p->nsamples &&
+                 frame_ok(c->offset) && frame_ok(c->length);
             if (ok && c->pattern < 0 && !drum_find(p, -c->pattern)) ok = 0;
             if (ok) {
                 if (nm > 0) snprintf(sl.name, sizeof sl.name, "%.23s", line + nm);
@@ -934,24 +969,29 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
             /* the two fades are last, so a song saved before they existed still opens (as no fades) */
             int got = sscanf(line, "note %d %d %ld %ld %f %ld %ld", &n.pattern, &n.note, &n.start, &n.length,
                              &n.vel, &n.fade_in, &n.fade_out);
-            ok = got >= 5 && n.pattern > 0 && n.note >= 0 && n.note < 128;
+            if (n.start < 0) n.start = 0;
+            if (n.length < 1) n.length = 1;
+            if (got < 7) n.fade_in = n.fade_out = 0;
+            if (n.fade_in < 0) n.fade_in = 0;
+            if (n.fade_out < 0) n.fade_out = 0;
+            if (n.fade_in > n.length) n.fade_in = n.length;
+            if (n.fade_out > n.length) n.fade_out = n.length;
+            long nend = 0, nfend = 0;
+            ok = got >= 5 && n.pattern > 0 && n.note >= 0 && n.note < 128 && frame_ok(n.start) &&
+                 frame_ok(n.length) && frame_ok(n.fade_in) && frame_ok(n.fade_out);
+            if (ok) ok = frame_add(n.start, n.length, &nend) && frame_add(n.fade_in, n.fade_out, &nfend) &&
+                          nfend <= n.length;
             if (ok && p->nnotes < MAX_NOTES) {
-                if (n.start < 0) n.start = 0;
-                if (n.length < 1) n.length = 1;
                 n.vel = n.vel < 0 ? 0 : n.vel > 1 ? 1 : n.vel;
-                if (got < 7) n.fade_in = n.fade_out = 0;
-                if (n.fade_in < 0) n.fade_in = 0;
-                if (n.fade_out < 0) n.fade_out = 0;
-                if (n.fade_in > n.length) n.fade_in = n.length;
-                if (n.fade_out > n.length) n.fade_out = n.length;
                 p->notes[p->nnotes++] = n;
             }
         } else if (!strcmp(word, "auto")) {
             AutoPoint a = {0};
             ok = sscanf(line, "auto %d %d %ld %f", &a.track, &a.param, &a.at, &a.v) == 4 && a.track >= 0 &&
                  a.track < MAX_TRACKS && a.param >= 0 && a.param < AUTO_PARAMS;
+            if (a.at < 0) a.at = 0;
+            ok = ok && frame_ok(a.at);
             if (ok && p->nautos < MAX_AUTO) {
-                if (a.at < 0) a.at = 0;
                 a.v = a.v < 0 ? 0 : a.v > 1 ? 1 : a.v;
                 p->autos[p->nautos++] = a;
             }
@@ -1028,8 +1068,10 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
     if (missing && n > 0 && (size_t)n < msglen)
         n += snprintf(msg + n, msglen - n, " - %d audio file%s missing, playing as silence", missing, missing == 1 ? "" : "s");
     if (unsung && n > 0 && (size_t)n < msglen)
-        snprintf(msg + n, msglen - n, " - %d sung part%s silent: install eSpeak NG to hear %s", unsung,
-                 unsung == 1 ? "" : "s", unsung == 1 ? "it" : "them");
+        n += snprintf(msg + n, msglen - n, " - %d sung part%s silent: install eSpeak NG to hear %s", unsung,
+                      unsung == 1 ? "" : "s", unsung == 1 ? "it" : "them");
+    if (state_dropped && n > 0 && (size_t)n < msglen)
+        snprintf(msg + n, msglen - n, " - a plugin state was too large; that plugin starts fresh");
     return 0;
 
 fail:

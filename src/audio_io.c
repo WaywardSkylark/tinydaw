@@ -406,6 +406,26 @@ static int mic_save_one(int t)
 
 int mic_takes_made, mic_first_clip;
 
+int mic_save_waiting(void)
+{
+    static Uint32 next;
+    Uint32 now = SDL_GetTicks();
+    if (now < next) return 0;
+    next = now + 2000;
+    int made = 0;
+    for (int t = 0; t < MAX_TRACKS; t++) {
+        if (!mic[t].save_pending || mic[t].n <= 0) continue;
+        int c = mic_save_one(t);
+        if (c >= 0) {
+            mic[t].save_pending = 0;
+            mic[t].n = 0;
+            made++;
+            status("Saved the take that was kept in memory");
+        }
+    }
+    return made;
+}
+
 int mic_take_end(void)
 {
     if (!any_mic_on()) { mic_takes_made = 0; mic_first_clip = -1; return -1; }
@@ -415,8 +435,11 @@ int mic_take_end(void)
         if (!mic[t].on) continue;
         mic[t].on = 0;
         int c = mic_save_one(t);
-        if (c >= 0) { if (first < 0) first = c; made++; }
-        mic[t].n = 0;
+        if (c >= 0) { if (first < 0) first = c; made++; mic[t].n = 0; mic[t].save_pending = 0; }
+        else {
+            mic[t].save_pending = 1;
+            status("Couldn't save the recording; the take is still in memory and will retry (free some disk space)");
+        }
     }
     mic_takes_made = made;
     mic_first_clip = first;

@@ -21,6 +21,7 @@ extern _Atomic int g_rate;   /* (the engine's rate: read by the audio thread whi
  * cost nothing until they're filled. */
 #define MAX_SAMPLES 16384
 #define MAX_CLIPS 262144
+#define MAX_PROJECT_FRAME (2L * 60 * 60 * 192000)   /* 2 h at the highest project rate, fits a 32-bit long */
 #define MAX_NOTES 1048576
 #define MAX_AUTO 262144
 #define MAX_CAPTURE_CH 16
@@ -367,11 +368,13 @@ extern const RackKind RACK_KINDS[FXR_KINDS];
 extern const RackKind RACK_PLUGIN_KIND;
 #define RACK_KIND(k) ((k) == FXR_PLUGIN ? &RACK_PLUGIN_KIND : &RACK_KINDS[(k) >= 0 && (k) < FXR_KINDS ? (k) : 0])
 #define MAX_PLUGS 256
+#define PLUG_STATE_MAX (64u * 1024u * 1024u)   /* a plugin state bigger than this is not stored */
 typedef struct {
     unsigned serial;        /* new for every plugin added or loaded: a mixer opens it again when this changes */
     char id[128], name[96]; /* the CLAP id, and its name to show when it isn't installed */
     unsigned char *state;   /* as the plugin last saved it (plugins_capture), malloc'd */
     size_t nstate;
+    int state_overflow;     /* a project asked for more than PLUG_STATE_MAX: start this one fresh */
 } PlugRef;
 void rack_fx_init(RackFx *f, int kind);         /* a kind with its default knobs, on */
 

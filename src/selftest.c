@@ -5,6 +5,10 @@
 #include "sf.h"
 #include "tuning.h"
 #include "workspace_presets.h"
+#include <sndfile.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #ifdef _WIN32
 /* The app reads some variables with SDL_getenv and some with getenv, and on Windows those are two
@@ -9840,6 +9844,103 @@ int selftest(void)
         }
         check(1, "truncated Scala files fail without reading past their text");
         project_free(T); free(T);
+    }
+
+    /* ---- crash resistance: hostile inputs fail closed (phase 1) */
+    {
+        /* a project with a clip start far beyond the song limit: it must fail on that line */
+        const char *bad =
+            "tinydaw-project 1\nrate 48000\nbpm 120\n"
+            "sample gen 0\ngen 0 60 1 0.5 1 10 440 120\nend\n"
+            "clip 0 0 4000000000000000000 0 12000 0 0 0 0 0 0\n";
+        const char *bp = tmpf("tinydaw-hostile-clip.tdaw");
+        FILE *bf = fopen(bp, "w");
+        if (bf) { fputs(bad, bf); fclose(bf); }
+        Project *B = malloc(sizeof *B);
+        char bmsg[1200] = "";
+        int br = B ? project_load(B, bp, bmsg, sizeof bmsg) : 0;
+        check(B && br != 0 && strstr(bmsg, "line 7") != NULL && strstr(bmsg, "damaged") != NULL,
+              "a project frame beyond the song limit fails closed with its line number");
+        if (B) project_free(B);
+        free(B); remove(bp);
+
+        /* a MIDI file with a huge delta: old readers accepted an effectively eternal note */
+        static const unsigned char huge_midi[] = {
+            'M','T','h','d',0,0,0,6,0,0,0,1,0,96,
+            'M','T','r','k',0,0,0,36,
+            0x00,0x90,60,100,
+            0xFF,0xFF,0xFF,0x7F, 0x80,60,0,
+            0xFF,0xFF,0xFF,0x7F, 0x90,60,100,
+            0xFF,0xFF,0xFF,0x7F, 0x80,60,0,
+            0xFF,0xFF,0xFF,0x7F, 0x90,60,100,
+            0x00,0xFF,0x2F,0x00
+        };
+        const char *mp = tmpf("tinydaw-huge-delta.mid");
+        FILE *mf = fopen(mp, "wb");
+        if (mf) { fwrite(huge_midi, 1, sizeof huge_midi, mf); fclose(mf); }
+        MfFile mfile;
+        char merr[160] = "";
+        int mr = mf_read(mp, &mfile, merr, sizeof merr);
+        check(mr != 0 && strstr(merr, "too long") != NULL,
+              "a MIDI file with an enormous delta fails cleanly");
+        if (mr == 0) mf_free(&mfile);
+        remove(mp);
+
+        /* a truncated MIDI track: header promises more than the file has, and there is no EOT */
+        static const unsigned char trunc_midi[] = {
+            'M','T','h','d',0,0,0,6,0,0,0,1,0,96,
+            'M','T','r','k',0,0,0,100,
+            0x00,0x90,60,100
+        };
+        const char *tp = tmpf("tinydaw-trunc.mid");
+        FILE *tf = fopen(tp, "wb");
+        if (tf) { fwrite(trunc_midi, 1, sizeof trunc_midi, tf); fclose(tf); }
+        MfFile tfile;
+        char terr[160] = "";
+        int tr = mf_read(tp, &tfile, terr, sizeof terr);
+        check(tr != 0 && strstr(terr, "truncated") != NULL,
+              "a truncated MIDI track fails cleanly");
+        if (tr == 0) mf_free(&tfile);
+        remove(tp);
+
+        /* a 32-channel WAV is outside the import limit even though it holds only a few frames */
+        const char *wp = tmpf("tinydaw-32ch.wav");
+        SF_INFO wi = {.samplerate = 48000, .channels = 32, .format = SF_FORMAT_WAV | SF_FORMAT_PCM_16};
+        SNDFILE *wf = sf_open(wp, SFM_WRITE, &wi);
+        int wrote = 0;
+        if (wf) {
+            float data[32 * 8] = {0};
+            wrote = sf_writef_float(wf, data, 8) == 8;
+            sf_close(wf);
+        }
+        Project *W = malloc(sizeof *W);
+        if (W) project_init(W);
+        char werr[200] = "";
+        int wr = wrote && W ? sample_import(W, wp, werr, sizeof werr) : 0;
+        check(W && wrote && wr < 0 && strstr(werr, "channels") != NULL,
+              "an import with too many channels is refused with a message");
+        if (W) project_free(W);
+        free(W); remove(wp);
+
+        /* a plugin state over the cap is not written; the plugin line remains */
+        Project *S = malloc(sizeof *S);
+        if (S) project_init(S);
+        const char *sp = tmpf("tinydaw-big-plugin.tdaw");
+        if (S) {
+            S->nplugs = 1;
+            snprintf(S->plugs[0].id, sizeof S->plugs[0].id, "com.example.huge");
+            snprintf(S->plugs[0].name, sizeof S->plugs[0].name, "Huge");
+            S->plugs[0].state = malloc(PLUG_STATE_MAX + 1);
+            S->plugs[0].nstate = PLUG_STATE_MAX + 1;
+        }
+        int sr = S && S->plugs[0].state ? project_save(S, sp, bmsg, sizeof bmsg) : -1;
+        FILE *sfp = fopen(sp, "r");
+        char file[4096] = "";
+        if (sfp) { size_t n = fread(file, 1, sizeof file - 1, sfp); file[n] = 0; fclose(sfp); }
+        check(sr == 0 && strstr(file, "com.example.huge") && !strstr(file, "plugstate"),
+              "a plugin state over 64 MB is left out of the saved project");
+        if (S) project_free(S);
+        free(S); remove(sp);
     }
 
     printf("%d failed\n", failures);

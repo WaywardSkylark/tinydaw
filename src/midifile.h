@@ -7,6 +7,8 @@
 
 #define MF_MAX_TRACKS 64
 #define MF_MAX_METER 64
+#define MF_MAX_NOTES 2097152L     /* a very large but bounded song; a hostile file can't exhaust memory */
+#define MF_MAX_TICKS 1000000000L
 
 typedef struct { int note; double start, len; int vel; } MfNote;
 typedef struct {
@@ -23,6 +25,8 @@ typedef struct {
     int nmeter;
     MfTrack tracks[MF_MAX_TRACKS];
     int ntracks;
+    long nnotes;                /* all tracks, for the cap */
+    int over;                   /* a note/limit was hit */
 } MfFile;
 
 int mf_read(const char *path, MfFile *f, char *err, size_t errlen);

@@ -43,16 +43,20 @@ static MfTrack *add_track(MfFile *f, const char *name)
     return t;
 }
 
-static int add_note(MfTrack *t, int note, double start, double len, int vel)
+static int add_note(MfFile *f, MfTrack *t, int note, double start, double len, int vel)
 {
+    if (!f || !t || f->over) return -1;
+    if (f->nnotes >= MF_MAX_NOTES || t->n >= MF_MAX_NOTES) { f->over = 1; return -1; }
     if (t->n == t->cap) {
+        if (t->cap > MF_MAX_NOTES / 2) { f->over = 1; return -1; }
         int cap = t->cap ? t->cap * 2 : 256;
         MfNote *nn = realloc(t->notes, (size_t)cap * sizeof *nn);
-        if (!nn) return -1;
+        if (!nn) { f->over = 1; return -1; }
         t->notes = nn;
         t->cap = cap;
     }
     t->notes[t->n++] = (MfNote){note, start, len, vel};
+    f->nnotes++;
     return 0;
 }
 
@@ -114,21 +118,32 @@ int mf_read(const char *path, MfFile *f, char *err, size_t errlen)
         return -1;
     }
     int format = p[8] << 8 | p[9], ntrk = p[10] << 8 | p[11], div = p[12] << 8 | p[13];
+    if (ntrk > MF_MAX_TRACKS) {
+        free(buf);
+        snprintf(err, errlen, "MIDI file has too many tracks");
+        return -1;
+    }
     if (div & 0x8000 || div == 0) {
         free(buf);
         snprintf(err, errlen, "MIDI files timed in SMPTE frames aren't supported");
         return -1;
     }
     p += 8 + be32(p + 4);
+    int tracks_seen = 0, truncated = 0, too_long = 0;
     for (int tn = 0; tn < ntrk && p + 8 <= end; tn++) {
         uint32_t len = be32(p + 4);
         if (memcmp(p, "MTrk", 4)) {              /* an unknown chunk: skip it */
+            if ((size_t)(end - p - 8) < (size_t)len) { truncated = 1; break; }
             p += 8 + len;
             tn--;
             continue;
         }
-        const unsigned char *tp = p + 8, *te = tp + len > end ? end : tp + len;
+        const unsigned char *tp = p + 8;
+        int chunk_short = (size_t)(end - tp) < (size_t)len;
+        const unsigned char *te = chunk_short ? end : tp + len;
         p = te;
+        tracks_seen++;
+        int saw_eot = 0;
         Rd r = {tp, te};
         char name[64] = "";
         long tick = 0;
@@ -142,6 +157,7 @@ int mf_read(const char *path, MfFile *f, char *err, size_t errlen)
         while (r.p < r.end) {
             long d = rd_var(&r);
             if (d < 0) break;
+            if (tick > MF_MAX_TICKS - d) { too_long = 1; break; }
             tick += d;
             int c = rd_u8(&r);
             if (c < 0) break;
@@ -166,7 +182,7 @@ int mf_read(const char *path, MfFile *f, char *err, size_t errlen)
                     snprintf(name, sizeof name, "%.*s", (int)(l < 63 ? l : 63), (const char *)r.p);
                 }
                 r.p += l;
-                if (type == 0x2F) break;
+                if (type == 0x2F) { saw_eot = 1; break; }
                 continue;
             }
             if (c == 0xF0 || c == 0xF7) {            /* sysex */
@@ -189,7 +205,7 @@ int mf_read(const char *path, MfFile *f, char *err, size_t errlen)
             if (hi == 0x90 && d2 > 0) {
                 if (on_tick[ch][d1 & 127] >= 0) {   /* struck again while held: end the last one */
                     if (!by_ch[ch]) by_ch[ch] = add_track(f, name);
-                    if (by_ch[ch]) add_note(by_ch[ch], d1 & 127, (double)on_tick[ch][d1 & 127] / div,
+                    if (by_ch[ch]) add_note(f, by_ch[ch], d1 & 127, (double)on_tick[ch][d1 & 127] / div,
                                             (double)(tick - on_tick[ch][d1 & 127]) / div, on_vel[ch][d1 & 127]);
                 }
                 on_tick[ch][d1 & 127] = tick;
@@ -198,12 +214,13 @@ int mf_read(const char *path, MfFile *f, char *err, size_t errlen)
                 long st = on_tick[ch][d1 & 127];
                 if (st >= 0) {
                     if (!by_ch[ch]) by_ch[ch] = add_track(f, name);
-                    if (by_ch[ch]) add_note(by_ch[ch], d1 & 127, (double)st / div, (double)(tick - st) / div,
+                    if (by_ch[ch]) add_note(f, by_ch[ch], d1 & 127, (double)st / div, (double)(tick - st) / div,
                                             on_vel[ch][d1 & 127]);
                     on_tick[ch][d1 & 127] = -1;
                 }
             }
         }
+        if (chunk_short && !saw_eot) truncated = 1;
         for (int ch = 0; ch < 16; ch++) {            /* names: the track's, with the channel when split */
             if (!by_ch[ch]) continue;
             by_ch[ch]->channel = ch;
@@ -220,6 +237,21 @@ int mf_read(const char *path, MfFile *f, char *err, size_t errlen)
     }
     (void)format;
     free(buf);
+    if (truncated || tracks_seen < ntrk) {
+        mf_free(f);
+        snprintf(err, errlen, "truncated MIDI file");
+        return -1;
+    }
+    if (too_long) {
+        mf_free(f);
+        snprintf(err, errlen, "MIDI file is too long");
+        return -1;
+    }
+    if (f->over) {
+        mf_free(f);
+        snprintf(err, errlen, "MIDI file has too many notes");
+        return -1;
+    }
     if (!f->ntracks) {
         snprintf(err, errlen, "no notes in it");
         return -1;

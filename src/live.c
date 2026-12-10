@@ -1238,6 +1238,7 @@ static void take_pad_note_off(int pad, long frame)
  * either stops */
 void take_check(void)
 {
+    mic_save_waiting();
     int now = pads_rec && P.playing && countin_left == 0;
     if (now && !take.on) {
         take.on = 1;
@@ -1258,6 +1259,11 @@ void take_check(void)
         rec_drain();                            /* what was played up to the end belongs to this take */
         take_notes_finish();
         int mc = mic_take_end();
+        if (mic_takes_made <= 0) {
+            int waiting = 0;
+            for (int i = 0; i < MAX_TRACKS; i++) waiting |= mic[i].save_pending;
+            if (waiting) return;
+        }
         if (mic_takes_made > 0) {
             char pos[48];
             pos_text(P.clips[mc].start, pos, sizeof pos);
@@ -4265,6 +4271,11 @@ void plugins_capture(void)
         size_t n = 0;
         unsigned char *st = plug_save(pi, &n, ui_lock);   /* (no lock unless it has to carry changes itself) */
         if (!st) continue;
+        if (n > PLUG_STATE_MAX) {
+            free(st);
+            status("Plugin state is too large; keeping the last saved state");
+            continue;
+        }
         free(P.plugs[i].state);
         P.plugs[i].state = st;
         P.plugs[i].nstate = n;

@@ -33,7 +33,7 @@ typedef struct {
     float *buf;
     long n, cap;
     long start;
-    int start_known, lost;
+    int start_known, lost, save_pending;
 } T_mic;
 /* The audio callback runs on its own thread; every change to the project from the UI
  * happens inside LOCK/UNLOCK so the callback never sees a half-edited clip list. */
@@ -349,6 +349,7 @@ extern T_cap_marks cap_marks[64];
 extern SDL_atomic_t cap_nmark;
 extern T_mic mic[MAX_TRACKS];
 extern int mic_takes_made, mic_first_clip;
+int mic_save_waiting(void);
 extern SDL_Window *win;
 extern SDL_Renderer *ren;
 extern TTF_Font *font;
@@ -899,6 +900,10 @@ void ensure_dir(const char *path);
 void projects_dir(char *buf, size_t n);
 const char *autosave_file(void);
 int autosave_exists(void);
+int crash_marker_check(void);
+void crash_marker_write(void);
+void crash_marker_clear(void);
+void crash_marker_use_path(const char *path);
 void update_title(void);
 int save_to(const char *path);
 void replace_project(Project *np);

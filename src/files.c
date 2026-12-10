@@ -14,6 +14,7 @@ int recovered;                   /* opened from the autosave: unsaved by definit
 
 int autosaved_serial = -1;
 Uint32 last_autosave;
+static int autosave_failing;
 int confirm_act;                 /* an action waiting on "save changes?" */
 int after_save_act;              /* an action to run once a Save As completes */
 char act_path[1024];
@@ -52,6 +53,49 @@ void projects_dir(char *buf, size_t n)
     user_dir("music", music, sizeof music);
     snprintf(buf, n, "%.880s/tinydaw", music);
     ensure_dir(buf);
+}
+
+/* A marker written at start and removed on a clean exit: if it is still there, the last run
+ * closed without reaching the end (a crash, a kill, or a power loss). */
+static char crash_marker_path[1100];
+static int crash_marker_made;
+
+void crash_marker_use_path(const char *path)
+{
+    snprintf(crash_marker_path, sizeof crash_marker_path, "%s", path);
+    crash_marker_made = 0;
+}
+
+static void crash_marker_path_init(void)
+{
+    if (crash_marker_path[0]) return;
+    char dir[900];
+    user_dir("config", dir, sizeof dir);
+    ensure_dir(dir);
+    snprintf(crash_marker_path, sizeof crash_marker_path, "%s/running.marker", dir);
+}
+
+int crash_marker_check(void)
+{
+    crash_marker_path_init();
+    return file_exists(crash_marker_path);
+}
+
+void crash_marker_write(void)
+{
+    crash_marker_path_init();
+    FILE *f = fopen(crash_marker_path, "w");
+    if (!f) return;
+    fprintf(f, "tinydaw %s\n", TINYDAW_VERSION);
+    fclose(f);
+    crash_marker_made = 1;
+}
+
+void crash_marker_clear(void)
+{
+    crash_marker_path_init();
+    if (crash_marker_made || file_exists(crash_marker_path)) remove(crash_marker_path);
+    crash_marker_made = 0;
 }
 
 const char *autosave_file(void)
@@ -102,7 +146,11 @@ void replace_project(Project *np)
 {
     play_scratch(NULL, 0);
     Project *old = malloc(sizeof *old);
-    if (!old) return;
+    if (!old) {
+        status("Out of memory: the project was not changed");
+        free(np);
+        return;
+    }
     LOCK();
     memcpy(old, &P, sizeof P);
     memcpy(&P, np, sizeof P);
@@ -125,7 +173,10 @@ int open_project(const char *path, int as_recovery)
     Project *np = malloc(sizeof *np);
     char msg[1200];
     int old_rate = g_rate;
-    if (!np) return -1;
+    if (!np) {
+        status("Out of memory: the project was not opened");
+        return -1;
+    }
     if (project_load(np, path, msg, sizeof msg) != 0) {
         free(np);
         status("Could not open: %s", msg);
@@ -153,7 +204,10 @@ int open_project(const char *path, int as_recovery)
 void new_project(void)
 {
     Project *np = malloc(sizeof *np);
-    if (!np) return;
+    if (!np) {
+        status("Out of memory: no new project was made");
+        return;
+    }
     project_init(np);
     replace_project(np);
     proj_path[0] = 0;
@@ -170,7 +224,13 @@ void autosave_tick(void)
     char msg[1200];
     last_autosave = now;
     plugins_capture();
-    if (project_save(&P, autosave_file(), msg, sizeof msg) == 0) autosaved_serial = serial;
+    if (project_save(&P, autosave_file(), msg, sizeof msg) == 0) {
+        autosaved_serial = serial;
+        autosave_failing = 0;
+    } else if (!autosave_failing) {
+        status("Autosave failed: %s", msg);
+        autosave_failing = 1;
+    }
 }
 
 /* ---- the system file dialog (zenity or kdialog), run on a thread so the window stays live */

@@ -21,6 +21,8 @@
 #endif
 
 #define PI 3.14159265358979323846
+#define MAX_IMPORT_SECONDS 7200L       /* two hours at the file's rate */
+#define MAX_IMPORT_CHANNELS 16
 #define CLIP_FADE 64        /* frames of fade at clip edges, so cuts don't click */
 
 _Atomic int g_rate = 48000;
@@ -656,6 +658,21 @@ static float *load_file(const char *path, long *frames, char *err, size_t errlen
         snprintf(err, errlen, "file has no audio");
         return NULL;
     }
+    if (info.channels > MAX_IMPORT_CHANNELS) {
+        sf_close(sf);
+        snprintf(err, errlen, "file has too many channels (%d; at most %d)", info.channels, MAX_IMPORT_CHANNELS);
+        return NULL;
+    }
+    if ((sf_count_t)info.frames > (sf_count_t)MAX_IMPORT_SECONDS * info.samplerate) {
+        sf_close(sf);
+        snprintf(err, errlen, "file is too long (at most %ld hours)", MAX_IMPORT_SECONDS / 3600);
+        return NULL;
+    }
+    if ((uint64_t)info.frames > SIZE_MAX / ((uint64_t)info.channels * sizeof(float))) {
+        sf_close(sf);
+        snprintf(err, errlen, "file is too large");
+        return NULL;
+    }
     float *raw = malloc((size_t)info.frames * info.channels * sizeof(float));
     if (!raw) {
         sf_close(sf);
@@ -684,10 +701,20 @@ static float *load_file(const char *path, long *frames, char *err, size_t errlen
     free(raw);
 
     if (info.samplerate == SR) {
+        if (got > MAX_PROJECT_FRAME) {
+            free(st);
+            snprintf(err, errlen, "file is longer than a 2-hour song");
+            return NULL;
+        }
         *frames = got;
         return st;
     }
     float *out = resample(st, got, 2, (double)SR / info.samplerate, frames, SRC_SINC_MEDIUM_QUALITY);
+    if (out && *frames > MAX_PROJECT_FRAME) {
+        free(out);
+        out = NULL;
+        snprintf(err, errlen, "file is longer than a 2-hour song");
+    }
     free(st);
     if (!out) snprintf(err, errlen, "could not convert the sample rate");
     return out;
@@ -1368,18 +1395,39 @@ int sample_write_wav(const Sample *s, const char *path, char *err, size_t errlen
     return 0;
 }
 
-int sample_record(Project *p, const float *buf, long frames, const char *path, const char *name, char *err, size_t errlen)
+/* Writes a complete WAV under a temporary name and renames it only after every frame and the
+ * close succeeded. A partial take never replaces the previous file. */
+static int write_wav_atomic(const char *path, const float *buf, long frames, int format, char *err, size_t errlen)
 {
-    SF_INFO info = {.samplerate = SR, .channels = 2, .format = SF_FORMAT_WAV | SF_FORMAT_PCM_24};
-    SNDFILE *f = sf_open(path, SFM_WRITE, &info);
+    char tmp[1200];
+    snprintf(tmp, sizeof tmp, "%s.part", path);
+    SF_INFO info = {.samplerate = SR, .channels = 2, .format = SF_FORMAT_WAV | format};
+    SNDFILE *f = sf_open(tmp, SFM_WRITE, &info);
     if (!f) {
         snprintf(err, errlen, "can't write %s: %s", path, sf_strerror(NULL));
         return -1;
     }
-    sf_writef_float(f, buf, frames);
-    sf_close(f);
+    sf_count_t w = sf_writef_float(f, buf, frames);
+    int close_bad = sf_close(f) != 0;
+    if (w != frames || close_bad) {
+        snprintf(err, errlen, "couldn't write all of %s (disk full?)", path);
+        remove(tmp);
+        return -1;
+    }
+    if (replace_file(tmp, path) != 0) {
+        snprintf(err, errlen, "can't finish %s: %s", path, strerror(errno));
+        remove(tmp);
+        return -1;
+    }
+    return 0;
+}
+
+int sample_record(Project *p, const float *buf, long frames, const char *path, const char *name, char *err, size_t errlen)
+{
+    if (write_wav_atomic(path, buf, frames, SF_FORMAT_PCM_24, err, errlen) != 0) return -1;
     int idx = sample_import(p, path, err, errlen);
-    if (idx >= 0) snprintf(p->samples[idx].name, sizeof p->samples[idx].name, "%s", name);
+    if (idx < 0) remove(path);
+    else snprintf(p->samples[idx].name, sizeof p->samples[idx].name, "%s", name);
     return idx;
 }
 
@@ -1424,17 +1472,11 @@ int sample_bounce(Project *p, const int *clips, int n, const char *path, const c
         snprintf(err, errlen, "nothing to render");
         return -1;
     }
-    SF_INFO info = {.samplerate = SR, .channels = 2, .format = SF_FORMAT_WAV | SF_FORMAT_FLOAT};
-    SNDFILE *f = sf_open(path, SFM_WRITE, &info);
-    if (!f) {
-        snprintf(err, errlen, "can't write %s: %s", path, sf_strerror(NULL));
-        free(buf);
-        return -1;
-    }
-    sf_writef_float(f, buf, len);
-    sf_close(f);
+    int wr = write_wav_atomic(path, buf, len, SF_FORMAT_FLOAT, err, errlen);
     free(buf);
+    if (wr != 0) return -1;
     int idx = sample_import(p, path, err, errlen);
+    if (idx < 0) remove(path);
     if (idx >= 0) snprintf(p->samples[idx].name, sizeof p->samples[idx].name, "%s", name);
     return idx;
 }

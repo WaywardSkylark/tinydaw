@@ -73,8 +73,9 @@ static int load_sample(SfInstrument *s, const char *path, char *err, size_t errn
     memset(&info, 0, sizeof info);
     SNDFILE *f = sf_open(path, SFM_READ, &info);
     if (!f) { snprintf(err, errn, "cannot open sample %s", path); return -1; }
-    if (info.frames < 1 || info.frames > 200L * 1024 * 1024 || (info.channels != 1 && info.channels != 2) ||
-        info.samplerate < 1000 || info.samplerate > 384000) {
+    long max_frames = 7200L * (info.samplerate > 0 ? info.samplerate : 44100);
+    if (info.frames < 1 || info.frames > max_frames || info.frames > 200L * 1024 * 1024 ||
+        (info.channels != 1 && info.channels != 2) || info.samplerate < 1000 || info.samplerate > 384000) {
         sf_close(f); snprintf(err, errn, "unsupported sample %s", path); return -1;
     }
     float *data = malloc((size_t)info.frames * (size_t)info.channels * sizeof(float));

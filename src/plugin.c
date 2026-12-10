@@ -3,6 +3,7 @@
  * parameter changes, audio in pieces, timers and file descriptors, and windows. See plugin.h. */
 #include "plugin_impl.h"
 #include "compat.h"
+#include "recovery.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -466,6 +467,7 @@ int plug_scan(const char *extra)
 {
     note_main();
     if (scanned && !extra) return nfound;
+    recovery_pause("scanning plugins");
     scanned = 1;
     if (extra) scan_list(extra);
     scan_list(getenv("CLAP_PATH"));
@@ -486,6 +488,7 @@ int plug_scan(const char *extra)
     for (int k = 0; k < 4; k++) scan_dir(SYS[k], 0);
 #endif
     cache_save();
+    recovery_resume();
     return nfound;
 }
 

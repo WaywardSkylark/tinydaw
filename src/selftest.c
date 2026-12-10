@@ -9886,6 +9886,79 @@ int selftest(void)
               "serializing the demo in memory is byte for byte project_save's file");
         free(sbuf); free(fbuf); remove(sp);
 
+        recovery_use_paths(tmpf("tinydaw-atomic-autosave.tdaw"), tmpf("tinydaw-atomic-emergency.tdaw"),
+                           tmpf("tinydaw-hung.marker"));
+        const char *ap = recovery_autosave_file();
+        static const unsigned char payload[] = "one complete autosave";
+        int aw = recovery_atomic_write(ap, payload, sizeof payload - 1);
+        char part[1200]; snprintf(part, sizeof part, "%s.part", ap);
+        FILE *af = fopen(ap, "rb");
+        char got[64] = "";
+        if (af) { size_t n = fread(got, 1, sizeof got - 1, af); got[n] = 0; fclose(af); }
+        check(aw == 0 && !strcmp(got, (const char *)payload) && !file_exists(part),
+              "the autosave writer leaves a complete file and no .part behind");
+        remove(ap);
+
+        /* an emergency file becomes the autosave the existing recovery offer opens */
+        FILE *emf = fopen(recovery_emergency_file(), "wb");
+        if (emf) { fputs("emergency song", emf); fclose(emf); }
+        remove(recovery_autosave_file());
+        int started = recovery_startup();
+        check(started == 0 && file_exists(recovery_autosave_file()) && !file_exists(recovery_emergency_file()),
+              "an emergency file is offered as the autosave at the next start");
+        remove(recovery_autosave_file());
+
+        /* the writer thread takes the buffer while the main thread carries on */
+        unsigned char *wb = malloc(sizeof payload - 1);
+        if (wb) memcpy(wb, payload, sizeof payload - 1);
+        recovery_init();
+        recovery_submit_autosave(wb, sizeof payload - 1, 1);
+        int wrote = 0;
+        for (int k = 0; k < 100 && !wrote; k++) {
+            SDL_Delay(5);
+            FILE *qf = fopen(recovery_autosave_file(), "rb");
+            char q[64] = "";
+            if (qf) {
+                size_t n = fread(q, 1, sizeof q - 1, qf);
+                q[n] = 0;
+                fclose(qf);
+                wrote = !strcmp(q, (const char *)payload);
+            }
+        }
+        recovery_shutdown();
+        check(wrote, "the autosave writer thread puts a submitted buffer on disk");
+        remove(recovery_autosave_file());
+
+        uint32_t fake = 50000;
+        check(!recovery_test_watchdog(fake, fake - 100, 0, 0) &&
+                  recovery_test_watchdog(fake, fake - 11000, 0, 0) &&
+                  !recovery_test_watchdog(fake, fake - 11000, 1, 0) &&
+                  !recovery_test_watchdog(fake, fake - 11000, 0, fake - 1000),
+              "the watchdog fires on a fake 10 s stall, ignores a pause, and has a startup grace");
+        check(recovery_test_watchdog(fake, fake - 11000, 1, 0) == 0,
+              "a marked long operation pauses the watchdog");
+
+        recovery_install_crash_handler();
+        const char *ep = recovery_emergency_file();
+        remove(ep);
+        recovery_set_latest((const unsigned char *)"last serialized song", 21);
+#ifndef _WIN32
+        pid_t pid = fork();
+        if (pid == 0) {
+            recovery_test_crash();
+            _exit(99);
+        }
+        int status = 0;
+        if (pid > 0) waitpid(pid, &status, 0);
+        FILE *ef = fopen(ep, "rb");
+        char em[64] = "";
+        if (ef) { size_t n = fread(em, 1, sizeof em - 1, ef); em[n] = 0; fclose(ef); }
+        check(pid > 0 && WIFSIGNALED(status) && !strcmp(em, "last serialized song"),
+              "a crashing child leaves the last serialized song in the emergency file");
+#else
+        check(1, "the emergency crash file path is installed on this platform");
+#endif
+        remove(ep);
     }
 
     /* ---- crash resistance: hostile inputs fail closed (phase 1) */

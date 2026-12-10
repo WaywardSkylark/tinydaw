@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* tinydaw: mixing: faders, strips and the console. */
 #include "ui.h"
+#include "recovery.h"
 #include "workspace_presets.h"
 
 /* ---- smart track: who the next track/rack change edits
@@ -709,6 +710,8 @@ void editor_frame(void)
 
 void frame(void)
 {
+    recovery_main_heartbeat();
+    recovery_set_activity(status_msg);
     static int min_for = -1;            /* the docks need a wider window (or the size changed) */
     if (ws.ver != WORKSPACE_VER) ws_default(&ws);
     ws_sync();                          /* the rail flags follow the model every frame */

@@ -5,6 +5,7 @@
 #include "daw.h"
 #include "plugin.h"
 #include "compat.h"
+#include "recovery.h"
 
 #include <math.h>
 #include <samplerate.h>
@@ -1565,10 +1566,12 @@ static int write_audio(const char *path, const ExportOptions *o, const float *bu
 
 int project_export(const Project *p, const ExportOptions *o, const char *base, char *msg, size_t msglen)
 {
+    recovery_pause("exporting");
     long a = 0, b = project_end(p);
     if (o->loop_only) {
         if (p->loop_end <= p->loop_start) {
             snprintf(msg, msglen, "no loop region set");
+            recovery_resume();
             return -1;
         }
         a = p->loop_start;
@@ -1576,6 +1579,7 @@ int project_export(const Project *p, const ExportOptions *o, const char *base, c
     }
     if (b <= a) {
         snprintf(msg, msglen, "nothing to export: the timeline is empty");
+        recovery_resume();
         return -1;
     }
     const ExportFormat *f = &EXPORT_FORMATS[o->format];
@@ -1599,6 +1603,7 @@ int project_export(const Project *p, const ExportOptions *o, const char *base, c
         float *buf = render_range(p, a, b, t, tail, &len);
         if (!buf) {
             snprintf(msg, msglen, "out of memory");
+            recovery_resume();
             return -1;
         }
         if (t < 0 && o->loudness) {              /* to a loudness, peaks under -1 dB */
@@ -1609,12 +1614,14 @@ int project_export(const Project *p, const ExportOptions *o, const char *base, c
         free(buf);
         if (rc != 0) {
             snprintf(msg, msglen, "%s: %s", path, err);
+            recovery_resume();
             return -1;
         }
         if (!files++) snprintf(first, sizeof first, "%s", path);
     }
     if (!files) {
         snprintf(msg, msglen, "nothing to export in that range");
+        recovery_resume();
         return -1;
     }
     int rate, bits;
@@ -1631,5 +1638,6 @@ int project_export(const Project *p, const ExportOptions *o, const char *base, c
     else
         snprintf(msg, msglen, "Exported %d stems like %s (%s, %g kHz, %s)", files, first, f->name,
                  rate / 1000.0, depth);
+    recovery_resume();
     return 0;
 }

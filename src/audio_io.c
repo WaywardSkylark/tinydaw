@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* tinydaw: audio devices, the microphone and the demo. */
 #include "ui.h"
+#include "recovery.h"
 
 /* How the callback keeps up (for --stress-plugins): how many, how long the slowest took, how many took
  * longer than their buffer lasts, and how many came more than two buffers after the one before (stalled,
@@ -50,6 +51,7 @@ static void audio_cb_body(void *ud, Uint8 *stream, int len) REALTIME;
 
 void audio_cb(void *ud, Uint8 *stream, int len)
 {
+    recovery_audio_heartbeat();
     Uint64 t0 = SDL_GetPerformanceCounter(), f = SDL_GetPerformanceFrequency();
     plug_audio_enter();                         /* this thread runs the plugins now (docs/plugin-contract.md) */
     audio_cb_body(ud, stream, len);
@@ -128,6 +130,7 @@ static void audio_cb_body(void *ud, Uint8 *stream, int len)
 /* (Re)opens the output at the project rate. SDL converts if the hardware runs at another rate. */
 void open_audio(void)
 {
+    recovery_pause("opening audio");
     if (dev) {
         SDL_CloseAudioDevice(dev);
         dev = 0;
@@ -155,6 +158,7 @@ void open_audio(void)
     } else {
         status("No audio output: %s", SDL_GetError());
     }
+    recovery_resume();
 }
 
 /* ---------------------------------------------------------------- the microphone
@@ -455,9 +459,11 @@ void set_rate(int rate)
 {
     char msg[300];
     double ratio = (double)rate / SR;
-    LOCK();
+    recovery_pause("changing the project rate");
+    if (dev) SDL_PauseAudioDevice(dev, 1);   /* no callback while every sample is rebuilt */
     project_set_rate(&P, rate, msg, sizeof msg);
-    UNLOCK();
+    if (dev) SDL_PauseAudioDevice(dev, 0);
+    recovery_resume();
     history_scale(ratio);
     open_audio();
     metronome_prepare();

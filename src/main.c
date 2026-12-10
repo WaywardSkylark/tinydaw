@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* tinydaw: fonts and main(). */
 #include "ui.h"
+#include "recovery.h"
 #include "workspace_presets.h"
 #include "midi_out.h"
 
@@ -46,7 +47,7 @@ int main(int argc, char **argv)
 #endif
     if (argc == 3 && !strcmp(argv[1], "--scan-plugin")) return plug_scan_child(argv[2]);   /* (the scanner: one file) */
     const char *export_path = NULL, *shot = NULL, *save_path = NULL;
-    int demo = 0, test = 0, format_given = 0, crashed_last = 0;
+    int demo = 0, test = 0, format_given = 0, crashed_last = 0, hung_last = 0;
     const char *beat_arg = NULL;
     int has_parts = 0, want_scenes = 0;
     project_init(&P);
@@ -155,10 +156,13 @@ int main(int argc, char **argv)
         fprintf(stderr, "tinydaw: --bits must be 16, 24 or 32\n");
         return 2;
     }
-    if (!test && !shot && !export_path && !save_path) {   /* the window leaves a crash marker; a command-line export or save must not touch it */
+    int windowed = !test && !shot && !export_path && !save_path;
+    if (windowed) {   /* the window leaves a crash marker; a command-line export or save must not touch it */
         crashed_last = crash_marker_check();
         crash_marker_write();
         atexit(crash_marker_clear);
+        recovery_install_crash_handler();   /* also before SDL: a crash in startup still leaves the song */
+        hung_last = recovery_startup();
     }
     if (test || shot) headless = 1;
     int loaded = 0;
@@ -282,6 +286,7 @@ int main(int argc, char **argv)
         return 1;
     }
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    if (windowed) recovery_init();             /* SDL's threads exist only after SDL_Init */
     if (getenv("TINYDAW_SHOT_SCALE")) ui_choice = (int)lround(atof(getenv("TINYDAW_SHOT_SCALE")) * 100);
     ui_apply();                                  /* the interface's size, and the font at it */
     ui_fit_window();
@@ -325,8 +330,11 @@ int main(int argc, char **argv)
             fprintf(stderr, "midi: %s, %d device%s\n", midi_ok ? "listening" : midi_error(), n, n == 1 ? "" : "s");
             for (int i = 0; i < n; i++) fprintf(stderr, "  midi device %d: %s\n", i, names[i]);
         }
-        if (crashed_last || (!loaded && autosave_exists())) {
-            if (crashed_last)
+        if (crashed_last || hung_last || (!loaded && autosave_exists())) {
+            if (hung_last)
+                status("tinydaw was unresponsive last time%s", autosave_exists()
+                       ? " - File > Recover unsaved work" : "");
+            else if (crashed_last)
                 status("tinydaw closed unexpectedly last time%s", autosave_exists()
                        ? " - File > Recover unsaved work" : "");
             else
@@ -1081,8 +1089,11 @@ int main(int argc, char **argv)
     midi_out_all_notes_off();
     midi_out_stop();
     midi_stop();
-    if (!is_dirty()) remove(autosave_file());   /* a clean exit leaves nothing to recover */
-    crash_marker_clear();
+    if (windowed) {
+        recovery_shutdown();
+        if (!is_dirty()) remove(autosave_file());   /* a clean exit leaves nothing to recover */
+        crash_marker_clear();
+    }
     if (dev) SDL_CloseAudioDevice(dev);
     SDL_Quit();
     return 0;

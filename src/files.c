@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* tinydaw: project files, file dialogs, recent projects, the project browser. */
 #include "ui.h"
+#include "recovery.h"
 #ifndef _WIN32
 #include <fcntl.h>
 #include <signal.h>
@@ -15,6 +16,8 @@ int recovered;                   /* opened from the autosave: unsaved by definit
 int autosaved_serial = -1;
 Uint32 last_autosave;
 static int autosave_failing;
+static int autosave_slow_state;
+static unsigned autosave_generation;
 int confirm_act;                 /* an action waiting on "save changes?" */
 int after_save_act;              /* an action to run once a Save As completes */
 char act_path[1024];
@@ -127,9 +130,11 @@ void update_title(void)
 int save_to(const char *path)
 {
     char msg[1200];
+    recovery_pause("saving the song");
     plugins_capture();
     if (project_save(&P, path, msg, sizeof msg) != 0) {
         status("Save failed: %s", msg);
+        recovery_resume();
         return -1;
     }
     char *full = full_path(path);
@@ -139,6 +144,7 @@ int save_to(const char *path)
     mark_saved();
     remove(autosave_file());            /* everything is in the real file now */
     status("%s", msg);
+    recovery_resume();
     return 0;
 }
 
@@ -170,16 +176,19 @@ void replace_project(Project *np)
 
 int open_project(const char *path, int as_recovery)
 {
+    recovery_pause("opening a project");
     Project *np = malloc(sizeof *np);
     char msg[1200];
     int old_rate = g_rate;
     if (!np) {
         status("Out of memory: the project was not opened");
+        recovery_resume();
         return -1;
     }
     if (project_load(np, path, msg, sizeof msg) != 0) {
         free(np);
         status("Could not open: %s", msg);
+        recovery_resume();
         return -1;
     }
     replace_project(np);
@@ -198,6 +207,7 @@ int open_project(const char *path, int as_recovery)
         if (plugins_missing_message(missing, sizeof missing)) status("%s - %s", msg, missing);
         else status("%s", msg);
     }
+    recovery_resume();
     return 0;
 }
 
@@ -218,19 +228,30 @@ void new_project(void)
 
 void autosave_tick(void)
 {
+    if (recovery_take_autosave_error()) {
+        status("Autosave failed: the disk write did not finish");
+        autosaved_serial = -1;
+    }
     Uint32 now = SDL_GetTicks();
     int serial = edit_serial + P.nsamples * 100000;
-    if (now - last_autosave < 30000 || serial == autosaved_serial || !is_dirty()) return;
+    if (now - last_autosave < 5000 || serial == autosaved_serial || !is_dirty()) return;
     char msg[1200];
     last_autosave = now;
+    Uint32 pt = SDL_GetTicks();
     plugins_capture();
-    if (project_save(&P, autosave_file(), msg, sizeof msg) == 0) {
-        autosaved_serial = serial;
-        autosave_failing = 0;
-    } else if (!autosave_failing) {
-        status("Autosave failed: %s", msg);
-        autosave_failing = 1;
+    if (!autosave_slow_state && SDL_GetTicks() - pt > 1000) {
+        status("Saving plugin state took %.1f s", (SDL_GetTicks() - pt) / 1000.0);
+        autosave_slow_state = 1;
     }
+    unsigned char *buf = NULL;
+    size_t len = 0;
+    if (project_serialize(&P, proj_path[0] ? proj_path : "", &buf, &len, msg, sizeof msg) != 0) {
+        if (!autosave_failing) { status("Autosave failed: %s", msg); autosave_failing = 1; }
+        return;
+    }
+    recovery_submit_autosave(buf, len, ++autosave_generation);
+    autosaved_serial = serial;
+    autosave_failing = 0;
 }
 
 /* ---- the system file dialog (zenity or kdialog), run on a thread so the window stays live */

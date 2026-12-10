@@ -59,7 +59,8 @@ w = wave.open(sys.argv[1]); d = w.readframes(w.getnframes()); w.close()
 peak = max((abs(x) for x in struct.unpack('<%dh' % (len(d) // 2), d)), default=0)
 if not peak: raise SystemExit('the other track went silent too')
 PY
-say "  ok (parent survived, other track playing, $(( (end-start)/1000000 )) ms)"
+grep -q 'crashed during export' "$TMP/crash.log" || fail "no export warning for the crashed plugin"
+say "  ok (parent survived, warning printed, other track playing, $(( (end-start)/1000000 )) ms)"
 
 say "hang in process()…"
 project org.tinydaw.protected-hang-process 1 '' "$TMP/hang.tdaw"

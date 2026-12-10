@@ -84,7 +84,11 @@ ready:
     UNLOCK();
     frame();                                    /* opens them */
     int open = 0;
-    for (int r = 0; r < P.nplugs; r++) open += mixer_plugin(MX, r) != NULL;
+    for (int r = 0; r < P.nplugs; r++) {
+        PlugInst *pi = mixer_plugin(MX, r);
+        open += pi != NULL;
+        plug_reset_underruns(pi);              /* the opening blocks are not the session's missed blocks */
+    }
     printf("stress: %d of %d plugins running, %.0f s\n", open, P.nplugs, seconds);
     memset(&audio_timing, 0, sizeof audio_timing);
     unsigned rng = 12345;
@@ -143,6 +147,9 @@ ready:
     printf("stress: saved and opened again: %s; exported: %s (%s)\n", reopened == 0 ? "yes" : "no", exported == 0 ? "yes" : "no", msg);
     for (int k = 0; k < 6; k++) frame();
     remove(path);
+    long missed = 0;
+    for (int r = 0; r < P.nplugs; r++) missed += plug_underruns(mixer_plugin(MX, r));
+    if (missed) printf("stress: protected missed blocks: %ld\n", missed);
     Uint64 n = 0, p99 = 0, p999 = 0;
     for (int b = 0; b < 400; b++) {
         n += a.hist[b];

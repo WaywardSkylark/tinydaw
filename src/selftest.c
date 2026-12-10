@@ -10,6 +10,24 @@
 #ifndef _WIN32
 #include <unistd.h>
 #include <sys/wait.h>
+/* CPU ticks for one process, from /proc: a measurement, never used by a pass/fail check. */
+static long proc_cpu_ticks(pid_t pid)
+{
+    char path[64], buf[4096];
+    snprintf(path, sizeof path, "/proc/%d/stat", (int)pid);
+    FILE *f = fopen(path, "r");
+    if (!f) return -1;
+    if (!fgets(buf, sizeof buf, f)) { fclose(f); return -1; }
+    fclose(f);
+    char *p = strrchr(buf, ')');
+    if (!p) return -1;
+    long ut = 0, st = 0;
+    int tok = 0;
+    for (char *q = strtok(p + 2, " "); q; q = strtok(NULL, " "), tok++)
+        if (tok == 11) ut = atol(q);
+        else if (tok == 12) st = atol(q);
+    return ut + st;
+}
 #endif
 
 #ifdef _WIN32
@@ -7520,6 +7538,19 @@ int selftest(void)
         PlugInst *rt = gi >= 0 ? plug_open_ex(plug_info(gi)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
         check(rt && plug_latency(rt) == 256, "a realtime protected instance reports its extra block to PDC");
         if (rt) plug_close(rt);
+#ifndef _WIN32
+        PlugInst *idle = gi >= 0 ? plug_open_ex(plug_info(gi)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
+        int idle_pid = plug_child_pid(idle);
+        long t0 = idle_pid > 0 ? proc_cpu_ticks((pid_t)idle_pid) : -1;
+        if (idle_pid > 0) SDL_Delay(2000);
+        long t1 = idle_pid > 0 ? proc_cpu_ticks((pid_t)idle_pid) : -1;
+        if (idle_pid > 0 && t0 >= 0 && t1 >= 0) {
+            long hz = sysconf(_SC_CLK_TCK);
+            printf("  (protected idle host: %.3f%% CPU over 2 s, one wakeup per second)\n",
+                   hz > 0 ? 100.0 * (t1 - t0) / (hz * 2.0) : 0.0);
+        }
+        if (idle) plug_close(idle);
+#endif
         int slow = plug_find("org.tinydaw.protected-slow");
         PlugInst *sl = slow >= 0 ? plug_open_ex(plug_info(slow)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
         if (sl) {
@@ -7565,6 +7596,58 @@ int selftest(void)
             plug_close(c);
         }
 
+#ifndef _WIN32
+        /* Realtime processing must never wait for the child: one protected instance crashes while a
+         * second, normal one keeps carrying the signal.  Time every call; the 2 s heartbeat is the
+         * child host's liveness check, not something the audio path may block on. */
+        PlugInst *rn = gi >= 0 ? plug_open_ex(plug_info(gi)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
+        PlugInst *rc = cp >= 0 ? plug_open_ex(plug_info(cp)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
+        check(rn && rc && plug_is_protected(rn) && plug_is_protected(rc),
+              "two realtime protected instances open (a normal one and a crashing one)");
+        if (rn && rc) {
+            float sig[512], nb[512], cb[512];
+            for (int i = 0; i < 512; i++) sig[i] = (float)sin(i * 0.07) * 0.2f;
+            double max_ms = 0;
+            Uint64 freq = SDL_GetPerformanceFrequency();
+            Uint32 rt0 = SDL_GetTicks(), detected_ms = 0;
+            for (int k = 0; !plug_crashed(rc) && SDL_GetTicks() - rt0 < 2000; k++) {
+                memcpy(nb, sig, sizeof nb);
+                memcpy(cb, sig, sizeof cb);
+                Uint64 t0 = SDL_GetPerformanceCounter();
+                plug_process(rn, nb, 256, (long)k * 256, k * 256.0 / 48000.0, 120, 1);
+                double ms = (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)freq;
+                if (ms > max_ms) max_ms = ms;
+                t0 = SDL_GetPerformanceCounter();
+                plug_process(rc, cb, 256, (long)k * 256, k * 256.0 / 48000.0, 120, 0);
+                ms = (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)freq;
+                if (ms > max_ms) max_ms = ms;
+                plug_idle();
+                if (plug_crashed(rc)) { detected_ms = SDL_GetTicks() - rt0; break; }
+                SDL_Delay(1);
+            }
+            if (!detected_ms) detected_ms = SDL_GetTicks() - rt0;
+            double energy = 0;
+            for (int k = 0; k < 8; k++) {
+                memcpy(nb, sig, sizeof nb);
+                Uint64 t0 = SDL_GetPerformanceCounter();
+                plug_process(rn, nb, 256, (long)(k + 100) * 256, 0, 120, 1);
+                double ms = (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)freq;
+                if (ms > max_ms) max_ms = ms;
+                for (int i = 0; i < 512; i++) energy += (double)nb[i] * nb[i];
+                plug_idle();
+                SDL_Delay(2);
+            }
+            check(plug_crashed(rc), "a crash in a realtime protected instance's process() is caught");
+            check(detected_ms <= 2000, "plug_idle marks the realtime crash within the heartbeat");
+            check(max_ms < 100.0, "no plug_process() call on the audio path waits for the crashing child");
+            check(energy > 1.0, "an ordinary protected instance keeps sounding after the realtime crash");
+            printf("  (protected realtime crash: max block %.3f ms, detected %u ms)\n", max_ms,
+                   (unsigned)detected_ms);
+        }
+        if (rc) plug_close(rc);
+        if (rn) plug_close(rn);
+#endif
+
         PlugInst *h = hp >= 0 ? plug_open_ex(plug_info(hp)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
         Uint32 hang_ms = SDL_GetTicks();
         if (h) plug_process(h, z, 256, 0, 0, 120, 0);
@@ -7576,6 +7659,21 @@ int selftest(void)
         check(h && plug_crashed(h), "a hung process() is killed after the heartbeat timeout");
         printf("  (protected hang detected in %u ms)\n", (unsigned)hang_ms);
         if (h) plug_close(h);
+
+        PlugInst *hs = hp >= 0 ? plug_open_ex(plug_info(hp)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
+        if (hs) {
+            float hb[512] = {0};
+            plug_process(hs, hb, 256, 0, 0, 120, 0);
+            size_t hn = 0;
+            Uint32 save_ms = SDL_GetTicks();
+            unsigned char *st = plug_save(hs, &hn, NULL);
+            save_ms = SDL_GetTicks() - save_ms;
+            free(st);
+            check(plug_crashed(hs) && save_ms < 3000,
+                  "saving a hung protected plugin stops at the heartbeat, not the 10 s control timeout");
+            printf("  (protected hung save returned in %u ms)\n", (unsigned)save_ms);
+            plug_close(hs);
+        }
 
         PlugInst *st = sp >= 0 ? plug_open_ex(plug_info(sp)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
         if (st) plug_state_set(st, "gain 0", 6, err, sizeof err);

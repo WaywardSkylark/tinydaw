@@ -126,6 +126,25 @@ way they are.
 - Tests: hostile clip, huge MIDI delta, 32-channel import, 64 MB plugin state, short write through
   `/dev/full`, and marker write/check/clear.
 
+### 2026-12-09: The sixteen examples remastered (0.13)
+
+- `examples/make_examples.py` grew a live-Synth track writer (tracksynth/trackpatch), SFZ/SF2
+  track writing, project tunings and full note-pad lines. Every song now uses a live Synth or the
+  sampled instruments; 12 use live Synth parts, 12 use SFZ/SF2, Ambient is 5-limit just and
+  Experimental is 19-TET, and the tempo maps/note pads were extended where they help.
+- New `examples/sounds/` (2.3 MB): electric piano, bell and plucked bass as 16-bit 48 kHz mono
+  multisamples with three SFZ files, plus `tinydaw.sf2` with two presets (Tiny Electric, Tiny Bell)
+  written by the Python script. `win/package.py` copies the folder into the zip.
+- The examples were remastered in the generator, not by hand: the live patches add synced filter
+  LFOs, slow pan/PW LFOs, vibrato fade and an 808 pitch mod envelope; SFZ/SF2 parts replace
+  rendered recipes for keys, basses and bells. Masters/limiters were measured to -15.6..-12.3 LUFS
+  with true peaks <= -1.1 dBTP; lengths are within +10% of the originals.
+- Chiptune's export was not deterministic because eSpeak used its normal random mode. `-D`
+  (deterministic random) is now passed to every eSpeak call; all sixteen examples export byte for
+  byte the same twice. The load times here are 0.3–5.2 s, none over 10 s.
+- New instruments are generated fresh from additive/plucked synthesis, so the examples still need
+  no installed sound library.
+
 ### 2026-12-09: Watchdog and reliable autosave (0.13 crash phase 2)
 
 - `project_save` now shares `project_write` with `project_serialize`: the song can be written to

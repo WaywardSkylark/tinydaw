@@ -215,7 +215,7 @@ static SDL_mutex *act_mu;
 static int hung_written;
 
 void recovery_main_heartbeat(void) { atomic_store_explicit(&main_hb, SDL_GetTicks(), memory_order_relaxed); }
-void recovery_audio_heartbeat(void) { atomic_store_explicit(&audio_hb, SDL_GetTicks(), memory_order_relaxed); }
+void recovery_audio_heartbeat(void) { atomic_fetch_add_explicit(&audio_hb, 1, memory_order_relaxed); }
 
 void recovery_set_activity(const char *what)
 {

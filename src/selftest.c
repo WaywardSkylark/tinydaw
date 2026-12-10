@@ -10,6 +10,7 @@
 #ifndef _WIN32
 #include <unistd.h>
 #include <sys/wait.h>
+#include <sys/resource.h>
 /* CPU ticks for one process, from /proc: a measurement, never used by a pass/fail check. */
 static long proc_cpu_ticks(pid_t pid)
 {
@@ -482,6 +483,10 @@ static int test_sfz_write(const char *dir, const char *sfz, const char *wav)
 }
 int selftest(void)
 {
+#ifndef _WIN32
+    /* The recovery test deliberately crashes a child; its emergency file is the product, not a core. */
+    (void)setrlimit(RLIMIT_CORE, &(struct rlimit){0, 0});
+#endif
     /* The tests save sounds in Music/tinydaw: give them a writable home, so a read-only Music
      * folder (or a sandbox) doesn't turn a real result into six environment failures. */
     char old_home[1024] = "", test_home[1024];

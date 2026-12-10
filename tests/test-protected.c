@@ -7,6 +7,10 @@
  *   org.tinydaw.protected-crash-state    the same gain, but state load aborts
  *   org.tinydaw.protected-crash-gui      the same gain with a GUI extension whose create() aborts
  *   org.tinydaw.protected-slow           the same gain, but process() sleeps about 150 ms
+ *   org.tinydaw.protected-slow-state     the same gain, but state save/load sleeps 500 ms
+ *   org.tinydaw.protected-very-slow-state  the same gain, but state save/load sleeps 5 s
+ *   org.tinydaw.protected-slow-open      the same gain, but init() sleeps 3 s
+ *   org.tinydaw.protected-busy-gui       the same gain, but GUI create() sleeps 3 s
  *
  * A protected host runs each one in a child process, so the crashes and the hang are contained and
  * the parent can report the track silent, restart it, and carry on. Built as
@@ -33,6 +37,10 @@ enum {
     MODE_CRASH_STATE,
     MODE_CRASH_GUI,
     MODE_SLOW,
+    MODE_SLOW_STATE,
+    MODE_VERY_SLOW_STATE,
+    MODE_SLOW_OPEN,
+    MODE_BUSY_GUI,
     MODE_COUNT
 };
 
@@ -82,14 +90,32 @@ static const clap_plugin_descriptor_t CRASH_GUI_DESC =
 static const clap_plugin_descriptor_t SLOW_DESC =
     DESC("org.tinydaw.protected-slow", "tinydaw protected slow",
          "A gain that sleeps in process(), for the protected-plugin tests");
+static const clap_plugin_descriptor_t SLOW_STATE_DESC =
+    DESC("org.tinydaw.protected-slow-state", "tinydaw protected slow state",
+         "A gain whose state save sleeps 500 ms, for the protected-plugin tests");
+static const clap_plugin_descriptor_t VERY_SLOW_STATE_DESC =
+    DESC("org.tinydaw.protected-very-slow-state", "tinydaw protected very slow state",
+         "A gain whose state save sleeps 5 s, for the protected-plugin tests");
+static const clap_plugin_descriptor_t SLOW_OPEN_DESC =
+    DESC("org.tinydaw.protected-slow-open", "tinydaw protected slow open",
+         "A gain that sleeps 3 s while opening, for the protected-plugin tests");
+static const clap_plugin_descriptor_t BUSY_GUI_DESC =
+    DESC("org.tinydaw.protected-busy-gui", "tinydaw protected busy gui",
+         "A gain whose window takes 3 s to create, for the protected-plugin tests");
 
 static const clap_plugin_descriptor_t *const DESCS[] = {
     &GAIN_DESC, &CRASH_PROCESS_DESC, &HANG_PROCESS_DESC,
-    &CRASH_STATE_DESC, &CRASH_GUI_DESC, &SLOW_DESC
+    &CRASH_STATE_DESC, &CRASH_GUI_DESC, &SLOW_DESC,
+    &SLOW_STATE_DESC, &VERY_SLOW_STATE_DESC, &SLOW_OPEN_DESC, &BUSY_GUI_DESC
 };
 #define NPLUGS ((uint32_t)(sizeof DESCS / sizeof DESCS[0]))
 
-static bool p_init(const clap_plugin_t *p) { (void)p; return true; }
+static bool p_init(const clap_plugin_t *p)
+{
+    Gain *g = p->plugin_data;
+    if (g->mode == MODE_SLOW_OPEN) nap_ms(3000);
+    return true;
+}
 static void p_destroy(const clap_plugin_t *p) { free(p->plugin_data); }
 static bool p_activate(const clap_plugin_t *p, double rate, uint32_t min_frames, uint32_t max_frames)
 {
@@ -182,8 +208,11 @@ static const clap_plugin_params_t PARAMS = {pa_count, pa_info, pa_get, pa_text, 
 /* state: the gain as text. A crash-state plugin aborts as soon as the host loads any state. */
 static bool st_save(const clap_plugin_t *p, const clap_ostream_t *s)
 {
+    Gain *g = p->plugin_data;
+    if (g->mode == MODE_SLOW_STATE) nap_ms(500);
+    if (g->mode == MODE_VERY_SLOW_STATE) nap_ms(5000);
     char buf[64];
-    int n = snprintf(buf, sizeof buf, "gain %.17g", ((Gain *)p->plugin_data)->gain_db);
+    int n = snprintf(buf, sizeof buf, "gain %.17g", g->gain_db);
     for (int done = 0; done < n;) {
         int64_t k = s->write(s, buf + done, (uint64_t)(n - done));
         if (k <= 0) return false;
@@ -195,6 +224,8 @@ static bool st_load(const clap_plugin_t *p, const clap_istream_t *s)
 {
     Gain *g = p->plugin_data;
     if (g->mode == MODE_CRASH_STATE) crash_now();
+    if (g->mode == MODE_SLOW_STATE) nap_ms(500);
+    if (g->mode == MODE_VERY_SLOW_STATE) nap_ms(5000);
     char buf[64] = "";
     size_t got = 0;
     for (int64_t k; got < sizeof buf - 1 && (k = s->read(s, buf + got, sizeof buf - 1 - got)) != 0; got += (size_t)k)
@@ -238,9 +269,10 @@ static bool gui_supported(const clap_plugin_t *p, const char *api, bool floating
 }
 static bool gui_create(const clap_plugin_t *p, const char *api, bool floating)
 {
-    (void)p;
+    Gain *g = p->plugin_data;
     (void)api;
     (void)floating;
+    if (g->mode == MODE_BUSY_GUI) { nap_ms(3000); return true; }
     crash_now();
 }
 static void gui_destroy(const clap_plugin_t *p) { (void)p; }
@@ -303,7 +335,7 @@ static const void *p_ext(const clap_plugin_t *p, const char *id)
     if (!strcmp(id, CLAP_EXT_PARAMS)) return &PARAMS;
     if (!strcmp(id, CLAP_EXT_STATE)) return &STATE;
     if (!strcmp(id, CLAP_EXT_AUDIO_PORTS)) return &PORTS;
-    if (g->mode == MODE_CRASH_GUI && !strcmp(id, CLAP_EXT_GUI)) return &GUI;
+    if ((g->mode == MODE_CRASH_GUI || g->mode == MODE_BUSY_GUI) && !strcmp(id, CLAP_EXT_GUI)) return &GUI;
     return NULL;
 }
 

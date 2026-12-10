@@ -7493,6 +7493,129 @@ int selftest(void)
         check(!mixer_plugin(MX, ref), "a new song closes the old one's plugins");
     }
 
+    /* ---- Plugins: crash-protected CLAP instances (the bridge fixtures) */
+    if (!plug_protected_supported()) {
+        printf("  skip  protected-plugin tests: this build has no protected host (Linux only)\n");
+    } else {
+        int gi = plug_find("org.tinydaw.protected-gain");
+        int cp = plug_find("org.tinydaw.protected-crash-process");
+        int hp = plug_find("org.tinydaw.protected-hang-process");
+        int sp = plug_find("org.tinydaw.protected-crash-state");
+        int gp = plug_find("org.tinydaw.protected-crash-gui");
+        check(gi >= 0 && cp >= 0 && hp >= 0 && sp >= 0 && gp >= 0,
+              "the protected-plugin fixtures are found");
+        char err[240] = "";
+        PlugInst *n = gi >= 0 ? plug_open(plug_info(gi)->id, 48000, NULL, 0, 1, err, sizeof err) : NULL;
+        PlugInst *q = gi >= 0 ? plug_open_ex(plug_info(gi)->id, 48000, NULL, 0, 1, 1, err, sizeof err) : NULL;
+        check(n && q && plug_is_protected(q) && !plug_is_protected(n),
+              "a plugin can open native and protected");
+        float a[512], b[512], an[512], aq[512];
+        for (int i = 0; i < 512; i++) a[i] = b[i] = (float)sin(i * 0.07) * 0.2f;
+        if (n) plug_process(n, a, 256, 0, 0, 120, 1);
+        if (q) plug_process(q, b, 256, 0, 0, 120, 1);
+        memcpy(an, a, sizeof an); memcpy(aq, b, sizeof aq);
+        double diff = 0;
+        for (int i = 0; i < 512; i++) diff = fmax(diff, fabs(an[i] - aq[i]));
+        check(n && q && diff < 1e-6, "a protected plugin's offline block matches the native one");
+        PlugInst *rt = gi >= 0 ? plug_open_ex(plug_info(gi)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
+        check(rt && plug_latency(rt) == 256, "a realtime protected instance reports its extra block to PDC");
+        if (rt) plug_close(rt);
+        int slow = plug_find("org.tinydaw.protected-slow");
+        PlugInst *sl = slow >= 0 ? plug_open_ex(plug_info(slow)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
+        if (sl) {
+            float sz[512] = {0};
+            for (int k = 0; k < 3; k++) plug_process(sl, sz, 256, 0, 0, 120, 0);
+            check(plug_underruns(sl) > 1, "a slow protected plugin gives silence and counts its missed blocks");
+            plug_close(sl);
+        }
+        int si = plug_find("org.tinydaw.test-synth");
+        PlugInst *syn = si >= 0 ? plug_open_ex(plug_info(si)->id, 48000, NULL, 0, 1, 1, err, sizeof err) : NULL;
+        if (syn) {
+            float sb[512] = {0};
+            plug_note_audio(syn, 0, 69, 0.8f, 1);
+            plug_process(syn, sb, 256, 0, 0, 120, 1);
+            double e = 0;
+            for (int i = 0; i < 512; i++) e += sb[i] * sb[i];
+            check(e > 1, "notes cross the protected bridge with their frame offsets");
+            plug_close(syn);
+        }
+        if (q) plug_close(q);
+        if (n) plug_close(n);
+
+        PlugInst *c = cp >= 0 ? plug_open_ex(plug_info(cp)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
+        check(c && plug_is_protected(c), "a crashing plugin opens protected");
+        float z[512] = {0};
+        Uint32 crash_ms = SDL_GetTicks();
+        if (c) plug_process(c, z, 256, 0, 0, 120, 0);
+        for (int k = 0; c && k < 300 && !plug_crashed(c); k++) {
+            plug_idle();
+            SDL_Delay(10);
+        }
+        crash_ms = SDL_GetTicks() - crash_ms;
+        check(c && plug_crashed(c), "a crash in process() is caught and tinydaw stays up");
+        printf("  (protected crash detected in %u ms; process killed)\n", (unsigned)crash_ms);
+        if (c) {
+            size_t sn = 0;
+            unsigned char *st = plug_save(c, &sn, NULL);
+            check(st != NULL, "a crashed plugin still saves its last good state");
+            free(st);
+            Uint32 rt_ms = SDL_GetTicks();
+            check(plug_restart(c), "a crashed plugin can restart");
+            printf("  (protected restart took %u ms)\n", (unsigned)(SDL_GetTicks() - rt_ms));
+            plug_close(c);
+        }
+
+        PlugInst *h = hp >= 0 ? plug_open_ex(plug_info(hp)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
+        Uint32 hang_ms = SDL_GetTicks();
+        if (h) plug_process(h, z, 256, 0, 0, 120, 0);
+        for (int k = 0; h && k < 30 && !plug_crashed(h); k++) {
+            plug_idle();
+            SDL_Delay(100);
+        }
+        hang_ms = SDL_GetTicks() - hang_ms;
+        check(h && plug_crashed(h), "a hung process() is killed after the heartbeat timeout");
+        printf("  (protected hang detected in %u ms)\n", (unsigned)hang_ms);
+        if (h) plug_close(h);
+
+        PlugInst *st = sp >= 0 ? plug_open_ex(plug_info(sp)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
+        if (st) plug_state_set(st, "gain 0", 6, err, sizeof err);
+        for (int k = 0; st && k < 300 && !plug_crashed(st); k++) {
+            plug_idle();
+            SDL_Delay(10);
+        }
+        check(st && plug_crashed(st), "a crash while loading state is caught");
+        if (st) plug_close(st);
+
+        PlugInst *g = gp >= 0 ? plug_open_ex(plug_info(gp)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
+        int w = 0, hh = 0;
+        if (g) plug_gui_open(g, 0, &w, &hh);
+        for (int k = 0; g && k < 300 && !plug_crashed(g); k++) {
+            plug_idle();
+            SDL_Delay(10);
+        }
+        check(g && plug_crashed(g), "a crash while opening the window is caught");
+        if (g) plug_close(g);
+
+        new_project();
+        LOCK();
+        int pr = plugref_add(&P, "org.tinydaw.protected-gain", "tinydaw protected gain");
+        if (pr >= 0) P.plugs[pr].protected = 1;
+        UNLOCK();
+        char tp[1100], msg[200];
+        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp";
+        snprintf(tp, sizeof tp, "%s/tinydaw-protected-%u.tdaw", td, (unsigned)SDL_GetTicks());
+        int saved = pr >= 0 && project_save(&P, tp, msg, sizeof msg) == 0;
+        Project *U = saved ? malloc(sizeof *U) : NULL;
+        int loaded = U && project_load(U, tp, msg, sizeof msg) == 0;
+        check(loaded && U->nplugs == 1 && U->plugs[0].protected,
+              "the Protected switch is saved and loaded with the plugin");
+        if (loaded) project_free(U);
+        free(U);
+        remove(tp);
+    }
+    new_project();
+    frame();
+
     /* ---- Plugins: an instrument (the test synth) playing a track's note clip */
     {
         new_project();

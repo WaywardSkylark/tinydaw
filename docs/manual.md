@@ -547,8 +547,9 @@ installed: `~/.clap`, `~/.vst3`, `/usr/lib/clap` and `/usr/lib/vst3` on Linux; `
 - **Protected (Linux, CLAP):** a plugin's panel has a **Protected** switch. Off (the default) is the
   fast native path; on runs that instance in a child process of its own. The child owns the plugin and
   its window (a separate top-level window), while tinydaw keeps the parameter list and the saved
-  state. Protected audio is one mixer block late (256 frames, 5.3 ms at 48 kHz), and that block is
-  reported to delay compensation like the plugin's own latency. If the child crashes or stops
+  state. Protected audio runs one scheduling lookahead behind: 2 blocks (512 frames, 10.7 ms) for
+  a 256-frame device buffer, 3 for 512, 5 for 1024. That latency is reported to delay
+  compensation like the plugin's own latency. If the child crashes or stops
   answering for about two seconds, tinydaw fades that track out, keeps the rest of the song and the
   window running, and the plugin shows **Plugin crashed** with **Restart plugin**. Restarting
   reopens the child, restores the last good state and parameters, and sends all-notes-off. The

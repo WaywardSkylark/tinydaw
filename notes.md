@@ -12,7 +12,7 @@ way they are.
 - **User model.** A per-instance **Protected** switch (default off) is saved as
   `plugprotected <ref> 1` beside the plugin. Native stays the fast path. Protected starts one child
   process per plugin instance, the same tinydaw executable in a new `--plugin-host` mode.
-- **Bridge.** `src/protected.h` defines the shared block: eight audio double buffers, sequence
+- **Bridge.** `src/protected.h` defines the shared block: sixteen audio double buffers, sequence
   numbers, transport, event and feedback rings. The child sleeps on an eventfd, woken once per audio
   block (and a 1 s heartbeat while idle), instead of polling at 500 Hz. `src/protected.c` is the parent `PlugOps` backend;
   it spawns with a socketpair for control and an inherited memfd for the block (a path-less
@@ -28,8 +28,9 @@ way they are.
   fades the last good block once over 256 frames and then outputs zeros (no repeated stale block);
   the plugin keeps its last state and the project keeps the reference; **Restart plugin** respawns,
   restores state/params and resumes. Messages appear in the plugin panel and the status line;
-  saving a crashed plugin saves its last good state. A crash during export also appends a warning
-  naming the plugin and the m:ss from which its track is silent.
+  saving a crashed plugin saves its last good state. Only an offline/export instance notes a crash
+  for the export warning (an atomic flag), so a live crash during an export is not misreported; the
+  warning names the plugin and the m:ss from which its track is silent.
 - **Window.** The child opens the plugin's own top-level window; Phase 3 uses X11/XWayland (the
   existing CLAP GUI path), with pure Wayland and embedding left for phase 4.
 - **Windows.** The switch is hidden and `plug_protected_supported()` is false; the rest compiles and
@@ -39,14 +40,21 @@ way they are.
   offline equality, realtime PDC latency, crash/hang/state/GUI detection, restart, persistence and
   the protected switch. `tests/test-protected.sh` / `make test-protected` adds native-vs-protected
   byte equality, a crash with another track still playing, and a hang; both stay up.
-- **Measured.** 5.33 ms added latency at 48 kHz/256 frames. A real CLAP stress run with Dragonfly
+- **Measured.** 512 frames (10.7 ms) of added scheduling lookahead at a 256-frame device buffer;
+  768 at 512 and 1280 at 1024. A real CLAP stress run with Dragonfly
   Room Reverb protected had 0 slow/stalled callbacks, slowest parent callback 0.38-0.77 ms (native
   4.12-4.19 ms); the child does the plugin work. Crash reap is 0.12-0.15 s after cores were disabled;
   a hang is killed after the 2 s heartbeat (2.1 s); restart is 9-19 ms; a hung save returns in
   ~2.06 s. A realtime crash test keeps the audio-path call under 0.1 ms and detects the crash in
-  ~0.12 s. One idle protected host used 0.000% CPU over 2 s (one wake a second). Four protected
-  instances over 60 s of live playback missed 153 blocks (0.67% of their blocks), with no audio
-  callback slow or stalled. Protected offline export and native export are byte-identical. Phase 4:
+  ~0.12 s. Four protected instances over 60 s had **0 missed blocks** at dummy device buffers 256,
+  512 and 1024, and with the real device at 512; the same 512 run without periodic state saves also
+  had 0, so the small fixture's saves did not stall the child. The full state is 16 ring slots; a
+  slow real plugin's state save/load still blocks the single-threaded child and can look like a
+  hang if it takes over 2 s (phase 4 can beat from a second thread). One idle protected host used
+  0.000% CPU over 2 s (one wake a second), and no audio callback was slow or stalled. Known limit:
+  the child heartbeats only between plugin calls, so a plugin whose own state save/load blocks for
+  more than 2 s looks hung; phase 4 can beat from a second thread. Protected offline export and
+  native export are byte-identical. Phase 4:
   VST3, grouped hosts, native Wayland/embedding, off-main-thread host open, per-instance memory and
   startup, and a real-plugin crash fixture.
 

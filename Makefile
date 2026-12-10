@@ -15,8 +15,8 @@ LDLIBS   = $(shell pkg-config --libs $(PKGS)) -lm -lpthread -ldl
 CFLAGS  += -DTINYDAW_VERSION='"$(VERSION)"'
 VERNUM   = $(subst ., ,$(VERSION))
 
-SRC = src/arrange.c src/audio_io.c src/canvas.c src/console.c src/workspace.c src/workspace_presets.c src/drums_ui.c src/edit_input.c src/editor.c src/files.c src/history.c src/inspector.c src/live.c src/main.c src/panels.c src/roll.c src/selftest.c src/session.c src/synth_panel.c src/theory_ui.c src/ui_core.c src/visual.c src/audio.c src/fx.c src/analysis.c src/scenes.c src/theory.c src/project.c src/midi.c src/midi_out.c src/sf.c src/sf2.c src/sfz.c src/sf_instrument.c src/recovery.c src/tuning.c src/synth.c src/voice.c src/midifile.c src/loudness.c src/harmony.c src/parts.c src/bend.c src/plugin.c src/plug_clap.c src/plug_vst3.c src/stress.c
-HDR = src/daw.h src/theory.h src/midi.h src/midi_out.h src/sf.h src/tuning.h src/scenes.h src/midifile.h src/ui.h src/workspace.h src/workspace_presets.h src/plugin.h src/plugin_impl.h src/recovery.h
+SRC = src/arrange.c src/audio_io.c src/canvas.c src/console.c src/workspace.c src/workspace_presets.c src/drums_ui.c src/edit_input.c src/editor.c src/files.c src/history.c src/inspector.c src/live.c src/main.c src/panels.c src/roll.c src/selftest.c src/session.c src/synth_panel.c src/theory_ui.c src/ui_core.c src/visual.c src/audio.c src/fx.c src/analysis.c src/scenes.c src/theory.c src/project.c src/midi.c src/midi_out.c src/sf.c src/sf2.c src/sfz.c src/sf_instrument.c src/recovery.c src/tuning.c src/synth.c src/voice.c src/midifile.c src/loudness.c src/harmony.c src/parts.c src/bend.c src/plugin.c src/protected.c src/plugin_host.c src/plug_clap.c src/plug_vst3.c src/stress.c
+HDR = src/daw.h src/theory.h src/midi.h src/midi_out.h src/sf.h src/tuning.h src/scenes.h src/midifile.h src/ui.h src/workspace.h src/workspace_presets.h src/plugin.h src/plugin_impl.h src/protected.h src/recovery.h
 
 # Checked builds, each in a folder of its own: make TRACE=1 checks every plugin call against
 # docs/plugin-contract.md; make SAN=realtime or SAN=thread builds with clang's sanitizers.
@@ -52,11 +52,14 @@ fuzz: $(EXE)
 $(EXE): $(filter-out $(OBJDIR)/main.o,$(OBJ)) tests/fuzz-project.c build/tinydaw-test.clap $(TEST_VST3)
 	$(CC) $(CFLAGS) -fsanitize=fuzzer -Isrc -o $@ tests/fuzz-project.c $(filter-out $(OBJDIR)/main.o,$(OBJ)) $(LDLIBS) -fsanitize=fuzzer
 else
-$(EXE): $(OBJ) build/tinydaw-test.clap $(TEST_VST3) build/tinydaw-crash.clap build/tinydaw-hang.clap
+$(EXE): $(OBJ) build/tinydaw-test.clap $(TEST_VST3) build/tinydaw-crash.clap build/tinydaw-hang.clap build/tinydaw-protected.clap
 	$(CC) $(CFLAGS) -o $@ $(OBJ) $(LDLIBS)
 endif
 
 # a tiny CLAP plugin (a gain) that the self-test hosts
+build/tinydaw-protected.clap: tests/test-protected.c | build
+	$(CC) -O2 -std=gnu11 -Wall -Wextra -Ithird_party/clap/include -shared -fPIC -o $@ $<
+
 build/tinydaw-test.clap: tests/test-plugin.c | build
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Ithird_party/clap/include -Ithird_party/vst3 -shared -fPIC -o $@ $<
 
@@ -144,4 +147,7 @@ win/build/tinydaw.exe: $(SRC) $(HDR) src/compat.h VERSION win/tinydaw.rc win/tin
 dist-windows: windows
 	python3 -I win/package.py $(VERSION)
 
-.PHONY: windows dist-windows windows-test
+test-protected: $(EXE) build/tinydaw-protected.clap
+	CLAP_PATH=$(CURDIR)/build ./tests/test-protected.sh
+
+.PHONY: windows dist-windows windows-test test-protected

@@ -4,6 +4,7 @@
 #include "recovery.h"
 #include "workspace_presets.h"
 #include "midi_out.h"
+#include "protected.h"
 
 /* ---------------------------------------------------------------- main */
 
@@ -46,6 +47,7 @@ int main(int argc, char **argv)
     }
 #endif
     if (argc == 3 && !strcmp(argv[1], "--scan-plugin")) return plug_scan_child(argv[2]);   /* (the scanner: one file) */
+    if (argc == 4 && !strcmp(argv[1], "--plugin-host")) return plug_host_run(argv[2], atoi(argv[3]));
     const char *export_path = NULL, *shot = NULL, *save_path = NULL;
     int demo = 0, test = 0, format_given = 0, crashed_last = 0, hung_last = 0;
     const char *beat_arg = NULL;

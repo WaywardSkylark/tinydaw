@@ -181,11 +181,14 @@ void mixer_plugins_sync(Mixer *m, const Project *p, void (*lock)(int on))
         if (!want || m->plug[i] || m->plug_failed[i] == want) continue;
         char err[256];
         /* (no lock: an export's or a bounce's own mixer, opened in the formats' offline modes) */
-        struct PlugInst *pi = plug_open(p->plugs[i].id, m->rate, p->plugs[i].state, p->plugs[i].nstate, lock == NULL, err, sizeof err);
+        struct PlugInst *pi = plug_open_ex(p->plugs[i].id, m->rate, p->plugs[i].state, p->plugs[i].nstate,
+                                           lock == NULL, p->plugs[i].protected, err, sizeof err);
         if (!pi) {
             m->plug_failed[i] = want;                           /* not installed: its slot lets the sound through */
+            plug_ref_set_error(i, err);
             continue;
         }
+        plug_ref_set_error(i, "");
         if (lock) lock(1);
         m->plug[i] = pi;
         m->plug_serial[i] = want;

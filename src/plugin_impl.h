@@ -35,6 +35,7 @@ typedef struct PlugOps {
      * then pi->pend (only on the first piece: pass npend 0 after) */
     void (*run)(PlugInst *pi, int k, int n0, int n1, int first);
     unsigned char *(*save)(PlugInst *pi, size_t *n);
+    int (*set_state)(PlugInst *pi, const void *data, size_t n, char *err, size_t errlen);
     int (*value_text)(const PlugInst *pi, int i, double v, char *buf, size_t n);
     void (*idle)(PlugInst *pi);                  /* the main thread, each frame: callbacks it asked for */
     void (*stop)(PlugInst *pi);                  /* stop processing: the audio role, while processing */

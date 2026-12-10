@@ -48,6 +48,17 @@ typedef struct {
 /* A running copy of plugin `id`, restored from `state` (n bytes, may be NULL), ready to process at `rate`.
  * NULL when it isn't installed or won't start; err says why. */
 PlugInst *plug_open(const char *id, double rate, const void *state, size_t n, int offline, char *err, size_t errlen);
+/* `protected`: run a CLAP plugin in its own host process (Linux phase 3); ignored on Windows. */
+PlugInst *plug_open_ex(const char *id, double rate, const void *state, size_t n, int offline, int protected,
+                       char *err, size_t errlen);
+int plug_protected_supported(void);
+int plug_is_protected(const PlugInst *pi);
+int plug_crashed(const PlugInst *pi);
+const char *plug_crash_text(const PlugInst *pi);
+int plug_underruns(const PlugInst *pi);
+void plug_ref_set_error(int ref, const char *err);   /* runtime only: why a protected ref didn't open */
+const char *plug_ref_error(int ref);
+void plug_request_restart(PlugInst *pi);
 /* How long it keeps sounding after its input stops, in frames (PLUG_TAIL_INFINITE: until it's switched off). */
 #define PLUG_TAIL_INFINITE 0x7fffffff
 long plug_tail(PlugInst *pi);
@@ -72,6 +83,7 @@ void plug_note_ui(PlugInst *pi, int key, float vel, int on);
 /* Its state as the plugin saves it (malloc'd, *n bytes), or NULL. The main thread; it waits briefly for
  * the audio thread to carry changes already sent. If none does, it takes lock(1)/lock(0) to carry them. */
 unsigned char *plug_save(PlugInst *pi, size_t *n, void (*lock)(int on));
+int plug_state_set(PlugInst *pi, const void *data, size_t n, char *err, size_t errlen);
 
 /* A plugin that asked for a restart (its latency or ports changed). plug_restart does it: the main thread,
  * with no other thread able to process it (take it out of its mixer first). 1 if it came back. */

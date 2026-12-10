@@ -474,6 +474,19 @@ through:                                /* it failed: an effect lets the sound t
         for (int i = 0; i < k; i++) pi->out[ch][i] = pi->in_ch ? pi->in[ch][i] : 0;
 }
 
+static int cl_set_state(PlugInst *pi, const void *data, size_t n, char *err, size_t errlen)
+{
+    Clap *c = CL(pi);
+    if (!c->state) { snprintf(err, errlen, "this plugin keeps no state"); return -1; }
+    Stream b = {(unsigned char *)data, n, n, 0};
+    clap_istream_t is = {&b, is_read};
+    TR(pi, "clap_plugin_state.load", T_MAIN, 0);
+    if (!c->state->load(c->plugin, &is)) { snprintf(err, errlen, "the plugin rejected its state"); return -1; }
+    if (c->params)                                   /* the host's copy catches up at the next idle */
+        atomic_store(&pi->want_rescan, 1);
+    return 0;
+}
+
 static unsigned char *cl_save(PlugInst *pi, size_t *n)
 {
     Clap *c = CL(pi);
@@ -628,6 +641,7 @@ static void cl_gui_set_size(PlugInst *pi, int *w, int *h)
 }
 
 const PlugOps PLUG_CLAP_OPS = {.scan_file = scan_file, .open = cl_open, .close = cl_close, .run = cl_run, .save = cl_save,
+                               .set_state = cl_set_state,
                                .value_text = cl_value_text, .idle = cl_idle, .stop = cl_stop, .restart = cl_restart,
                                .flush = cl_flush, .ui_param = NULL, .tail = cl_tail, .gui_open = cl_gui_open, .gui_close = cl_gui_close,
                                .gui_resizable = cl_gui_resizable, .gui_set_size = cl_gui_set_size, .has_gui = cl_has_gui};

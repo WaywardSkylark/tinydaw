@@ -2,6 +2,7 @@
 /* tinydaw: plugins, the part both formats share: finding them, the parameter cache, queued notes and
  * parameter changes, audio in pieces, timers and file descriptors, and windows. See plugin.h. */
 #include "plugin_impl.h"
+#include "daw.h"
 #include "compat.h"
 #include "recovery.h"
 
@@ -516,7 +517,9 @@ int plug_find(const char *id)
 static PlugInst *open_insts[512];
 static int nopen;
 
-PlugInst *plug_open(const char *id, double rate, const void *state, size_t n, int offline, char *err, size_t errlen)
+extern const PlugOps PLUG_PROTECTED_OPS;
+PlugInst *plug_open_ex(const char *id, double rate, const void *state, size_t n, int offline, int protected,
+                       char *err, size_t errlen)
 {
     note_main();
     plug_scan(NULL);
@@ -530,7 +533,7 @@ PlugInst *plug_open(const char *id, double rate, const void *state, size_t n, in
         snprintf(err, errlen, "out of memory");
         return NULL;
     }
-    pi->ops = OPS[info->format];
+    pi->ops = protected && info->format == PLUG_CLAP && plug_protected_supported() ? &PLUG_PROTECTED_OPS : OPS[info->format];
     pi->rate = rate;
     pi->offline = offline;
     pi->in_ch = pi->out_ch = 2;
@@ -557,6 +560,11 @@ PlugInst *plug_open(const char *id, double rate, const void *state, size_t n, in
     memcpy(pi->aval, pi->val, sizeof(double) * (size_t)(pi->np > 0 ? pi->np : 1));
     if (nopen < (int)(sizeof open_insts / sizeof open_insts[0])) open_insts[nopen++] = pi;
     return pi;
+}
+
+PlugInst *plug_open(const char *id, double rate, const void *state, size_t n, int offline, char *err, size_t errlen)
+{
+    return plug_open_ex(id, rate, state, n, offline, 0, err, errlen);
 }
 
 /* Stops its processing, the spec's way: on the audio role. Callers make sure no other thread can be
@@ -808,6 +816,23 @@ unsigned char *plug_save(PlugInst *pi, size_t *n, void (*lock)(int on))
         if (lock) lock(0);
     }
     return pi->ops->save(pi, n);
+}
+
+static char ref_error[MAX_PLUGS][200];
+void plug_ref_set_error(int ref, const char *err)
+{
+    if (ref >= 0 && ref < MAX_PLUGS) snprintf(ref_error[ref], sizeof ref_error[ref], "%s", err ? err : "");
+}
+const char *plug_ref_error(int ref) { return ref >= 0 && ref < MAX_PLUGS ? ref_error[ref] : ""; }
+
+int plug_state_set(PlugInst *pi, const void *data, size_t n, char *err, size_t errlen)
+{
+    if (!pi) { snprintf(err, errlen, "no plugin"); return -1; }
+    if (n > PLUG_STATE_MAX) { snprintf(err, errlen, "state is too large"); return -1; }
+    if (pi->ops->set_state) return pi->ops->set_state(pi, data, n, err, errlen);
+    if (pi->ops == &PLUG_PROTECTED_OPS) return -1;   /* protected reports its own error */
+    snprintf(err, errlen, "this plugin can't load state while it runs");
+    return -1;
 }
 
 int plug_nparams(const PlugInst *pi) { return pi ? pi->np : 0; }

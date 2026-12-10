@@ -1565,8 +1565,8 @@ def experimental():
     s.part("melody,style=Flowing,busy=0.4,seed=9,sound=Flute lead,bars=9-31,track=Lead,bend=vibrato")
     s.pads = [(tick, 0, 0.8, t_perc), (knock, 0, 0.9, t_perc), (hat, 0, 0.7, t_perc), (wind, 0, 0.6, t_wind)]
     s.loop = (1, s.frame(s.bar(8)), s.frame(s.bar(16)))
-    # remaster: 19-TET is deliberate: the bell, pad and lead note parts are retuned through it;
-    # the drone and wind are fixed-pitch 12-TET audio layers under the 19-TET material.
+    # remaster: 19-TET is deliberate: after tinydaw writes the bell, pad and lead parts their MIDI
+    # notes are moved to the nearest 19-TET degree; the drone and wind stay 12-TET audio layers.
     s.tuning("19-TET", tet_cents(19))
     s.sf_instrument(t_bell, "sounds/Bell.sfz", 2)
     s.live(drone, t_pad, lfo=[dict(target=5, shape=0, rate=0.06, depth=0.5, fade=2),
@@ -2116,6 +2116,52 @@ def make_instruments():
     print("instruments: %.2f MB in examples/sounds" % (total / 1e6))
 
 
+def remap_19tet(path, tracks=("Bells", "Pad", "Lead")):
+    """After the parts are written, put their MIDI notes on the nearest 19-TET degree.
+
+    tinydaw anchors a tuning's 1/1 on 60 + key_root and makes every MIDI key one scale degree;
+    with 19 notes an octave that is 19/12 of a 12-TET semitone per key.  The generator writes the
+    parts in 12-TET note names, so a note is moved to root + round((note - root) * 19 / 12).  The
+    anchor does not move at a key change: hz_of() reads the project's key_root, not the key track.
+    """
+    lines = open(path, newline="").read().splitlines()
+    root = 0
+    for ln in lines:
+        if ln.startswith("key "):
+            root = int(ln.split()[1])
+    anchor = 60 + root
+    names = {}
+    for ln in lines:
+        if ln.startswith("track "):
+            names[len(names)] = ln.split(" ", 4)[4]
+    patterns = set()
+    for ln in lines:
+        f = ln.split()
+        if len(f) >= 10 and f[0] == "clip":
+            try:
+                track = int(f[2]); pat = int(f[9])
+            except ValueError:
+                continue
+            if pat > 0 and names.get(track) in tracks:
+                patterns.add(pat)
+    changed = 0
+    for i, ln in enumerate(lines):
+        f = ln.split()
+        if len(f) >= 3 and f[0] == "note":
+            try:
+                pat = int(f[1]); n = int(f[2])
+            except ValueError:
+                continue
+            if pat not in patterns:
+                continue
+            k = (n - anchor) * 19.0 / 12.0
+            nn = anchor + (int(k + 0.5) if k >= 0 else -int(-k + 0.5))
+            if nn != n:
+                f[2] = str(nn); lines[i] = " ".join(f); changed += 1
+    open(path, "w", newline="\n").write("\n".join(lines) + "\n")
+    print("  remapped %d notes on %s to 19-TET (root %d)" % (changed, ", ".join(tracks), anchor))
+
+
 if __name__ == "__main__":
     make_instruments()
     import subprocess
@@ -2142,3 +2188,5 @@ if __name__ == "__main__":
         lines = [ln for ln in lines if not ln.startswith(("title ", "saved-by "))]
         lines[1:1] = ["saved-by tinydaw %s (examples/make_examples.py)" % VERSION, "title %s" % song.title]
         open(path, "w").write("\n".join(lines))
+        if name == "experimental-tidal-clockwork":
+            remap_19tet(path)

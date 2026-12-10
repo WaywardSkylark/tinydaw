@@ -21,12 +21,12 @@ trackfx 0 0 1200 0.200000003 0 1 2 0 0 0.119999997 0
 trackdyn 1 0 -18 3 10 120 0
 track 0.620000005 0 0 Pad
 tracksynth 60 6 0.8 440 0.45 0.6 0.7 0.4 0.55
-trackpatch wave2=3 voices=6 filter=1 semi2=19 mix2=0.3 detune=15 width=1 lfo_hz=0.2 cutoff=2400 wobble=0.5 attack=1.5 decay=1 sustain=0.9 release=2.5 lfo1_target=2 lfo1_shape=1 lfo1_sync=1 lfo1_div=4 lfo1_retrig=0 lfo1_rate=0 lfo1_depth=1200 lfo1_fade=0 lfo2_target=5 lfo2_shape=0 lfo2_sync=0 lfo2_div=0 lfo2_retrig=0 lfo2_rate=0.09 lfo2_depth=0.7 lfo2_fade=2
+trackpatch wave2=3 voices=6 filter=1 semi2=19 mix2=0.3 detune=15 width=1 lfo_hz=0.2 cutoff=2400 wobble=0.5 attack=1.5 decay=1 sustain=0.9 release=2.5 lfo1_target=2 lfo1_shape=1 lfo1_sync=1 lfo1_div=4 lfo1_retrig=1 lfo1_rate=0 lfo1_depth=1200 lfo1_fade=0 lfo2_target=5 lfo2_shape=0 lfo2_sync=0 lfo2_div=0 lfo2_retrig=0 lfo2_rate=0.09 lfo2_depth=0.7 lfo2_fade=2
 trackfx 0 1 900 0.200000003 0 0 0 0 0 0.5 0.600000024
 trackdyn 1 0 -18 3 10 120 0
 track 0.600000024 0 0 Reese
 tracksynth 33 2 0.8 440 0.5 0.45 0.65 0.7 0.6
-trackpatch voices=3 filter=1 detune=18 width=0.5 lfo_hz=0.3 cutoff=650 reso=0.3 wobble=0.5 attack=0.01 sustain=1 release=0.12 drive=0.4 lfo1_target=2 lfo1_shape=1 lfo1_sync=1 lfo1_div=1 lfo1_retrig=0 lfo1_rate=0 lfo1_depth=900 lfo1_fade=0
+trackpatch voices=3 filter=1 detune=18 width=0.5 lfo_hz=0.3 cutoff=650 reso=0.3 wobble=0.5 attack=0.01 sustain=1 release=0.12 drive=0.4 lfo1_target=2 lfo1_shape=1 lfo1_sync=1 lfo1_div=1 lfo1_retrig=1 lfo1_rate=0 lfo1_depth=900 lfo1_fade=0
 trackfx 0 1 900 0.300000012 0 0 0 0.300000012 0 0 0.699999988
 trackdyn 1 0 -18 3 10 120 0
 track 0.449999988 0 0 Bell

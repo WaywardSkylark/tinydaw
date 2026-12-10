@@ -22,7 +22,7 @@ trackfx 0 0 1200 0.200000003 0 0 0 0 0 0 0.699999988
 trackdyn 1 0 -18 3 10 120 0
 track 0.449999988 0 0 Reese
 tracksynth 33 2 0.8 440 0.5 0.5 0.5 0.5 0.5
-trackpatch voices=3 filter=1 detune=18 width=0.5 lfo_hz=0.3 cutoff=650 reso=0.3 wobble=0.5 attack=0.01 sustain=1 release=0.12 drive=0.4 lfo1_target=2 lfo1_shape=1 lfo1_sync=1 lfo1_div=1 lfo1_retrig=0 lfo1_rate=0 lfo1_depth=900 lfo1_fade=0
+trackpatch voices=3 filter=1 detune=18 width=0.5 lfo_hz=0.3 cutoff=650 reso=0.3 wobble=0.5 attack=0.01 sustain=1 release=0.12 drive=0.4 lfo1_target=2 lfo1_shape=1 lfo1_sync=1 lfo1_div=1 lfo1_retrig=1 lfo1_rate=0 lfo1_depth=900 lfo1_fade=0
 trackfx 0 1 1500 0.300000012 0 0 0 0.400000006 0 0 0.600000024
 trackdyn 1 0 -18 3 10 120 0
 track 0.449999988 0 0 Pad

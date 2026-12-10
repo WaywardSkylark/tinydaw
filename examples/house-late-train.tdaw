@@ -18,12 +18,12 @@ trackfx 0.100000001 0 1200 0.200000003 0 0 1 0 0 0.119999997 0
 trackdyn 1 0 -18 3 10 120 0
 track 0.75 0 0 Bass
 tracksynth 36 1 0.8 440 0.5 0.4 0.55 0.5 0.5
-trackpatch wave=3 filter=1 mix2=0.3 cutoff=500 fenv=1.6 fdecay=0.15 attack=0.004 decay=0.3 sustain=0.55 release=0.08 drive=0.2 lfo1_target=2 lfo1_shape=0 lfo1_sync=1 lfo1_div=2 lfo1_retrig=0 lfo1_rate=0 lfo1_depth=180 lfo1_fade=0
+trackpatch wave=3 filter=1 mix2=0.3 cutoff=500 fenv=1.6 fdecay=0.15 attack=0.004 decay=0.3 sustain=0.55 release=0.08 drive=0.2 lfo1_target=2 lfo1_shape=0 lfo1_sync=1 lfo1_div=2 lfo1_retrig=1 lfo1_rate=0 lfo1_depth=180 lfo1_fade=0
 trackfx 0 1 900 0.300000012 0 0 0 0.200000003 0 0 0.699999988
 trackdyn 1 0 -18 3 10 120 0
 track 0.649999976 0 0 Stabs
 tracksynth 60 1 0.8 440 0.5 0.5 0.5 0.5 0.5
-trackpatch wave=3 wave2=3 semi2=12 mix2=0.25 fm=1.6 fm_ratio=1 fm_decay=0.35 attack=0.002 decay=0.9 sustain=0.15 release=0.3 lfo1_target=2 lfo1_shape=1 lfo1_sync=1 lfo1_div=1 lfo1_retrig=0 lfo1_rate=0 lfo1_depth=700 lfo1_fade=0
+trackpatch wave=3 wave2=3 semi2=12 mix2=0.25 fm=1.6 fm_ratio=1 fm_decay=0.35 attack=0.002 decay=0.9 sustain=0.15 release=0.3 lfo1_target=2 lfo1_shape=1 lfo1_sync=1 lfo1_div=1 lfo1_retrig=1 lfo1_rate=0 lfo1_depth=700 lfo1_fade=0
 trackfx -0.150000006 0 1200 0.200000003 0 0 0 0 0.300000012 0.300000012 0.5
 trackdyn 1 0 -18 3 10 120 0
 track 0.550000012 0 0 Pad

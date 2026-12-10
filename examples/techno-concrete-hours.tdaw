@@ -24,12 +24,12 @@ trackfx 0 1 300 0.200000003 0 0 0 0.400000006 0 0.200000003 0.800000012
 trackdyn 1 0 -18 3 10 120 0
 track 0.5 0 0 Stab
 tracksynth 48 1 0.8 440 0.5 0.5 0.5 0.5 0.5
-trackpatch wave=1 filter=1 pw=0.3 cutoff=850 reso=0.6 fenv=2.5 fdecay=0.12 attack=0.001 decay=0.2 release=0.1 lfo1_target=2 lfo1_shape=0 lfo1_sync=1 lfo1_div=2 lfo1_retrig=0 lfo1_rate=0 lfo1_depth=600 lfo1_fade=0
+trackpatch wave=1 filter=1 pw=0.3 cutoff=850 reso=0.6 fenv=2.5 fdecay=0.12 attack=0.001 decay=0.2 release=0.1 lfo1_target=2 lfo1_shape=0 lfo1_sync=1 lfo1_div=2 lfo1_retrig=1 lfo1_rate=0 lfo1_depth=600 lfo1_fade=0
 trackfx 0.200000003 2 400 0.200000003 0 0 0 0 0.449999988 0.400000006 0.400000006
 trackdyn 1 0 -18 3 10 120 0
 track 0.5 0 0 Acid
 tracksynth 36 1 0.8 440 0.5 0.5 0.5 0.5 0.5
-trackpatch filter=1 cutoff=450 reso=0.85 fenv=3 fdecay=0.18 attack=0.002 decay=0.3 sustain=0.5 release=0.05 drive=0.4 lfo1_target=2 lfo1_shape=1 lfo1_sync=1 lfo1_div=1 lfo1_retrig=0 lfo1_rate=0 lfo1_depth=1400 lfo1_fade=0
+trackpatch filter=1 cutoff=450 reso=0.85 fenv=3 fdecay=0.18 attack=0.002 decay=0.3 sustain=0.5 release=0.05 drive=0.4 lfo1_target=2 lfo1_shape=1 lfo1_sync=1 lfo1_div=1 lfo1_retrig=1 lfo1_rate=0 lfo1_depth=1400 lfo1_fade=0
 trackfx -0.150000006 1 600 0.75 0 0 0 0.5 0.25 0 0.5
 trackdyn 1 0 -18 3 10 120 0
 track 0.600000024 0 0 Robot

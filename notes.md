@@ -5,7 +5,7 @@ what was decided along the way. Newest first. It's here to give context to whoev
 next. The manual (`docs/manual.md`) says how things work for users; this says why they're built the
 way they are.
 
-## 0.13.0 (unreleased)
+## 0.13.0 (released 2026-12-09)
 
 ### 2026-12-07: one Put on timeline, a console that fits, and the review leftovers
 

@@ -8,7 +8,7 @@
  *     processes the block, writes out[N % PH_BUFS], and publishes seq_out = N.  It owns seq_out and
  *     heartbeat (CLOCK_MONOTONIC milliseconds); the parent owns seq_in, frames and the transport.
  *   - control crosses ctrl_fd as an 8-byte PhMsg header followed by len bytes.  OPEN carries a
- *     PhOpen, the id (id_len bytes, no terminator) and the state (state_len bytes).  OPEN_REPLY is a
+ *     PhOpen, the id, the file path and the state (each length-prefixed).  OPEN_REPLY is a
  *     PhOpenReply followed by nparams PhParamWire records.  STATE_GET/STATE_SET use a PhStateReply
  *     header; STATE_REPLY is that header followed by its n state bytes.  GUI_REPLY is a PhGuiReply
  *     (status != 0 means the window opened).  PING is answered with PONG.  CLOSE closes the plugin,

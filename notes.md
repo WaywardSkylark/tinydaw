@@ -42,8 +42,9 @@ way they are.
 - **Measured.** 5.33 ms added latency at 48 kHz/256 frames. A real CLAP stress run with Dragonfly
   Room Reverb protected had 0 slow/stalled callbacks, slowest parent callback 0.38-0.77 ms (native
   4.12-4.19 ms); the child does the plugin work. Crash reap is 0.12-0.15 s after cores were disabled;
-  a hang is killed after the 2 s heartbeat (2.1 s); restart is 17-19 ms; a hung save returns in
-  ~2.06 s. One idle protected host used 0.000% CPU over 2 s (one wake a second). Four protected
+  a hang is killed after the 2 s heartbeat (2.1 s); restart is 9-19 ms; a hung save returns in
+  ~2.06 s. A realtime crash test keeps the audio-path call under 0.1 ms and detects the crash in
+  ~0.12 s. One idle protected host used 0.000% CPU over 2 s (one wake a second). Four protected
   instances over 60 s of live playback missed 153 blocks (0.67% of their blocks), with no audio
   callback slow or stalled. Protected offline export and native export are byte-identical. Phase 4:
   VST3, grouped hosts, native Wayland/embedding, off-main-thread host open, per-instance memory and

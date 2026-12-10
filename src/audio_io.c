@@ -75,6 +75,7 @@ static void audio_cb_body(void *ud, Uint8 *stream, int len)
     float *out = (float *)stream;
     int frames = len / (int)(2 * sizeof(float));
     memset(stream, 0, (size_t)len);
+    plug_set_callback_frames_all(frames);      /* the device buffer, not a loop/count-in split */
     int done = 0;
     if (P.playing && countin_left > 0) {        /* the count-in: clicks only, the song waits */
         int n = countin_left < frames ? (int)countin_left : frames;

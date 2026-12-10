@@ -874,6 +874,11 @@ void plug_ref_set_error(int ref, const char *err)
 }
 const char *plug_ref_error(int ref) { return ref >= 0 && ref < MAX_PLUGS ? ref_error[ref] : ""; }
 
+void plug_set_callback_frames_all(int frames)
+{
+    for (int i = 0; i < nopen; i++) plug_set_callback_frames(open_insts[i], frames);
+}
+
 int plug_state_set(PlugInst *pi, const void *data, size_t n, char *err, size_t errlen)
 {
     if (!pi) { snprintf(err, errlen, "no plugin"); return -1; }

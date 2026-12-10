@@ -1741,8 +1741,6 @@ static void bus_out(Mixer *m, const Project *p, long at, int b, float *in, float
 void mixer_run(Mixer *m, Project *p, long start, int clips, float *out, int frames, int only_track, int voices)
 {
     if (!m) return;
-    for (int i = 0; i < MAX_PLUGS; i++)                 /* the callback size, for protected scheduling */
-        plug_set_callback_frames(m->plug[i], frames);
     /* Only the live mixer sends MIDI. An export or a render runs mixer_run on another thread at the
      * same time, so this is per thread (and saved round the pre-roll's nested call), not global. */
     int midi_was = midi_send;

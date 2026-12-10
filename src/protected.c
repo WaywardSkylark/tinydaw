@@ -42,6 +42,7 @@ typedef struct {
     int gui_was;
     long tail;
     int L;                      /* shared blocks of scheduling latency: ceil(k/256) + 1 */
+    int rearms, rearm_blocks;   /* visible: a re-arm storm is a bug, not an inaudible startup */
     int silent_until;           /* startup/latency-change blocks through here are silence, not underruns */
     int base_latency;           /* the child's reported latency, before our scheduling lookahead */
     long base_tail;             /* the child's reported tail, before our scheduling lookahead */
@@ -415,9 +416,16 @@ static void prot_run(PlugInst *pi, int k, int n0, int n1, int first)
     if (L > PH_BUFS - 2) L = PH_BUFS - 2;   /* leave two ring slots for the blocks just written */
     if (L > 6) L = 6;
     unsigned N = ++p->seq, b = N % PH_BUFS;
-    if (N == 1 || L != p->L) {              /* first run or a buffer-size change */
+    if (N == 1) {                           /* first run: startup silence, not a re-arm */
         p->L = L;
         p->silent_until = pi->offline ? 0 : (int)(N + (unsigned)L);
+        pi->latency = p->base_latency + (pi->offline ? 0 : L * PROT_BLOCK);
+        p->tail = p->base_tail + (pi->offline ? 0 : L * PROT_BLOCK);
+    } else if (L != p->L) {                 /* a real device buffer change: re-arm visibly */
+        p->L = L;
+        p->silent_until = pi->offline ? 0 : (int)(N + (unsigned)L);
+        p->rearms++;
+        p->rearm_blocks += L;
         pi->latency = p->base_latency + (pi->offline ? 0 : L * PROT_BLOCK);
         p->tail = p->base_tail + (pi->offline ? 0 : L * PROT_BLOCK);
     }
@@ -694,6 +702,26 @@ int plug_child_pid(const PlugInst *pi)
 #ifndef _WIN32
     Prot *p = pi ? pi->impl : NULL;
     return p && p->pid > 0 ? (int)p->pid : 0;
+#else
+    (void)pi; return 0;
+#endif
+}
+
+int plug_rearms(const PlugInst *pi)
+{
+#ifndef _WIN32
+    Prot *p = pi ? pi->impl : NULL;
+    return p ? p->rearms : 0;
+#else
+    (void)pi; return 0;
+#endif
+}
+
+int plug_rearm_blocks(const PlugInst *pi)
+{
+#ifndef _WIN32
+    Prot *p = pi ? pi->impl : NULL;
+    return p ? p->rearm_blocks : 0;
 #else
     (void)pi; return 0;
 #endif

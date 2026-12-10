@@ -1,6 +1,10 @@
 <group>
 ampeg_attack=0.004 ampeg_release=0.45
-<region> sample=samples/ep-48.wav key=48 lokey=0 hikey=51 pitch_keycenter=48 loop_mode=loop_continuous ampeg_attack=0.004 ampeg_release=0.45
-<region> sample=samples/ep-55.wav key=55 lokey=52 hikey=57 pitch_keycenter=55 loop_mode=loop_continuous ampeg_attack=0.004 ampeg_release=0.45
-<region> sample=samples/ep-60.wav key=60 lokey=58 hikey=63 pitch_keycenter=60 loop_mode=loop_continuous ampeg_attack=0.004 ampeg_release=0.45
-<region> sample=samples/ep-67.wav key=67 lokey=64 hikey=127 pitch_keycenter=67 loop_mode=loop_continuous ampeg_attack=0.004 ampeg_release=0.45
+<region>
+sample=samples/ep-48.wav key=48 lokey=0 hikey=51 pitch_keycenter=48 loop_mode=loop_continuous loop_start=45600 loop_end=59911 ampeg_attack=0.004 ampeg_release=0.45
+<region>
+sample=samples/ep-55.wav key=55 lokey=52 hikey=57 pitch_keycenter=55 loop_mode=loop_continuous loop_start=45600 loop_end=60049 ampeg_attack=0.004 ampeg_release=0.45
+<region>
+sample=samples/ep-60.wav key=60 lokey=58 hikey=63 pitch_keycenter=60 loop_mode=loop_continuous loop_start=45600 loop_end=59911 ampeg_attack=0.004 ampeg_release=0.45
+<region>
+sample=samples/ep-67.wav key=67 lokey=64 hikey=127 pitch_keycenter=67 loop_mode=loop_continuous loop_start=45600 loop_end=60049 ampeg_attack=0.004 ampeg_release=0.45

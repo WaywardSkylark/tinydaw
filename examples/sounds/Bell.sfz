@@ -1,6 +1,10 @@
 <group>
 ampeg_attack=0.004 ampeg_release=0.6
-<region> sample=samples/bell-60.wav key=60 lokey=0 hikey=63 pitch_keycenter=60 loop_mode=no_loop ampeg_attack=0.004 ampeg_release=0.6
-<region> sample=samples/bell-67.wav key=67 lokey=64 hikey=69 pitch_keycenter=67 loop_mode=no_loop ampeg_attack=0.004 ampeg_release=0.6
-<region> sample=samples/bell-72.wav key=72 lokey=70 hikey=75 pitch_keycenter=72 loop_mode=no_loop ampeg_attack=0.004 ampeg_release=0.6
-<region> sample=samples/bell-79.wav key=79 lokey=76 hikey=127 pitch_keycenter=79 loop_mode=no_loop ampeg_attack=0.004 ampeg_release=0.6
+<region>
+sample=samples/bell-60.wav key=60 lokey=0 hikey=63 pitch_keycenter=60 loop_mode=no_loop ampeg_attack=0.004 ampeg_release=0.6
+<region>
+sample=samples/bell-67.wav key=67 lokey=64 hikey=69 pitch_keycenter=67 loop_mode=no_loop ampeg_attack=0.004 ampeg_release=0.6
+<region>
+sample=samples/bell-72.wav key=72 lokey=70 hikey=75 pitch_keycenter=72 loop_mode=no_loop ampeg_attack=0.004 ampeg_release=0.6
+<region>
+sample=samples/bell-79.wav key=79 lokey=76 hikey=127 pitch_keycenter=79 loop_mode=no_loop ampeg_attack=0.004 ampeg_release=0.6

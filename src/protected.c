@@ -410,7 +410,8 @@ static void prot_run(PlugInst *pi, int k, int n0, int n1, int first)
     }
     /* The child processes a whole callback of k frames.  Let the parent read L blocks behind, where
      * L is the callback's 256-frame blocks plus one: the child has had L callbacks to finish by then. */
-    int cb = k > pi->cb_frames ? k : pi->cb_frames;   /* direct runs use k; the mixer records its callback */
+    int cb = pi->cb_frames > 0 ? pi->cb_frames : plug_live_callback_frames();   /* a test may set its own */
+    if (cb < k) cb = k;
     if (cb < PROT_BLOCK) cb = PROT_BLOCK;
     int L = (cb + PROT_BLOCK - 1) / PROT_BLOCK + 1;
     if (L > PH_BUFS - 2) L = PH_BUFS - 2;   /* leave two ring slots for the blocks just written */

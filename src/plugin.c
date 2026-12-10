@@ -530,7 +530,6 @@ static PlugInst *plug_open_info(const PlugInfo *info, const char *id, double rat
     pi->rate = rate;
     pi->offline = offline;
     pi->in_ch = pi->out_ch = 2;
-    pi->cb_frames = 256;
     snprintf(pi->id, sizeof pi->id, "%s", id);
     atomic_flag_clear(&pi->producing);
     for (int c = 0; c < 2; c++) {
@@ -874,10 +873,11 @@ void plug_ref_set_error(int ref, const char *err)
 }
 const char *plug_ref_error(int ref) { return ref >= 0 && ref < MAX_PLUGS ? ref_error[ref] : ""; }
 
-void plug_set_callback_frames_all(int frames)
-{
-    for (int i = 0; i < nopen; i++) plug_set_callback_frames(open_insts[i], frames);
-}
+/* One value, not a walk over open_insts: the audio thread sets it while other threads open and close
+ * plugins (an export, mixer_plugins_sync), so the instance list isn't safe to touch from here. */
+static atomic_int live_cb_frames;
+void plug_set_callback_frames_all(int frames) { atomic_store_explicit(&live_cb_frames, frames, memory_order_relaxed); }
+int plug_live_callback_frames(void) { return atomic_load_explicit(&live_cb_frames, memory_order_relaxed); }
 
 int plug_state_set(PlugInst *pi, const void *data, size_t n, char *err, size_t errlen)
 {

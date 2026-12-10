@@ -60,7 +60,8 @@ const char *plug_crash_text(const PlugInst *pi);
 int plug_underruns(const PlugInst *pi);
 int plug_child_pid(const PlugInst *pi);   /* protected: the host process, or 0 */
 void plug_set_callback_frames(PlugInst *pi, int frames);
-void plug_set_callback_frames_all(int frames);
+void plug_set_callback_frames_all(int frames);   /* audio thread: the live device buffer */
+int plug_live_callback_frames(void);
 int plug_rearms(const PlugInst *pi);
 int plug_rearm_blocks(const PlugInst *pi);
 void plug_reset_underruns(PlugInst *pi);

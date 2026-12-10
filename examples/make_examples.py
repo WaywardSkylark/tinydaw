@@ -1214,7 +1214,7 @@ def pop():
     s.live(saw, t_saw, lfo=dict(target=2, shape=0, rate=0.12, depth=450, fade=1.5))
     s.live(pluck, t_pluck, lfo=dict(target=5, shape=0, rate=0.25, depth=0.35, fade=1))
     s.pads += [(0, 1, 0.8, t_piano), (bass, 1, 0.8, t_bass)]
-    s.master = 0.80
+    s.master = 0.95
     return s
 
 
@@ -2051,8 +2051,8 @@ def _sf2_buf():
     # two presets: 0 = electric piano (samples 0..3), 1 = bell (4..7)
     phdr = B()
     for name, prog, bag in (("Tiny Electric", 0, 0), ("Tiny Bell", 1, 1)):
-        phdr.name(name); phdr.u16(0); phdr.u16(0); phdr.u16(bag); phdr.u32(0); phdr.u32(0); phdr.u32(0)
-    phdr.name("EOP"); phdr.zero(18)
+        phdr.name(name); phdr.u16(prog); phdr.u16(0); phdr.u16(bag); phdr.u32(0); phdr.u32(0); phdr.u32(0)
+    phdr.name("EOP"); phdr.u16(0); phdr.u16(0); phdr.u16(2); phdr.zero(12)
     pbag = B(); pgen = B()
     for inst in (0, 1):
         pbag.u16(inst); pbag.u16(0)
@@ -2074,7 +2074,7 @@ def _sf2_buf():
             if loop:
                 igen.u16(54); igen.u16(1)                 # loop continuously
             igen.u16(53); igen.u16(first + i)             # sample id
-    ibag.u16(8); ibag.u16(0)
+    ibag.u16(len(igen.p) // 4); ibag.u16(0)   # terminal bag: one past the last generator
     igen.u16(0); igen.u16(0)
     pdta = bytearray()
     for cid, data in (("phdr", phdr.p), ("pbag", pbag.p), ("pmod", b""), ("pgen", pgen.p),

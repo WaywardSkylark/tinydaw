@@ -4,8 +4,7 @@
  * The geometry scenes draw glowing lines by stamping soft points along them into an RGB
  * accumulator, then blur it twice: a little for the line cores and a lot (at quarter size) for
  * the halo. The cost follows how much line there is, not lines times pixels. The shaders are
- * per-pixel formulas, run on several threads by rows. All of it is ported from the Python
- * programs geoshade and termshade, so the scenes look the same as there, at higher resolution. */
+ * per-pixel formulas, run on several threads by rows. */
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize("O3", "fast-math")     /* lets GCC vectorise the per-pixel maths */
 #endif
@@ -983,7 +982,7 @@ void scene_render(int i, double t, double dt, float zoom, float *rgb, int w, int
     if (caption && n) caption[0] = 0;
     char dummy[64];
     if (!caption) caption = dummy, n = sizeof dummy;
-    if (!vor_made) {                                    /* the Voronoi seeds, fixed like termshade's */
+    if (!vor_made) {                                    /* the Voronoi seeds, fixed */
         uint32_t keep = rng_state;
         rng_state = 5;
         for (int k = 0; k < 14; k++) {

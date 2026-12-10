@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* tinydaw: the full-screen show's scenes besides the blobs. Sacred geometry (from geoshade) and
- * shaders (from termshade), drawn into a float RGB image at whatever size the show asks for. */
+/* tinydaw: the full-screen show's scenes besides the blobs. Sacred geometry and
+ * shaders, drawn into a float RGB image at whatever size the show asks for. */
 #ifndef SCENES_H
 #define SCENES_H
 

@@ -741,10 +741,10 @@ or however long you set.
 
 - **Blobs:** a glowing blob for every track that's playing, in its colour, circling in time with the
   song, with a ring of spectrum bars and a ripple on every beat.
-- **Sacred geometry** (from geoshade): the Flower of Life, Metatron's Cube, the Sri Yantra, the
+- **Sacred geometry:** the Flower of Life, Metatron's Cube, the Sri Yantra, the
   Platonic solids, golden-angle phyllotaxis, star polygons, a torus of circles and spirographs, each
   drawing itself in.
-- **Shaders** (from termshade): plasma, tunnel, fire, metaballs, a raymarched torus and sphere, a
+- **Shaders:** plasma, tunnel, fire, metaballs, a raymarched torus and sphere, a
   starfield, interference and Voronoi cells.
 
 The music drives every scene: the bass makes the picture breathe, beats make it pulse, and louder

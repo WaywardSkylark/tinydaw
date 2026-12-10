@@ -9962,6 +9962,19 @@ int selftest(void)
             free(D); remove(dp); remove(part);
         }
 #endif
+        {   /* a take still waiting to be saved is not wiped by the next recording */
+            int kf = cap_fake, ka = track_arm[0];
+            cap_fake = 1;
+            track_arm[0] = 1;
+            mic[0].save_pending = 1;
+            mic[0].n = 1234;
+            mic_take_start();
+            check(mic[0].n == 1234 && !mic[0].on, "a new recording waits while an unsaved take is kept in memory");
+            mic[0].save_pending = 0;
+            mic[0].n = 0;
+            cap_fake = kf;
+            track_arm[0] = ka;
+        }
         /* crash marker: a marker means the previous run did not reach the clean exit */
         const char *cp = tmpf("tinydaw-crash.marker");
         remove(cp);

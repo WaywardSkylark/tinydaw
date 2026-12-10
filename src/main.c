@@ -155,7 +155,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "tinydaw: --bits must be 16, 24 or 32\n");
         return 2;
     }
-    if (!test && !shot) {                       /* a normal run leaves a crash marker */
+    if (!test && !shot && !export_path && !save_path) {   /* the window leaves a crash marker; a command-line export or save must not touch it */
         crashed_last = crash_marker_check();
         crash_marker_write();
         atexit(crash_marker_clear);

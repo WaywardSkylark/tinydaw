@@ -361,6 +361,11 @@ void mic_track_removed(int t)
 void mic_take_start(void)
 {
     if (!cap_dev && !cap_fake) return;
+    for (int t = 0; t < MAX_TRACKS; t++)
+        if (mic[t].save_pending) {               /* a take that couldn't be saved yet would be overwritten */
+            status("A take is still waiting to be saved (the disk was full): free some space first");
+            return;
+        }
     for (int t = 0; t < MAX_TRACKS; t++) mic[t].on = 0;
     for (int t = 0; t < P.ntracks; t++) {
         if (!track_arm[t]) continue;

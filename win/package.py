@@ -96,6 +96,9 @@ def main():
     for f in sorted(os.listdir(os.path.join(ROOT, "examples"))):
         if f.endswith(".tdaw"):
             shutil.copy2(os.path.join(ROOT, "examples", f), os.path.join(OUT, "examples"))
+    sounds = os.path.join(ROOT, "examples", "sounds")
+    if os.path.isdir(sounds):
+        shutil.copytree(sounds, os.path.join(OUT, "examples", "sounds"), dirs_exist_ok=True)
     bundle_espeak()
     shutil.copy2(os.path.join(ROOT, "README.md"), OUT)
     os.makedirs(os.path.join(OUT, "docs"))              # the README links to the manual

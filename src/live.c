@@ -4253,6 +4253,15 @@ void plugins_tick(void)
 {
     plug_idle();
     mixer_plugins_sync(MX, &P, ui_lock);
+    static unsigned char crash_seen[MAX_PLUGS];
+    for (int r = 0; r < MAX_PLUGS; r++) {
+        PlugInst *pi = mixer_plugin(MX, r);
+        int bad = pi && plug_crashed(pi);
+        if (bad && !crash_seen[r] && r < P.nplugs) {
+            crash_seen[r] = 1;
+            status("%s crashed; its track is silent. Use Restart plugin in its panel", P.plugs[r].name);
+        } else if (!bad) crash_seen[r] = 0;
+    }
     for (int r = 0; r < MAX_PLUGS; r++) {
         if (!pwin[r].w) continue;
         int w, h;
@@ -4291,11 +4300,75 @@ static int plugin_params(int x, int y, int w, const RackFx *f, int key, int s)
     int ref = (int)f->p[0];
     PlugInst *pi = mixer_plugin(MX, ref);
     if (!pi) {
-        char buf[200];
-        snprintf(buf, sizeof buf, "Not installed here (%s): the sound goes through untouched",
-                 ref >= 0 && ref < P.nplugs ? P.plugs[ref].id : "?");
+        char buf[300];
+        if (ref >= 0 && ref < P.nplugs && P.plugs[ref].protected && plug_ref_error(ref)[0])
+            snprintf(buf, sizeof buf, "Protected host failed: %s", plug_ref_error(ref));
+        else
+            snprintf(buf, sizeof buf, "Not installed here (%s): the sound goes through untouched",
+                     ref >= 0 && ref < P.nplugs ? P.plugs[ref].id : "?");
         text_clip((SDL_Rect){x + 16, y, w - 16, font_h + 4}, x + 16, y + 2, buf, DIM);
-        return y + font_h + 10;
+        y += font_h + 10;
+        if (ref >= 0 && ref < P.nplugs && P.plugs[ref].protected) {
+            if (button((SDL_Rect){x + 16, y, w - 32, 26}, "Protected: on (turn it off)", 1)) {
+                LOCK();
+                P.plugs[ref].protected = 0;
+                P.plugs[ref].serial++;
+                UNLOCK();
+                status("%s will open natively", P.plugs[ref].name);
+            }
+            y += 30;
+        }
+        return y;
+    }
+    if (ref >= 0 && ref < P.nplugs) {
+#ifndef _WIN32
+        int prot = P.plugs[ref].protected;
+        int fi = plug_find(P.plugs[ref].id);
+        int clap = fi >= 0 && plug_info(fi)->format == PLUG_CLAP;
+        char label[80];
+        if (!clap) {
+            text(x + 16, y + 4, "Protected is CLAP-only in this phase", DIM);
+            y += 30;
+        } else {
+        snprintf(label, sizeof label, "Protected: %s", prot ? "on" : "off");
+        if (button((SDL_Rect){x + 16, y, w - 32, 26}, label, prot)) {
+            size_t sn = 0;
+            unsigned char *st = plug_save(pi, &sn, ui_lock);
+            LOCK();
+            if (st) {
+                free(P.plugs[ref].state);
+                P.plugs[ref].state = st;
+                P.plugs[ref].nstate = sn;
+            }
+            P.plugs[ref].protected = !prot;
+            P.plugs[ref].serial++;
+            UNLOCK();
+            status("%s is %s: it will reopen that way", P.plugs[ref].name, prot ? "native" : "protected");
+        }
+        tip((SDL_Rect){x + 16, y, w - 32, 26}, "Run this instance in its own process: a crash takes only its track down; one block of extra latency");
+        if (plug_crashed(pi)) {
+            text_clip((SDL_Rect){x + 16, y + 30, w - 32, 26}, x + 16, y + 32, "Plugin crashed: it is silent until restarted", ACCENT);
+            if (button((SDL_Rect){x + 16, y + 58, 150, 26}, "Restart plugin", 0)) {
+                plug_request_restart(pi);
+                status("Restarting %s", P.plugs[ref].name);
+            }
+            y += 90;
+        } else {
+            int ur = plug_underruns(pi);
+            if (ur) {
+                char u[64];
+                snprintf(u, sizeof u, "Missed blocks: %d", ur);
+                text(x + 16, y + 4, u, DIM);
+                y += 24;
+            } else {
+                y += 32;
+            }
+        }
+        }
+#else
+        text(x + 16, y + 4, "Protected plugin processes are Linux-only in this phase", DIM);
+        y += 30;
+#endif
     }
     enum { SHOWN = 64 };
     static double pv[MAX_TRACKS + MAX_BUSES + 1][RACK_SLOTS][SHOWN];

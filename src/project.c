@@ -158,6 +158,7 @@ static int project_write(FILE *f, const Project *p, const char *path, int *state
             fx->comp_attack, fx->comp_release, fx->comp_makeup, fx->limit_on, fx->limit_ceiling);
     for (int i = 0; i < p->nplugs; i++) {           /* plugins, before the racks that use them */
         fprintf(f, "plugin %d %s %s\n", i, p->plugs[i].id, p->plugs[i].name);
+        if (p->plugs[i].protected) fprintf(f, "plugprotected %d 1\n", i);
         if (p->plugs[i].nstate > PLUG_STATE_MAX) *state_skipped = 1;
         else b64_write(f, i, p->plugs[i].state, p->plugs[i].nstate);
     }
@@ -671,6 +672,11 @@ int project_load(Project *p, const char *path, char *msg, size_t msglen)
             char id[128] = "";
             ok = sscanf(line, "plugin %d %127s %n", &ref, id, &nm) >= 2 && ref == p->nplugs && ref < MAX_PLUGS;
             if (ok) ok = plugref_add(p, id, nm > 0 ? line + nm : id) == ref;
+        } else if (!strcmp(word, "plugprotected")) {
+            int ref = -1, on = 0;
+            ok = sscanf(line, "plugprotected %d %d", &ref, &on) == 2 && ref >= 0 && ref < p->nplugs &&
+                 (on == 0 || on == 1);
+            if (ok) p->plugs[ref].protected = on;
         } else if (!strcmp(word, "plugstate")) {
             int ref = -1, at = 0;
             if (sscanf(line, "plugstate %d %n", &ref, &at) >= 1 && at > 0 && ref >= 0 && ref < p->nplugs) {

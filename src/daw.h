@@ -375,6 +375,7 @@ typedef struct {
     unsigned char *state;   /* as the plugin last saved it (plugins_capture), malloc'd */
     size_t nstate;
     int state_overflow;     /* a project asked for more than PLUG_STATE_MAX: start this one fresh */
+    int protected;          /* run in its own host process (Linux phase 3; 0 = native) */
 } PlugRef;
 void rack_fx_init(RackFx *f, int kind);         /* a kind with its default knobs, on */
 

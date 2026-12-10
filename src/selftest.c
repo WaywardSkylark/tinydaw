@@ -7536,8 +7536,24 @@ int selftest(void)
         for (int i = 0; i < 512; i++) diff = fmax(diff, fabs(an[i] - aq[i]));
         check(n && q && diff < 1e-6, "a protected plugin's offline block matches the native one");
         PlugInst *rt = gi >= 0 ? plug_open_ex(plug_info(gi)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
-        check(rt && plug_latency(rt) == 256, "a realtime protected instance reports its extra block to PDC");
+        check(rt && plug_latency(rt) == 512, "a realtime protected instance reports its two-block PDC latency");
         if (rt) plug_close(rt);
+        PlugInst *r512 = gi >= 0 ? plug_open_ex(plug_info(gi)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
+        if (r512) {
+            float tb[512] = {0};
+            plug_set_callback_frames(r512, 512);
+            plug_process(r512, tb, 256, 0, 0, 120, 0);
+            check(plug_latency(r512) == 768, "a 512-frame callback reports three blocks to PDC");
+            plug_close(r512);
+        }
+        PlugInst *r1k = gi >= 0 ? plug_open_ex(plug_info(gi)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
+        if (r1k) {
+            float tb[512] = {0};
+            plug_set_callback_frames(r1k, 1024);
+            plug_process(r1k, tb, 256, 0, 0, 120, 0);
+            check(plug_latency(r1k) == 1280, "a 1024-frame callback reports five blocks to PDC");
+            plug_close(r1k);
+        }
 #ifndef _WIN32
         PlugInst *idle = gi >= 0 ? plug_open_ex(plug_info(gi)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
         int idle_pid = plug_child_pid(idle);
@@ -7555,7 +7571,7 @@ int selftest(void)
         PlugInst *sl = slow >= 0 ? plug_open_ex(plug_info(slow)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
         if (sl) {
             float sz[512] = {0};
-            for (int k = 0; k < 3; k++) plug_process(sl, sz, 256, 0, 0, 120, 0);
+            for (int k = 0; k < 6; k++) plug_process(sl, sz, 256, 0, 0, 120, 0);
             check(plug_underruns(sl) > 1, "a slow protected plugin gives silence and counts its missed blocks");
             plug_close(sl);
         }
@@ -7573,6 +7589,7 @@ int selftest(void)
         if (q) plug_close(q);
         if (n) plug_close(n);
 
+        plug_child_crash_clear();
         PlugInst *c = cp >= 0 ? plug_open_ex(plug_info(cp)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
         check(c && plug_is_protected(c), "a crashing plugin opens protected");
         float z[512] = {0};
@@ -7584,6 +7601,10 @@ int selftest(void)
         }
         crash_ms = SDL_GetTicks() - crash_ms;
         check(c && plug_crashed(c), "a crash in process() is caught and tinydaw stays up");
+        {
+            char cid[128]; long cf = 0;
+            check(!plug_child_crash_take(cid, sizeof cid, &cf), "a live crash is not reported as an export crash");
+        }
         printf("  (protected crash detected in %u ms; process killed)\n", (unsigned)crash_ms);
         if (c) {
             size_t sn = 0;

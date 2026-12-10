@@ -69,4 +69,24 @@ timeout 15 ./tinydaw "$TMP/hang.tdaw" --export "$TMP/hang.wav" > "$TMP/hang.log"
 end=$(date +%s%N)
 say "  ok (parent survived, $(( (end-start)/1000000 )) ms)"
 
+say "orphan check: kill -9 the parent…"
+CLAP_PATH="$ROOT/build" TINYDAW_SCAN_TIMEOUT_MS=2000 TINYDAW_STRESS_ONLY='tinydaw protected gain:clap,tinydaw protected gain:clap' \
+TINYDAW_STRESS_PROTECTED=1 TINYDAW_AUDIO_FRAMES=256 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
+./tinydaw --stress-plugins 30 > "$TMP/orphan.log" 2>&1 &
+parent=$!
+children=""
+for _ in $(seq 1 150); do
+    children=$(pgrep -P "$parent" 2>/dev/null || true)
+    [ "$(printf '%s\n' "$children" | grep -c .)" -ge 2 ] && break
+    sleep 0.1
+done
+nchild=$(printf '%s\n' "$children" | grep -c .)
+[ "$nchild" -ge 2 ] || { kill -9 "$parent" 2>/dev/null || true; fail "orphan check: no protected children started"; }
+kill -9 "$parent" 2>/dev/null || true
+wait "$parent" 2>/dev/null || true
+sleep 1
+alive=0
+for pid in $children; do kill -0 "$pid" 2>/dev/null && alive=$((alive + 1)); done
+[ "$alive" -eq 0 ] || { for pid in $children; do kill -9 "$pid" 2>/dev/null || true; done; fail "orphan check: $alive protected child(ren) outlived the parent"; }
+say "  ok ($nchild children died with the parent)"
 say "all protected-plugin smoke checks passed"

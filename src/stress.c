@@ -97,6 +97,7 @@ ready:
     const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp";
     snprintf(path, sizeof path, "%s/tinydaw-stress-%u.tdaw", td, (unsigned)start);
     long sets = 0, caps = 0;
+    int no_save = getenv("TINYDAW_STRESS_NO_SAVE") != NULL;
     while (SDL_GetTicks() - start < (Uint32)(seconds * 1000)) {
         for (int r = 0; r < P.nplugs; r++) {    /* a user dragging sliders: three moves a plugin a frame */
             PlugInst *pi = mixer_plugin(MX, r);
@@ -116,12 +117,12 @@ ready:
             if (stage == 0 && now - start > seconds * 500) set_rate(96000), stage = 1;
             if (stage == 1 && now - start > seconds * 750) set_rate(48000), stage = 2;
         }
-        if (now - last_cap > 1000) {            /* their state, as before saving */
+        if (!no_save && now - last_cap > 1000) {            /* their state, as before saving */
             plugins_capture();
             caps++;
             last_cap = now;
         }
-        if (now - last_save > 5000) {
+        if (!no_save && now - last_save > 5000) {
             char msg[256];
             project_save(&P, path, msg, sizeof msg);
             last_save = now;

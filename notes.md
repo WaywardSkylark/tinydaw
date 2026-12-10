@@ -15,10 +15,13 @@ way they are.
 - **Bridge.** `src/protected.h` defines the shared block: sixteen audio double buffers, sequence
   numbers, transport, event and feedback rings. The child sleeps on an eventfd, woken once per audio
   block (and a 1 s heartbeat while idle), instead of polling at 500 Hz. `src/protected.c` is the parent `PlugOps` backend;
-  it spawns with a socketpair for control and an inherited memfd for the block (a path-less
-  shared mapping also works inside sandboxes), then never waits in the audio callback. The parent
-  sends block N, writes the previous completed block, and counts an underrun when the child misses
-  it. One 256-frame block is added to `plug_latency` (and not to offline mode).
+  it spawns with a CLOEXEC socketpair and an inherited memfd for the block (a path-less
+  shared mapping also works inside sandboxes), passes the parent pid, then never waits in the
+  audio callback. The child sets `PR_SET_PDEATHSIG(SIGKILL)` and closes inherited fds above 5, so
+  killing tinydaw kills its hosts. The parent sends block N and reads `N-L`; `L` is
+  `ceil(callback/256)+1` (2 at 256, 3 at 512, 5 at 1024) and that many 256-frame blocks are added
+  to `plug_latency`/tail, never to offline mode. A real device-buffer change re-arms and is counted;
+  loop/count-in splits do not.
 - **Carried.** Open/close, parameter metadata/values both ways, state get/set (64 MiB cap checked
   before the child), note on/off with frame offsets, transport, latency/tail, restart requests and
   all-notes-off. Offline waits for each block synchronously, so protected export is sample-exact

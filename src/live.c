@@ -2451,13 +2451,13 @@ void file_menu(void)
         {"Synth", NULL, M_PANEL0 + RI_SYNTH, 0},
         {"Settings", NULL, M_PANEL0 + RI_SETTINGS, 0},
         {"Inspector", NULL, M_PANEL0 + RI_INSPECTOR, 0},
+        {"LAYOUT", NULL, -1, 1},
         {"Workspace: Compose", "Ctrl+Alt+1", M_WS_COMPOSE, 0},
         {"Workspace: Mix", "Ctrl+Alt+2", M_WS_MIX, 0},
         {"Workspace: Sound design", "Ctrl+Alt+3", M_WS_SOUND, 0},
         {"Workspace: Live", "Ctrl+Alt+4", M_WS_LIVE, 0},
         {"Lock layout", "Ctrl+Shift+L", M_LOCK, 0},
         {"Reset layout", NULL, M_RESET, 0},
-        {"", NULL, -1, 1},
         {"Quit", "Ctrl+Q", M_QUIT, 0},
     };
     int recover = autosave_exists();            /* offered only when there is something to recover */

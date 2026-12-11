@@ -677,6 +677,8 @@ extern float *gx_heard;
 extern double *slide_done;
 extern int gx_reveal;
 extern SDL_Rect gx_row_r[128], gx_genre_r[16], gx_kind_r[12], gx_slide_r[MACROS], gx_lib_r, gx_place_r, gx_inst_r;
+extern SDL_Rect gx_filter_btn, gx_list_heading_r, gx_filter_heading_r;
+extern int gx_filter_y, gx_filter_jump, gx_list_jump;
 extern int gx_nvel, gx_nrr;
 extern const char *const TUNE_NAMES[TUNES];
 extern const int TUNE_DEGREES[TUNE_CLIP][8];

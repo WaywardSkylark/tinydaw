@@ -276,12 +276,8 @@ button on its Library tab is **Draw your music...** (F6): a melody or a new soun
 
 **Create > Generator > Ready sounds** (the Generator) is the quickest way to a sound, with no synth knowledge needed:
 
-1. **What kind of music?** House, Techno, Hip-hop, Trap, Lo-fi, Drum & bass, Dubstep, Synthwave,
-   Pop, R&B, Ambient or Chiptune (or Any).
-2. **What is the sound for?** Bass, Lead, Pad, Keys, Pluck, Vocals, Drums or FX (or Anything).
-   Each says what it's for in plain words. Vocals are wordless voices: choirs, oohs and aahs, and
-   synths that talk.
-3. **Click a sound** to hear it. Its controls open underneath:
+1. **Click a sound** to hear it. The sounds are listed first, so there is no style or kind to pick
+   before hearing one. Its controls open underneath:
 
 | Control | What it does |
 |---|---|
@@ -294,7 +290,14 @@ button on its Library tab is **Draw your music...** (F6): a melody or a new soun
 
 Each control starts in the middle, which is the sound as designed. You hear every change as you let
 go, double-clicking a control puts it back, and **Back to how it was** resets the lot. **Surprise
-me** picks a random sound that fits your choices, with a little variation. Then:
+me** picks a random sound that fits your choices, with a little variation.
+
+2. **Narrow the list** with **Filters**, beside the sound list's heading. The style and kind
+   filters are under the list, so the sounds stay first: the styles are House, Techno, Hip-hop,
+   Trap, Lo-fi, Drum & bass, Dubstep, Synthwave, Pop, R&B, Ambient or Chiptune (or Any style), and
+   the kinds are Bass, Lead, Pad, Keys, Pluck, Vocals, Drums or FX (or Anything). Each kind says
+   what it's for in plain words; Vocals are wordless voices: choirs, oohs and aahs, and synths
+   that talk. Picking one brings the shortened list back to the top. Then:
 
 - **+ Library** keeps it, ready to drag onto a track.
 - **Put it at the playhead** places it straight into the song, on the first free track.

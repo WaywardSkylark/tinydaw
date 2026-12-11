@@ -705,7 +705,9 @@ static void transport_row(int x, int y, int w, int t)
     } else {
         synth_draw_top_r = (SDL_Rect){x + 178, y + 32, w - 178, 26};
     }
-    if (button(synth_draw_top_r, "Draw notes", 0)) roll_draw_notes(t);
+    /* a narrow dock leaves less than the words need: the short label, with the tooltip to explain */
+    const char *dl = synth_draw_top_r.w >= text_w("Draw notes") + 12 ? "Draw notes" : "Draw";
+    if (button(synth_draw_top_r, dl, 0)) roll_draw_notes(t);
     tip(synth_draw_top_r, "Make or open a note clip on this track at the playhead's bar, and open the piano roll");
 }
 

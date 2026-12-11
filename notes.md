@@ -5,6 +5,16 @@ what was decided along the way. Newest first. It's here to give context to whoev
 next. The manual (`docs/manual.md`) says how things work for users; this says why they're built the
 way they are.
 
+## 0.14.0 (unreleased)
+
+### 2026-12-10: three themes
+
+- **Y2K** replaces Y2K Cyber (same slot, so a saved choice carries over): the 1997-2004 look is icy
+  blue, silver and chrome with gel pill buttons and lime, not near-black neon. **Technozen** is the
+  mid-2000s Japanese-tech look: white, warm grey, matcha green, pale wood bars. **Classic** is the
+  90s desktop: grey 3D bevels (`ST.bevel`, `bevel()` in `src/ui_core.c`), white fields, a navy bar.
+- All three are light themes (`theme_light`). The Look page now has three full rows of three.
+
 ## 0.13.1 (released 2026-12-10)
 
 ### 2026-12-10: SF2/SFZ notes in a clip no longer buzz

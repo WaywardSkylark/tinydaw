@@ -7,6 +7,28 @@
  * like Steinberg's HostChecker).  TINYDAW_STRESS_PROTECTED=1 opens every CLAP one protected. The run ends with the song saved and opened again, and exported. */
 #include "ui.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#include <psapi.h>
+#endif
+
+/* Process RSS for the soak's leak threshold.  Linux /proc; Windows the process counters. */
+static long stress_rss_kb(void)
+{
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS c;
+    if (GetProcessMemoryInfo(GetCurrentProcess(), &c, sizeof c)) return (long)(c.WorkingSetSize / 1024);
+    return -1;
+#else
+    FILE *f = fopen("/proc/self/statm", "r");
+    if (!f) return -1;
+    long pages = 0, resident = 0;
+    int got = fscanf(f, "%ld %ld", &pages, &resident);
+    fclose(f);
+    return got == 2 ? resident * (sysconf(_SC_PAGESIZE) / 1024) : -1;
+#endif
+}
+
 static int find(const char *name, int format)
 {
     for (int i = 0; i < plug_count(); i++)
@@ -97,7 +119,11 @@ ready:
     const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp";
     snprintf(path, sizeof path, "%s/tinydaw-stress-%u.tdaw", td, (unsigned)start);
     long sets = 0, caps = 0;
+    long rss0 = stress_rss_kb();
     int no_save = getenv("TINYDAW_STRESS_NO_SAVE") != NULL;
+    int cycle_s = getenv("TINYDAW_STRESS_DEVICE_CYCLE") ? atoi(getenv("TINYDAW_STRESS_DEVICE_CYCLE")) : 0;
+    Uint32 last_cycle = start;
+    long cycles = 0, cycle_fail = 0;
     while (SDL_GetTicks() - start < (Uint32)(seconds * 1000)) {
         for (int r = 0; r < P.nplugs; r++) {    /* a user dragging sliders: three moves a plugin a frame */
             PlugInst *pi = mixer_plugin(MX, r);
@@ -126,6 +152,12 @@ ready:
             char msg[256];
             project_save(&P, path, msg, sizeof msg);
             last_save = now;
+        }
+        if (cycle_s > 0 && now - last_cycle > (Uint32)cycle_s * 1000) {
+            last_cycle = now;
+            open_audio();
+            cycles++;
+            if (!dev) cycle_fail++;
         }
         frame();
         SDL_Delay(16);
@@ -166,7 +198,25 @@ ready:
            (unsigned long long)a.count, a.period * 1000, (unsigned long long)a.slow, (unsigned long long)a.stalled);
     printf("stress: slowest %.2f ms (%.0f%% of a buffer); 99%% under %llu%%, 99.9%% under %llu%%\n", a.max_took * 1000,
            a.max_took / (a.period > 0 ? a.period : 1) * 100, (unsigned long long)p99, (unsigned long long)p999);
-    return 0;
+    long rss1 = stress_rss_kb();
+    long growth = rss0 > 0 && rss1 > 0 ? rss1 - rss0 : 0;
+    printf("stress: RSS %ld -> %ld KiB (growth %ld); device cycles %ld, failed %ld\n", rss0, rss1, growth, cycles, cycle_fail);
+    int fail = 0;
+    /* Thresholds from the 10 s baseline: 954 callbacks, 0 slow, 0 stalled, max 0.50 ms (5%),
+     * 0 protected missed, 0 re-arms.  Keep the soak's hard limits below that noise: no stalled
+     * callback, no protected missed block, and a bounded worst callback/RSS. */
+    long stalled_limit = cycles * 2;    /* measured: one close/reopen produces one callback gap */
+    if (a.stalled > (Uint64)stalled_limit) {
+        printf("stress: FAIL: %llu stalled callbacks > %ld allowed for %ld device cycles\n",
+               (unsigned long long)a.stalled, stalled_limit, cycles);
+        fail = 1;
+    }
+    if (a.max_took > 0.100) { printf("stress: FAIL: worst callback %.1f ms > 100 ms\n", a.max_took * 1000); fail = 1; }
+    if (missed > 0) { printf("stress: FAIL: %ld protected missed blocks\n", missed); fail = 1; }
+    if (cycles && cycle_fail) { printf("stress: FAIL: %ld device reopen failures\n", cycle_fail); fail = 1; }
+    if (growth > 128 * 1024) { printf("stress: FAIL: RSS grew %ld KiB > 128 MiB\n", growth); fail = 1; }
+    printf("stress: %s\n", fail ? "soak thresholds FAILED" : "soak thresholds passed");
+    return fail;
 }
 
 /* ---- --null-tests DIR: renders that should come out the same, for tests/null.py to subtract.

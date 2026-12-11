@@ -7,6 +7,22 @@ way they are.
 
 ## 0.14.0 (unreleased)
 
+### 2026-12-11: the Generator sounds, remade
+
+- All 62 Generator presets were rebuilt around what the Synth can do now: second oscillator and FM,
+  unison, filter envelopes and sweeps, drive, vowel formants, the two LFOs and the mod envelope.
+  Names, kinds, notes and the saved-patch format stay the same; each preset is saved as a recipe, so
+  old songs and old library sounds keep the sound they already have.
+- Each preset has its own live output trim. The trim is in the patch text, so it survives Save and
+  Reopen; old files without one read it as 1.0. The Trim keeps the live track voice in the
+  -6..-1 dBFS window; kept samples still normalise to 0.8 x Volume, and the left-over trim is not
+  applied twice to them.
+- An audition file with every preset old then new is `build/reports/preset-audition.wav`; the
+  example songs were regenerated and checked for silence/clipping, but their balance was not
+  re-tuned here.
+- The preset render hash test was refreshed; it catches a later DSP change, and is Linux-only
+  because Windows' maths rounds differently.
+
 ### 2026-12-10: nav round 3, items 6-8
 
 - **Mixer, Add effect everywhere.** `mixer_add_effect_row` sits under the page tabs in

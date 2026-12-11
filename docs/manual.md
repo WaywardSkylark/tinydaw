@@ -23,7 +23,8 @@ Everything tinydaw does, panel by panel. New here? Start with [Your first minute
 ## Your first minute
 
 The ☰ menu's **Panels** section lists the rail pages; each item toggles that page and carries a tick
-when it is open. The Export dialog's **Recent** list holds the last five folders and skips missing ones.
+when it is open. In a very short window the menu drops that section (and tightens its headings) so
+**Quit** stays reachable. The Export dialog's **Recent** list holds the last five folders and skips missing ones.
 
 1. **Hear an example:** ☰ > **Open a project or example...**, the **Examples** tab, then press **Space**.
    It opens as a copy, so change anything. **Open a file from disk...** is the other Open command: it

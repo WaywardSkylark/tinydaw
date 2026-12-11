@@ -554,8 +554,9 @@ installed: `~/.clap`, `~/.vst3`, `/usr/lib/clap` and `/usr/lib/vst3` on Linux; `
   two seconds, or the main thread stops without a declared state/GUI call, tinydaw fades that
   track out, keeps the rest running, and shows **Plugin crashed** with **Restart plugin**. State
   save/load and GUI creation get 30 seconds before they count as a hang. The switch is saved with
-  the plugin. Saving a protected plugin's state asks the child and uses the last good state at once,
-  so a slow save does not hold up the interface; opening its window is queued the same way. Export
+  the plugin. Saving the song waits up to two seconds for a fresh protected state, then falls back
+  to the last good one; autosave uses the last good state and only asks, so a slow plugin does not
+  hold up the interface. A protected state load and window open are queued the same way. Export
   and bounce wait for the child instead of adding the block, and a protected export matches the
   native one. If a protected plugin crashes during an export, the export
   finishes with that track silent but the status line and command line say which plugin crashed

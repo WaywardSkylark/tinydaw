@@ -160,6 +160,16 @@ void mixer_plugins_sync(Mixer *m, const Project *p, void (*lock)(int on))
     if (!m) return;
     mixer_racks_sync(m, p, lock);                /* (the built-in rack effects' state, made here too) */
     for (int i = 0; i < MAX_PLUGS; i++) {
+        if (m->plug[i] && plug_starting(m->plug[i]) && plug_protected_start_ready(m->plug[i])) {
+            struct PlugInst *pi = m->plug[i];
+            if (lock) lock(1);                   /* out of the mixer before its arrays are replaced */
+            m->plug[i] = NULL;
+            if (lock) lock(0);
+            plug_protected_publish(pi);
+            if (lock) lock(1);
+            m->plug[i] = pi;
+            if (lock) lock(0);
+        }
         if (m->plug[i] && plug_wants_restart(m->plug[i])) {   /* out of the mixer while it restarts, then back */
             struct PlugInst *pi = m->plug[i];
             if (lock) lock(1);

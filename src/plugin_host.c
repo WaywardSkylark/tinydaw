@@ -67,6 +67,7 @@ int plug_host_run(const char *shm_name, int ctrl_fd, int wake_fd, pid_t parent_p
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
+#include <SDL.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <time.h>
@@ -654,33 +655,8 @@ static void process_block(PhShm *s, PlugInst *pi, uint32_t seq, int *restart_sen
 
 /* plug_idle() also drains the single-consumer to_ui queue.  That queue's consumer is the audio thread
  * now: publish_feedback is the only place that turns a plugin's own parameter reports into PH_EV_PARAM.
- * Two consumers would drop reports and corrupt head/tail, so main runs the rest of plug_idle -- its
- * on_main_thread callback, timers and plugin file descriptors -- itself.  (plugin.c is not ours to
- * change here.) */
-static void main_idle(PlugInst *pi)
-{
-    if (!pi) return;
-    pi->ops->idle(pi);
-
-    double t = (double)host_now_ms();
-    for (int k = 0; k < pi->ntimers; k++)
-        if (t >= pi->timers[k].next) {
-            pi->timers[k].next = t + pi->timers[k].period_ms;
-            pi->timers[k].fn(pi, pi->timers[k].ctx, pi->timers[k].id);
-        }
-    for (int k = 0; k < pi->nfds; k++) {
-        struct pollfd p = {pi->fds[k].fd,
-                           (short)(((pi->fds[k].flags & 1) ? POLLIN : 0) |
-                                   ((pi->fds[k].flags & 2) ? POLLOUT : 0)),
-                           0};
-        if (poll(&p, 1, 0) > 0 && p.revents) {
-            int fl = ((p.revents & POLLIN) ? 1 : 0) | ((p.revents & POLLOUT) ? 2 : 0) |
-                     ((p.revents & (POLLERR | POLLHUP)) ? 4 : 0);
-            pi->fds[k].fn(pi, pi->fds[k].ctx, pi->fds[k].fd, fl);
-        }
-    }
-}
-
+ * Two consumers would drop reports and corrupt head/tail, so main runs only the per-instance idle work
+ * (on_main_thread callback, timers and plugin file descriptors) through plug_idle_main. */
 /* ---- the audio thread ---- */
 
 typedef struct {
@@ -713,6 +689,13 @@ static void *audio_main(void *arg)
     PhShm *s = a->s;
     PlugInst *pi = a->pi;
     uint32_t last_in = a->start_seq;
+
+    /* SDL gives tinydaw's own SDL audio callback a high priority.  Ask for the same for this thread;
+     * both calls are best effort and a refusal is harmless.  The fallback matches the nice -15 that
+     * SDL's audio thread gets here when the scheduler route is unavailable. */
+    (void)pthread_setname_np(pthread_self(), "tinydaw-plugin");
+    if (SDL_SetThreadPriority(SDL_THREAD_PRIORITY_TIME_CRITICAL) != 0)
+        (void)setpriority(PRIO_PROCESS, 0, -15);
 
     host_beat_audio(s);
     for (;;) {
@@ -922,7 +905,7 @@ int plug_host_run(const char *shm_name, int ctrl_fd, int wake_fd, pid_t parent_p
         }
 
         /* Main's idle work: on_main_thread callbacks, timers and plugin fds.  Never process audio. */
-        if (pi) main_idle(pi);
+        if (pi) plug_idle_main(pi);
 
         if (audio_live && atomic_load_explicit(&audio.failed, memory_order_acquire)) {
             fatal = 1;

@@ -17,9 +17,8 @@ way they are.
   Reopen; old files without one read it as 1.0. The Trim keeps the live track voice in the
   -6..-1 dBFS window; kept samples still normalise to 0.8 x Volume, and the left-over trim is not
   applied twice to them.
-- An audition file with every preset old then new is `build/reports/preset-audition.wav`; the
-  example songs were regenerated and checked for silence/clipping, but their balance was not
-  re-tuned here.
+- `tools/preset-audition.py` builds a file with every preset old then new. The example songs were
+  not regenerated: they keep their saved patches and export bit for bit as before.
 - The preset render hash test was refreshed; it catches a later DSP change, and is Linux-only
   because Windows' maths rounds differently.
 

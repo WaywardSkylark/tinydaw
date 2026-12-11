@@ -7811,7 +7811,9 @@ int selftest(void)
         plug_child_crash_clear();
         PlugInst *c = cp >= 0 ? plug_open_ex(plug_info(cp)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
         wait_protected_ready(c);
+#ifndef _WIN32
         pid_t cpid = c ? (pid_t)plug_child_pid(c) : -1;
+#endif
         check(c && plug_is_protected(c), "a crashing plugin opens protected");
         float z[512] = {0};
         Uint32 crash_ms = SDL_GetTicks();

@@ -196,6 +196,7 @@ void sf_track_render(SfTrack *t, float *out, int n, double gain)
             }
         }
     }
+    t->nev = 0;                                  /* this block's events are played: the next block queues its own */
 }
 
 int sf_track_active(const SfTrack *t)

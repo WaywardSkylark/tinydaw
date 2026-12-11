@@ -803,7 +803,7 @@ static void synth_bank_block(Mixer *m, Project *p, int t, int n, int live)
     SynthTrack *st = m->synth[t];
     SynthPatch q;
     synth_sound_patch(&p->tracks[t].synth_sound, &q);
-    double gain = 0.5 * sclamp(p->tracks[t].synth_sound.volume, 0, 1);
+    double gain = 0.5 * sclamp(p->tracks[t].synth_sound.volume, 0, 1) * synth_output_trim(&q);
     double bend = pow(2.0, p->bend * p->fx.bend_range / 12.0);
     if (live)
         for (int i = 0; i < SYNTH_VOICES; i++)
@@ -925,7 +925,7 @@ void synth_live_note(Mixer *m, Project *p, int t, int note, float vel, int on)
     }
     SynthPatch q;
     synth_sound_patch(&p->tracks[t].synth_sound, &q);
-    double gain = 0.5 * sclamp(p->tracks[t].synth_sound.volume, 0, 1);
+    double gain = 0.5 * sclamp(p->tracks[t].synth_sound.volume, 0, 1) * synth_output_trim(&q);
     int v = synth_start(m, p, t, note, vel, 1, &q, gain);
     if (v >= 0) st->v[v].bend = pow(2.0, p->bend * p->fx.bend_range / 12.0);   /* the wheel bends it now */
 }

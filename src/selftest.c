@@ -2748,13 +2748,15 @@ int selftest(void)
         z.patch.modenv.target = LFO_TARGET_PITCH;
         z.patch.modenv.amount = 2;
         z.patch.modenv.bipolar = 1;
+        z.patch.trim = 1.25;                     /* the preset's output trim is part of the patch */
         synth_patch_text(&z.patch, t1, sizeof t1);
         SynthPatch back;
         synth_patch_parse(t1, &back);
         synth_patch_text(&back, t2, sizeof t2);
         check(strcmp(t1, t2) == 0 && strstr(t1, "lfo1_target") == NULL &&
-                  strstr(t1, "lfo2_target") != NULL && strstr(t1, "mod_target") != NULL,
-              "new modulation saves and loads as its own tokens");
+                  strstr(t1, "lfo2_target") != NULL && strstr(t1, "mod_target") != NULL &&
+                  fabs(back.trim - 1.25) < 1e-6,
+              "new modulation and the output trim save and load as their own tokens");
         SynthSound plain;
         synth_plain(&plain);
         synth_patch_text(&plain.patch, t2, sizeof t2);
@@ -2777,7 +2779,8 @@ int selftest(void)
         int mod_saved = ml && mu->tracks[0].synth_sound.patch.lfo[1].target == LFO_TARGET_CUTOFF &&
                         fabs(mu->tracks[0].synth_sound.patch.lfo[1].depth - 3) < 1e-6 &&
                         mu->tracks[0].synth_sound.patch.modenv.target == LFO_TARGET_PITCH &&
-                        mu->tracks[0].synth_sound.patch.modenv.bipolar;
+                        mu->tracks[0].synth_sound.patch.modenv.bipolar &&
+                        fabs(mu->tracks[0].synth_sound.patch.trim - 1.25) < 1e-6;
         check(ms && mod_saved, "a Synth patch with modulation saves and loads with the project");
         if (ml) project_free(mu);
         free(mu);
@@ -2808,11 +2811,11 @@ int selftest(void)
                 sum += d[k] * d[k];
                 mean += d[k];
             }
-            quiet += sqrt(sum / (2 * n)) < 0.02 || fabs(pk - 0.64) > 0.02;
+            quiet += sqrt(sum / (2 * n)) < 0.02 || fabs(pk - 0.64 * synth_output_trim(&y.patch)) > 0.02;
             dc += fabs(mean / (2 * n)) > 0.03;
             free(d);
         }
-        check(!bad && !quiet && !dc, "every Generator preset renders clean, audible, level-matched audio with no DC");
+        check(!bad && !quiet && !dc, "every Generator preset renders clean, audible audio at its own trim, with no DC");
 
         int bass = 0;
         for (int i = 0; i < NSYNTH_PRESETS; i++)

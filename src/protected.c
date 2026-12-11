@@ -389,7 +389,7 @@ static void prot_crash(Prot *p, const char *why)
     if (p->offline) plug_child_crash_note(p->id, p->last_frame);
     if (p->pid > 0) {
         pp_kill(p->pid);
-        pp_wait(p->pid, 0, NULL);
+        pp_wait(p->pid, -1, NULL);
         p->pid = (pp_process)-1;
         atomic_store_explicit(&p->worker_pid, 0, memory_order_release);
     }
@@ -398,7 +398,7 @@ static void prot_crash(Prot *p, const char *why)
 static void prot_cleanup(Prot *p)
 {
     if (!p) return;
-    if (p->pid > 0) { pp_kill(p->pid); pp_wait(p->pid, 0, NULL); p->pid = (pp_process)-1; }
+    if (p->pid > 0) { pp_kill(p->pid); pp_wait(p->pid, -1, NULL); p->pid = (pp_process)-1; }
     atomic_store_explicit(&p->worker_pid, 0, memory_order_release);
     pp_close_fd(p->fd);
     p->fd = -1;
@@ -793,7 +793,7 @@ static void prot_close(PlugInst *pi)
             if (pp_wait(p->pid, 0, NULL) == 1) { p->pid = (pp_process)-1; break; }
             struct timespec t = {0, 1000000}; nanosleep(&t, NULL);
         }
-        if (p->pid > 0) { pp_kill(p->pid); pp_wait(p->pid, 0, NULL); p->pid = (pp_process)-1; }
+        if (p->pid > 0) { pp_kill(p->pid); pp_wait(p->pid, -1, NULL); p->pid = (pp_process)-1; }
     }
     prot_cleanup(p);
     free(p);
@@ -1099,7 +1099,7 @@ static int prot_restart(PlugInst *pi)
     p->restart_np = vals ? np : 0;
     if (p->pid > 0) {
         pp_kill(p->pid);
-        pp_wait(p->pid, 0, NULL);
+        pp_wait(p->pid, -1, NULL);
         p->pid = (pp_process)-1;
         atomic_store_explicit(&p->worker_pid, 0, memory_order_release);
     }

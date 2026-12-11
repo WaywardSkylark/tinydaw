@@ -34,7 +34,7 @@ int pp_wake_pair(pp_fd *parent_end, intptr_t *child_end);
 int pp_spawn(const char *exe, char *const argv[], intptr_t shm_child, intptr_t ctrl_child,
              intptr_t wake_child, pp_process *pid);
 int pp_set_nonblock(pp_fd fd);
-int pp_wait(pp_process pid, int milliseconds, int *status);   /* 1 exited, 0 still running, -1 error */
+int pp_wait(pp_process pid, int milliseconds, int *status);   /* 0 ms polls, anything else blocks; 1 exited, 0 still running, -1 error */
 int pp_kill(pp_process pid);                                  /* SIGKILL/TerminateProcess */
 void pp_close_fd(pp_fd fd);
 

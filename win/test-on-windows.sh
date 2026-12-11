@@ -37,5 +37,13 @@ echo "windows-test: full log in win/selftest-windows.log"
 [ "$summary" = "0 failed" ]
 
 echo "windows-test: protected plugin smoke test"
-ssh -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "$host"     "cd $dir\\$name; powershell -NoProfile -ExecutionPolicy Bypass -File test-protected.ps1" 2>/dev/null | tr -d '\r'
+pslog=$(mktemp)
+psraw=$(mktemp)
+ssh -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "$host" \
+    "cd $dir\\$name; powershell -NoProfile -ExecutionPolicy Bypass -File test-protected.ps1" 2>/dev/null > "$psraw"
+psrc=$?
+tr -d '\r' < "$psraw" > "$pslog"
+cat "$pslog"
+rm -f "$pslog" "$psraw"
+[ "$psrc" -eq 0 ] || { echo "windows-test: protected smoke test failed"; exit 1; }
 

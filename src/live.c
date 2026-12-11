@@ -4832,7 +4832,7 @@ int plugins_content(int x, int y, int w)
             }
             int known = npfold;
             int *fold = plugins_fold_for(makers[m]);
-            if (fold && npfold > known && count > 12) *fold = 1;   /* a long list starts folded */
+            if (fold && npfold > known && count > 20) *fold = 1;   /* a long list starts folded */
             int open = !fold || !*fold || plugins_q[0];           /* a search shows what it found */
             SDL_Rect hd = {x, y, w, font_h + 10};
             if (plugins_group_n < 256) plugins_group_r[plugins_group_n++] = hd;

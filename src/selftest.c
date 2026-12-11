@@ -55,6 +55,19 @@ static int test_setenv(const char *k, const char *v)
 #define SDL_setenv(k, v, o) test_setenv((k), (v))
 #endif
 
+/* Tests write temporary files: TMPDIR on Unix, TEMP on Windows, and a relative folder as a last
+ * resort (a Windows test PC has no /tmp). */
+static const char *test_tmp(void)
+{
+#ifdef _WIN32
+    const char *t = getenv("TEMP");
+    return t && t[0] ? t : ".";
+#else
+    const char *t = getenv("TMPDIR");
+    return t && t[0] ? t : "/tmp";
+#endif
+}
+
 /* Protected opens are asynchronous: the UI keeps running while the host starts.  Tests wait for
  * the published result the same way the interface does. */
 static void wait_protected_ready(PlugInst *pi)
@@ -102,7 +115,7 @@ static const char *tmpf(const char *name)
 {
     static char buf[16][1200];
     static int k;
-    const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+    const char *td = test_tmp();
     k = (k + 1) % 16;
     snprintf(buf[k], sizeof buf[k], "%s/%s", td, name);
     return buf[k];
@@ -555,7 +568,7 @@ int selftest(void)
      * folder (or a sandbox) doesn't turn a real result into six environment failures. */
     char old_home[1024] = "", test_home[1024];
     snprintf(old_home, sizeof old_home, "%s", getenv("HOME") ? getenv("HOME") : "");
-    const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+    const char *td = test_tmp();
     snprintf(test_home, sizeof test_home, "%s/tinydaw-selftest-home-%u", td, (unsigned)SDL_GetTicks());
     make_dirs(test_home);
     SDL_setenv("HOME", test_home, 1);
@@ -844,7 +857,7 @@ int selftest(void)
 
     /* saving and opening */
     char tpath[1100];
-    const char *tmpdir = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+    const char *tmpdir = test_tmp();
     snprintf(tpath, sizeof tpath, "%s/tinydaw-selftest-%u.tdaw", tmpdir, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
     P.pads[2] = (Pad){1, PAD_HOLD, 0.5f, 3, 4, 0, PAD_SAMPLE, 0};
     P.pads[3] = (Pad){-1, PAD_ONESHOT, 0.8f, 0, 1, 0, PAD_NOTE, 67};
@@ -2288,7 +2301,7 @@ int selftest(void)
 
         /* it all saves and opens again */
         char tp[1100], msg2[256];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         snprintf(tp, sizeof tp, "%s/tinydaw-roll-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
         int ok = project_save(&P, tp, msg2, sizeof msg2) == 0;
         Project *q = malloc(sizeof *q);
@@ -2339,7 +2352,7 @@ int selftest(void)
         nt->fade_in = sl / 3;
         nt->fade_out = sl / 4;
         char nf[1100], no[1100], fmsg[300];
-        const char *nd = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *nd = test_tmp();
         unsigned nseed = (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL);
         snprintf(nf, sizeof nf, "%s/tinydaw-fade-%u.tdaw", nd, nseed);
         snprintf(no, sizeof no, "%s/tinydaw-fade-%u.old.tdaw", nd, nseed);
@@ -3061,7 +3074,7 @@ int selftest(void)
 
         /* saved with the song: tracksynth/trackpatch, undo, and an old file's unknown lines */
         char spath[1100], msg[1500];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         snprintf(spath, sizeof spath, "%s/tinydaw-selftest-tracksynth-%u.tdaw", td, (unsigned)SDL_GetTicks());
         T->tracks[0].synth_sound = y;
         T->tracks[0].synth_sound.patch.cutoff = 1234;
@@ -4199,7 +4212,7 @@ int selftest(void)
             0x30, 0x80, 64, 0,                         /* E4 off */
             0x00, 0xFF, 0x2F, 0x00};
         char mpath[1100];
-        const char *tmpd = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *tmpd = test_tmp();
         snprintf(mpath, sizeof mpath, "%s/tinydaw-selftest-%u.mid", tmpd, (unsigned)SDL_GetTicks());
         FILE *mf = fopen(mpath, "wb");
         if (mf) {
@@ -4346,7 +4359,7 @@ int selftest(void)
         note_add(pat, 60, 0, s1 / 2, 0.8f);
         note_add(pat, 64, meter_bar_frame(&P, 3), s1 / 2, 0.8f);   /* in the 3/4 part */
         note_add(pat, 67, meter_bar_frame(&P, 5), s1 / 4, 0.8f);   /* in the 6/8 part */
-        const char *tmpd = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *tmpd = test_tmp();
         char mp[1100];
         snprintf(mp, sizeof mp, "%s/tinydaw-selftest-meter-%u.mid", tmpd, (unsigned)SDL_GetTicks());
         midi_export(mp);
@@ -4413,7 +4426,7 @@ int selftest(void)
         new_project();                            /* a whole export, to -14 LUFS */
         make_demo();
         char opath[1100];
-        const char *tmpd = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *tmpd = test_tmp();
         snprintf(opath, sizeof opath, "%s/tinydaw-selftest-loud-%u", tmpd, (unsigned)SDL_GetTicks());
         ExportOptions eo;
         export_defaults(&eo);
@@ -5197,7 +5210,7 @@ int selftest(void)
         DrumPat *st = drum_from_style(t, 0);    /* House, from Theory */
         check(st && P.ndrums == nd + 1 && st->nrows >= 3 && st->vel[0][0] > 0, "New from style makes the style's kit and beat");
         char tp[1100], msg2[256];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         snprintf(tp, sizeof tp, "%s/tinydaw-drums-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
         LOCK();
         P.samples[smp].removed = 0;
@@ -5357,7 +5370,7 @@ int selftest(void)
 
     /* ---- saved and pinned sounds (in a folder of the test's own) */
     {
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         char root[700], sd[800];
         snprintf(root, sizeof root, "%s/tinydaw-saved-%u", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
         snprintf(sd, sizeof sd, "%s/Saved sounds", root);
@@ -5538,7 +5551,7 @@ int selftest(void)
         free(buf);
         mixer_free(m);
         char tp[1100], msg2[256];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         snprintf(tp, sizeof tp, "%s/tinydaw-layers-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
         int ks = hit_sample(&(BeatSpec){.kick_hz = 50, .kick_decay = 0.4, .snare_hz = 200, .hat_decay = 0.05,
                                         .open_decay = 0.3, .volume = 0.8, .steps = 16}, 0, "kick");
@@ -5649,7 +5662,7 @@ int selftest(void)
         sim_drag(xs + 2, kr.y + 5, xe, kr.y + 5, 0);   /* drag along the empty strip: a new one */
         check(P.nsections == n0 + 1 && P.sections[n0].bar == 8 && P.sections[n0].bars == 2, "dragging along the strip marks a new section");
         char tp[1100], msg2[256];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         snprintf(tp, sizeof tp, "%s/tinydaw-sections-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
         int ok = project_save(&P, tp, msg2, sizeof msg2) == 0;
         Project *q = malloc(sizeof *q);
@@ -5791,7 +5804,7 @@ int selftest(void)
 
         /* saving */
         char tp[1100], msg2[256];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         snprintf(tp, sizeof tp, "%s/tinydaw-chords-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
         int ok = project_save(&P, tp, msg2, sizeof msg2) == 0;
         Project *q = malloc(sizeof *q);
@@ -6214,7 +6227,7 @@ int selftest(void)
 #undef ZC
         /* saving */
         char tp[1100], msg2[256];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         snprintf(tp, sizeof tp, "%s/tinydaw-bend-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
         LOCK();
         P.clips[P.nclips] = P.clips[dc];         /* the audio clip again, keeping its timing */
@@ -6380,7 +6393,7 @@ int selftest(void)
         auto_apply(&P, 0, 100, &eff);
         check(fabsf(eff.drive - 1) < 1e-5f, "automating a macro turns everything it's linked to");
         char tp[1100], msg2[256];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         snprintf(tp, sizeof tp, "%s/tinydaw-macros-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
         int ok = project_save(&P, tp, msg2, sizeof msg2) == 0;
         Project *q = malloc(sizeof *q);
@@ -6595,7 +6608,7 @@ int selftest(void)
         undo_redo(0);
         check(P.nclips == nb, "and undo takes it off again");
         char tp[1100], msg2[256];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         snprintf(tp, sizeof tp, "%s/tinydaw-session-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
         int ok = project_save(&P, tp, msg2, sizeof msg2) == 0;
         Project *q = malloc(sizeof *q);
@@ -6628,7 +6641,7 @@ int selftest(void)
                   pi->npsec == 5 && pi->has_key && pi->key_root == 9 && pi->seconds > 50,
               "a quick look at a project file: its title, tempo, key, tracks, sections and first clips");
         char td2[900], pa[1200], pb[1200], rf[1200];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         snprintf(td2, sizeof td2, "%s/tinydaw-browse-%u", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
         ensure_dir(td2);
         snprintf(pa, sizeof pa, "%s/alpha.tdaw", td2);
@@ -6923,7 +6936,7 @@ int selftest(void)
         sess_action(SMA_TO_TIMELINE);
         check(P.nclips == nb + 1 && P.clips[nb].start == 3 * bar && P.clips[nb].sample == lo, "a slot goes onto the timeline at the playhead");
         char wp[1100], err[200];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         snprintf(wp, sizeof wp, "%s/tinydaw-slot-%u.wav", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
         int wrote = sample_write_wav(&P.samples[hi], wp, err, sizeof err) == 0;
         int ns = P.nsamples;
@@ -7054,7 +7067,7 @@ int selftest(void)
         sim(sh.x + sh.w / 2, sh.y + sh.h / 2, 0, 1, 0, 0);
         check(sheld && (P.sess_q[0] == SESS_TIMELINE || (P.sess_q[0] == SESS_NONE && P.sess_play[0] == SESS_TIMELINE)), "holding a scene's name holds its hold slots; letting go stops them");
         char tp[1100], msg2[256];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         snprintf(tp, sizeof tp, "%s/tinydaw-modes-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
         int ok = project_save(&P, tp, msg2, sizeof msg2) == 0;
         Project *q = malloc(sizeof *q);
@@ -7227,7 +7240,7 @@ int selftest(void)
         P.buses[gb].send_r = 0.3f;
         UNLOCK();
         char tp[1100], msg2[256];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         snprintf(tp, sizeof tp, "%s/tinydaw-buses-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
         int ok = project_save(&P, tp, msg2, sizeof msg2) == 0;
         Project *q = malloc(sizeof *q);
@@ -7347,7 +7360,7 @@ int selftest(void)
             free(a);
             free(b);
             char tp[1100], msg2[256];
-            const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+            const char *td = test_tmp();
             snprintf(tp, sizeof tp, "%s/tinydaw-bend-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
             int idx = sv_keep(), ok = idx >= 0 && P.samples[idx].voc.nbend == SV.nbend;
             ok = ok && project_save(&P, tp, msg2, sizeof msg2) == 0;
@@ -7380,7 +7393,7 @@ int selftest(void)
         export_take_path("/a/b/take two.flac");
         check(!strcmp(export_dir, "/a/b") && !strcmp(export_name, "take two") && EXO.format == EXP_FLAC,
               "a file chosen in the system dialog sets the folder, the name and the format");
-        const char *tmpd = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *tmpd = test_tmp();
         snprintf(export_dir, sizeof export_dir, "%s", tmpd);
         EXO.format = EXP_WAV;
         frame();
@@ -7582,7 +7595,7 @@ int selftest(void)
         T->ntracks = MAX_TRACKS;
         check(nsnd == 300 && &T->samples[0] == first, "300 sounds fit, and adding them doesn't move the first");
         char tp[1100], msg2[256];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         snprintf(tp, sizeof tp, "%s/tinydaw-limits-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
         Project *U = malloc(sizeof *U);
         int ok = project_save(T, tp, msg2, sizeof msg2) == 0 && project_load(U, tp, msg2, sizeof msg2) == 0;
@@ -7673,7 +7686,7 @@ int selftest(void)
         check(ratio > 0.24 && ratio < 0.26, "its Gain at -12 dB makes the track a quarter as loud");
         free(wet);
         char tp[1100], msg2[256];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         snprintf(tp, sizeof tp, "%s/tinydaw-plug-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
         Project *U = malloc(sizeof *U);
         int ok = project_save(&P, tp, msg2, sizeof msg2) == 0 && project_load(U, tp, msg2, sizeof msg2) == 0;
@@ -7963,7 +7976,7 @@ int selftest(void)
         if (pr >= 0) P.plugs[pr].protected = 1;
         UNLOCK();
         char tp[1100], msg[200];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp";
+        const char *td = test_tmp();
         snprintf(tp, sizeof tp, "%s/tinydaw-protected-%u.tdaw", td, (unsigned)SDL_GetTicks());
         int saved = pr >= 0 && project_save(&P, tp, msg, sizeof msg) == 0;
         Project *U = saved ? malloc(sizeof *U) : NULL;
@@ -8182,7 +8195,7 @@ int selftest(void)
                 int fresh = wr >= 0 && P.plugs[wr].state && strstr((char *)P.plugs[wr].state, "-6") &&
                             !strstr((char *)P.plugs[wr].state, "gain 3");
                 char ep[1100], em[200];
-                const char *ed2 = getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp";
+                const char *ed2 = test_tmp();
                 snprintf(ep, sizeof ep, "%s/tinydaw-explicit-save-%u.tdaw", ed2, (unsigned)SDL_GetTicks());
                 Project *EU = malloc(sizeof *EU);
                 int esaved = fresh && project_save(&P, ep, em, sizeof em) == 0;
@@ -8249,7 +8262,7 @@ int selftest(void)
               "the note clip's A plays through the plugin at 440 Hz, and stops when the note ends");
         free(w);
         char tp[1100], msg2[256];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         snprintf(tp, sizeof tp, "%s/tinydaw-inst-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
         Project *U = malloc(sizeof *U);
         plugins_capture();
@@ -8596,7 +8609,7 @@ int selftest(void)
         double ratio = ed > 0 ? sqrt(ew / ed) : 0;
         check(ratio > 0.24 && ratio < 0.26, "a VST3 effect at -12 dB makes the track a quarter as loud");
         char tp[1100], msg2[256];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         snprintf(tp, sizeof tp, "%s/tinydaw-vst3-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
         Project *U = malloc(sizeof *U);
         int ok = project_save(&P, tp, msg2, sizeof msg2) == 0 && project_load(U, tp, msg2, sizeof msg2) == 0;
@@ -9431,7 +9444,7 @@ int selftest(void)
 
             /* the recipe saves and opens again (the .tdaw stays its small line-based self) */
             char tp[1100], msg2[256];
-            const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+            const char *td = test_tmp();
             snprintf(tp, sizeof tp, "%s/tinydaw-canvas-%u.tdaw", td, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
             int saved = project_save(&P, tp, msg2, sizeof msg2) == 0;
             Project *q = malloc(sizeof *q);
@@ -9477,7 +9490,7 @@ int selftest(void)
 
         /* 2. a page refused from the top right dock doesn't take one from the lower right dock */
         /* (read as a saved layout is, from a settings file of the test's own) */
-        const char *tdir = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *tdir = test_tmp();
         char sf[1100];
         snprintf(sf, sizeof sf, "%s/tinydaw-ws-%u.conf", tdir, (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL));
         FILE *wf = fopen(sf, "w");
@@ -9503,7 +9516,7 @@ int selftest(void)
         GenParams g = {WAVE_SINE, 69, 2.0, 0.5, 5, 50, 440};
         int s = sample_generate_wave(&P, &g, cyc, DRAWN_POINTS, "worst case");
         char tp[1100], tq[1100], msg[256];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         unsigned tag = (unsigned)SDL_GetTicks() ^ (unsigned)time(NULL);
         snprintf(tp, sizeof tp, "%s/tinydaw-drawn-%u.tdaw", td, tag);
         snprintf(tq, sizeof tq, "%s/tinydaw-drawn-nan-%u.tdaw", td, tag);
@@ -9554,7 +9567,7 @@ int selftest(void)
          * ~/Music/tdaw-random/, without a shell, and what it wrote opens as the project; with unsaved
          * changes it asks first, as Open does; a TDAW_RANDOM that isn't there is said */
         extern int confirm_act;
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp";
+        const char *td = test_tmp();
         char dir[600], src[700], stub[700], args[700], home[1024], made[1100];
         snprintf(dir, sizeof dir, "%s/tinydaw-random-%d", td, (int)getpid());
         make_dirs(dir);
@@ -9727,7 +9740,7 @@ int selftest(void)
         check(menu_words && P.nsamples == ns + 1 && P.samples[ns].synth,
               "one Save sound menu holds One note and A set of notes, and One note renders the patch");
 
-        const char *stdir = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *stdir = test_tmp();
         char sfile[1100];
         snprintf(sfile, sizeof sfile, "%s/tinydaw-synthview-%u.conf", stdir, (unsigned)SDL_GetTicks() + 4);
         FILE *sv = fopen(sfile, "w");
@@ -9938,7 +9951,7 @@ int selftest(void)
         set_hi = 64;
         set_step = 4;
         set_secs = 0.1;
-        const char *tdx = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *tdx = test_tmp();
         char shome[900], oldhome[1024];
         snprintf(shome, sizeof shome, "%s/tinydaw-set-home-%u", tdx, (unsigned)SDL_GetTicks() + 11);
         snprintf(oldhome, sizeof oldhome, "%s", getenv("HOME") ? getenv("HOME") : "");
@@ -10024,7 +10037,7 @@ int selftest(void)
         T_take save_take = take;                  /* this test may add a sample; no take changes */
         (void)save_take;
         char sp[1100], msg[400];
-        const char *td = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
+        const char *td = test_tmp();
         snprintf(sp, sizeof sp, "%s/tinydaw-set-%u.tdaw", td, (unsigned)SDL_GetTicks() + 7);
         int saved = project_save(&P, sp, msg, sizeof msg) == 0;
         Project *U = malloc(sizeof *U);

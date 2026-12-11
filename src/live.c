@@ -2406,6 +2406,7 @@ void examples_menu(SDL_Rect anchor)   /* the list of examples, as a drop-down */
 
 int menu_nlabels;                /* the menu's items, for the self-test */
 char menu_labels[64][64];
+int menu_bottom;                    /* the y under the last row (Quit), for the self-test */
 
 enum { FM_PROJECT, FM_CREATE, FM_SONG, FM_WINDOWS };
 enum {
@@ -2467,6 +2468,13 @@ void file_menu(void)
     for (int i = 0; i < n; i++) heads += ITEMS[i].heading, rows += !ITEMS[i].heading && (ITEMS[i].act != M_RECOVER || recover);
     int w = 336, mh = 20, ih, my = file_btn.y + file_btn.h + 2;
     int room = H - my - 6 - (font_h + 14) - 8 - heads * mh;   /* the room the items have */
+    /* A short window can't hold every row: the Panels section goes (the rail has the same pages)
+     * and the headings tighten, so Quit is always on screen. */
+    int tight = rows * 17 > room;
+    if (tight) {
+        rows -= RI_COUNT, heads--, mh = 14;
+        room = H - my - 6 - (font_h + 14) - 8 - heads * mh;
+    }
     ih = rows ? room / rows : 24;
     if (ih > 28) ih = 28;
     if (ih < 17) ih = 17;
@@ -2478,6 +2486,8 @@ void file_menu(void)
     SDL_Rect anchor = {m.x + m.w - 4, m.y + 4, 4, 4};
     for (int i = 0; i < n; i++) {
         if (ITEMS[i].act == M_RECOVER && !recover) continue;
+        if (tight && ((ITEMS[i].act >= M_PANEL0 && ITEMS[i].act < M_PANEL0 + RI_COUNT) ||
+                      !strcmp(ITEMS[i].label, "PANELS"))) continue;
         if (ITEMS[i].heading) {
             line(m.x + 10, y + mh / 2, m.x + w - 10, y + mh / 2, LINE);
             if (ITEMS[i].label[0]) fill((SDL_Rect){m.x + 10, y, text_w(ITEMS[i].label) + 8, mh}, PANEL);
@@ -2502,6 +2512,7 @@ void file_menu(void)
         }
         y += ih;
     }
+    menu_bottom = y;
     line(m.x + 10, y + 4, m.x + w - 10, y + 4, LINE);
     text(m.x + 14, y + 8, "tinydaw " TINYDAW_VERSION, DIM);
     if (act >= 0 || lpress || rpress) menu_open = 0;   /* any click closes it */

@@ -9041,6 +9041,18 @@ int selftest(void)
               "the rail puts Create, Mixer, Drums and Plugins above Pads, Theory and Visual");
 
         /* the menu still reaches the actions that moved or are new in it */
+        {                                       /* at the smallest window Quit is still on screen */
+            int w0 = W, h0 = H;
+            W = 900, H = 560;
+            menu_open = 1;
+            frame();
+            int has_quit = menu_nlabels > 0 && !strcmp(menu_labels[menu_nlabels - 1], "Quit");
+            check(has_quit && menu_bottom > 0 && menu_bottom <= H,
+                  "the menu fits the smallest window, down to Quit");
+            menu_open = 0;
+            W = w0, H = h0;
+            frame();
+        }
         menu_open = 1;
         frame();
         int has_draw = 0, has_export = 0, has_save = 0, has_midi = 0, has_slice = 0, has_follow = 0, has_show = 0;

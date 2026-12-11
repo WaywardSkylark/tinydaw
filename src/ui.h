@@ -519,6 +519,7 @@ extern char act_path[1024];
 extern int menu_open, quit_now;
 extern int menu_nlabels;                 /* the menu's items, for the self-test */
 extern char menu_labels[64][64];
+extern int menu_bottom;
 extern SDL_atomic_t fd_state;
 extern int fd_saving;
 extern int fd_export;

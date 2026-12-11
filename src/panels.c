@@ -1187,13 +1187,13 @@ int generator(int x, int y, int w)
     int fclick = 0;
     gx_filter_btn = (SDL_Rect){0};
     gx_list_heading_r = (SDL_Rect){0};
-    if (!section_collapsed("1  HEAR AND SHAPE A SOUND") && hit(fbtn) && lpress && drag.kind == D_NONE) {
+    if (!section_collapsed("1  SOUNDS") && hit(fbtn) && lpress && drag.kind == D_NONE) {
         lpress = 0;                         /* the heading must not fold on a click on its Filters button */
         fclick = 1;
     }
     /* The sounds come first. The filters are after the list (section 2); this button is the
      * shortcut to them, so they stay usable without dragging the scrollbar through 60 sounds. */
-    if (section_begin(x, &y, w, "1  HEAR AND SHAPE A SOUND")) {
+    if (section_begin(x, &y, w, "1  SOUNDS")) {
         gx_list_heading_r = (SDL_Rect){x, hy, w, font_h + 8};
         int nf = (gx_genre >= 0) + (gx_kind >= 0);
         char fl[24];

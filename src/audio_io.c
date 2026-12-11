@@ -12,7 +12,6 @@ AudioTiming audio_timing;
  * running device while the transport is playing and no export owns the audio path. */
 int audio_reopen_attempts;          /* for the self-test: how many episodes reached open_audio() */
 static int audio_reopen_done;       /* this episode already tried saved+default */
-static int audio_lost;
 static Uint32 audio_cb_count;
 static Uint32 audio_watchdog_seen;
 static Uint32 audio_watchdog_cb_time;
@@ -174,7 +173,6 @@ void open_audio(void)
         status("No audio output: %s", SDL_GetError());
     }
     audio_reopen_done = dev ? 0 : 1;    /* success: a later loss may try again; failure: wait */
-    audio_lost = 0;
     audio_cb_count = 0;
     audio_watchdog_seen = 0;
     audio_watchdog_cb_time = SDL_GetTicks();
@@ -189,7 +187,6 @@ void audio_output_lost(void)
     if (audio_reopen_done) return;                 /* one saved + one default per episode */
     if (!P.playing || export_pending || headless) return;   /* stopped/export/UI test: not a loss */
     audio_reopen_done = 1;
-    audio_lost = 1;
     audio_reopen_attempts++;
     status("Audio output lost: trying the saved device, then the default");
     open_audio();

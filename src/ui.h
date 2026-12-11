@@ -1489,6 +1489,7 @@ void keep_sounds(int track);
 extern int set_lo, set_hi, set_step;
 extern double set_secs;
 void plugins_capture(void);    /* each plugin's state into P.plugs: before saving, exporting or bouncing */
+void plugins_capture_wait(int ms); /* explicit Save: wait up to ms for fresh plugin state */
 int cli_track(const char *name);
 int cli_spec(const char *spec, int fills);
 

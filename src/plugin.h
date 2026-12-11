@@ -58,6 +58,7 @@ int plug_is_protected(const PlugInst *pi);
 int plug_starting(const PlugInst *pi);    /* protected: 1 while its host is opening/restarting (output is silence) */
 int plug_protected_start_ready(const PlugInst *pi); /* worker finished; caller holds the audio lock */
 void plug_protected_publish(PlugInst *pi);          /* publish the staged result; caller removed it from audio */
+unsigned char *plug_protected_save_wait(PlugInst *pi, size_t *n, int ms);
 int plug_crashed(const PlugInst *pi);
 const char *plug_crash_text(const PlugInst *pi);
 int plug_underruns(const PlugInst *pi);
@@ -98,6 +99,7 @@ void plug_note_ui(PlugInst *pi, int key, float vel, int on);
 /* Its state as the plugin saves it (malloc'd, *n bytes), or NULL. The main thread; it waits briefly for
  * the audio thread to carry changes already sent. If none does, it takes lock(1)/lock(0) to carry them. */
 unsigned char *plug_save(PlugInst *pi, size_t *n, void (*lock)(int on));
+unsigned char *plug_save_wait(PlugInst *pi, size_t *n, void (*lock)(int on), int ms); /* explicit Save */
 int plug_state_set(PlugInst *pi, const void *data, size_t n, char *err, size_t errlen);
 
 /* A plugin that asked for a restart (its latency or ports changed). plug_restart does it: the main thread,

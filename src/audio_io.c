@@ -213,7 +213,8 @@ void audio_watchdog(void)
         return;
     }
     audio_watchdog_last = now;
-    if (!dev || SDL_GetAudioDeviceStatus(dev) != SDL_AUDIO_PLAYING || export_pending || headless) {
+    if (!dev || !P.playing || SDL_GetAudioDeviceStatus(dev) != SDL_AUDIO_PLAYING ||
+        export_pending || headless) {
         audio_watchdog_seen = audio_cb_count;
         audio_watchdog_cb_time = now;
         return;

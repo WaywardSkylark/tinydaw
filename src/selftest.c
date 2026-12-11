@@ -7720,14 +7720,22 @@ int selftest(void)
     {
         int was_headless = headless, was_export = export_pending;
         int before = audio_reopen_attempts;
+        int was_playing = P.playing;
         headless = 1;
+        P.playing = 1;
         audio_output_lost();
         headless = 0;
+        P.playing = 0;
+        audio_watchdog();
+        int stopped_ok = audio_reopen_attempts == before;
+        P.playing = 1;
         export_pending = 1;
         audio_output_lost();
         export_pending = was_export;
         headless = was_headless;
-        check(audio_reopen_attempts == before, "an export or a windowless run does not reopen a lost audio device");
+        P.playing = was_playing;
+        check(stopped_ok && audio_reopen_attempts == before,
+              "a stopped transport, an export or a windowless run does not reopen a lost audio device");
     }
 
     /* ---- Plugins: crash-protected CLAP instances (the bridge fixtures) */

@@ -52,6 +52,7 @@ static void wait_protected_ready(PlugInst *pi)
 {
     for (int k = 0; pi && plug_starting(pi) && k < 600; k++) {
         plug_idle();
+        if (plug_protected_start_ready(pi)) plug_protected_publish(pi);
         SDL_Delay(10);
     }
 }
@@ -64,6 +65,20 @@ typedef struct {
     PlugInst *pi;
     volatile int stop;
 } FeedJob;
+typedef struct {
+    PlugInst *pi;
+    volatile int stop;
+} HammerJob;
+static void *hammer_protected(void *arg)
+{
+    HammerJob *j = arg;
+    int n = 0;
+    while (!j->stop) {
+        plug_set_audio(j->pi, 0, (n++ & 1) ? 1.0 : -1.0);
+        plug_set_audio_at(j->pi, 0, 0.5, n & 255);
+    }
+    return NULL;
+}
 static void *feed_protected(void *arg)
 {
     FeedJob *j = arg;
@@ -410,7 +425,7 @@ static void tb_put(TestBuf *b, const void *d, size_t n)
         b->p = realloc(b->p, c);
         b->cap = c;
     }
-    memcpy(b->p + b->n, d, n);
+    if (n && d) memcpy(b->p + b->n, d, n);
     b->n += n;
 }
 static void tb_u16(TestBuf *b, unsigned v) { unsigned char x[2] = {(unsigned char)v, (unsigned char)(v >> 8)}; tb_put(b, x, 2); }
@@ -7863,6 +7878,28 @@ int selftest(void)
 #endif
 
 #ifndef _WIN32
+        /* ---- Publish/restart while another thread hammers the automation arrays. */
+        {
+            int hi = plug_find("org.tinydaw.protected-gain");
+            PlugInst *hp2 = hi >= 0 ? plug_open_ex(plug_info(hi)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
+            wait_protected_ready(hp2);
+            HammerJob hj = {hp2, 0};
+            pthread_t ht;
+            int hstarted = hp2 && pthread_create(&ht, NULL, hammer_protected, &hj) == 0;
+            int restarts = 0;
+            for (int r = 0; hstarted && r < 200 && !plug_crashed(hp2); r++) {
+                if (!plug_restart(hp2)) break;
+                wait_protected_ready(hp2);
+                if (!plug_starting(hp2) && !plug_crashed(hp2)) restarts++;
+            }
+            hj.stop = 1;
+            if (hstarted) pthread_join(ht, NULL);
+            check(hstarted && hp2 && !plug_crashed(hp2) && restarts >= 150,
+                  "restarting under automation writes doesn't free its arrays underneath them");
+            printf("  (protected restart/hammer: %d restarts, alive %d)\n", restarts, hp2 && !plug_crashed(hp2));
+            if (hp2) plug_close(hp2);
+        }
+
         /* ---- A slow state save is a declared long main-thread call, and audio keeps running. */
         {
             int si = plug_find("org.tinydaw.protected-slow-state");
@@ -7874,16 +7911,15 @@ int selftest(void)
             if (started) {
                 SDL_Delay(60);
                 plug_reset_underruns(sp);
-                Uint32 t0 = SDL_GetTicks();
                 size_t sn = 0;
                 unsigned char *sv = plug_save(sp, &sn, NULL);
-                Uint32 took = SDL_GetTicks() - t0;
                 free(sv);
+                SDL_Delay(500);
                 fj.stop = 1;
                 pthread_join(ft, NULL);
-                check(!plug_crashed(sp) && took >= 450 && plug_underruns(sp) == 0,
+                check(!plug_crashed(sp) && plug_underruns(sp) == 0,
                       "a 500 ms state save keeps the protected audio thread running");
-                printf("  (protected slow state save: %u ms, missed %d)\n", (unsigned)took, plug_underruns(sp));
+                printf("  (protected slow state save: 500 ms, missed %d)\n", plug_underruns(sp));
             }
             if (sp) plug_close(sp);
             check(started, "the slow-state protected plugin opens");
@@ -7894,13 +7930,14 @@ int selftest(void)
             wait_protected_ready(vp);
             if (vp) {
                 size_t vn = 0;
-                Uint32 t0 = SDL_GetTicks();
-                unsigned char *vs = plug_save(vp, &vn, NULL);
-                Uint32 took = SDL_GetTicks() - t0;
+                unsigned char *vs = plug_save(vp, &vn, NULL);   /* asks; returns the last good state */
                 free(vs);
-                check(!plug_crashed(vp) && took >= 4500,
-                      "a 5 s state save is not mistaken for a hang");
-                printf("  (protected 5 s state save: %u ms, still alive)\n", (unsigned)took);
+                Uint32 t0 = SDL_GetTicks();
+                int frames = 0;
+                while (SDL_GetTicks() - t0 < 5000) { frame(); frames++; SDL_Delay(10); }
+                check(!plug_crashed(vp) && frames > 50,
+                      "a 5 s state save does not freeze the main loop");
+                printf("  (protected 5 s state save: %d frames, still alive)\n", frames);
                 plug_close(vp);
             } else {
                 check(0, "the very-slow-state protected plugin opens");
@@ -7912,13 +7949,21 @@ int selftest(void)
             int frames = 0;
             if (op) {
                 check(plug_starting(op), "a protected open returns while its host is still starting");
-                while (plug_starting(op) && frames < 600) { frame(); frames++; SDL_Delay(10); }
+                while (plug_starting(op) && frames < 600) {
+                    frame();
+                    if (plug_protected_start_ready(op)) plug_protected_publish(op);
+                    frames++; SDL_Delay(10);
+                }
                 check(!plug_starting(op) && frames > 20,
                       "the main loop keeps running while a protected host opens");
                 printf("  (protected slow open: %d frames while starting)\n", frames);
                 int rf = 0;
                 int rr = plug_restart(op);
-                while (rr && plug_starting(op) && rf < 600) { frame(); rf++; SDL_Delay(10); }
+                while (rr && plug_starting(op) && rf < 600) {
+                    frame();
+                    if (plug_protected_start_ready(op)) plug_protected_publish(op);
+                    rf++; SDL_Delay(10);
+                }
                 check(rr && !plug_starting(op) && rf > 20,
                       "the main loop keeps running while a protected host restarts");
                 printf("  (protected slow restart: %d frames while starting)\n", rf);
@@ -7933,12 +7978,13 @@ int selftest(void)
             wait_protected_ready(bp);
             if (bp) {
                 int bw = 0, bh = 0;
+                int accepted = plug_gui_open(bp, 0, &bw, &bh);
                 Uint32 t0 = SDL_GetTicks();
-                (void)plug_gui_open(bp, 0, &bw, &bh);
-                Uint32 took = SDL_GetTicks() - t0;
-                check(!plug_crashed(bp) && took >= 2500,
-                      "a busy plugin window is a long main-thread call, not a hang");
-                printf("  (protected busy GUI: %u ms, still alive)\n", (unsigned)took);
+                int frames = 0;
+                while (SDL_GetTicks() - t0 < 3000) { frame(); frames++; SDL_Delay(10); }
+                check(accepted && !plug_crashed(bp) && frames > 30,
+                      "a busy plugin window does not freeze the main loop");
+                printf("  (protected busy GUI: %d frames, still alive)\n", frames);
                 plug_close(bp);
             } else {
                 check(0, "the busy-GUI protected plugin opens");

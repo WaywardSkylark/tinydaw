@@ -808,7 +808,7 @@ about 2.65 MB and travels with the Windows zip; the songs need nothing installed
 ## Settings
 
 - **Look:** Dark, Light, System (follows your desktop's dark/light setting), Windows XP, Frutiger
-  Aero, Blender or Y2K Cyber (near-black blue, cyan glass, chrome buttons, a magenta playhead); tooltips on or off; and the interface size (Automatic, or 100% to 200%, as far as
+  Aero, Blender, Y2K Cyber (icy blue and silver, chrome bars, gel buttons), Technozen (white, matcha green, pale wood) or Classic (grey 3D buttons, a navy title bar); tooltips on or off; and the interface size (Automatic, or 100% to 200%, as far as
   the screen has room for).
 - **Audio:** output device; the microphone input, its gain, hearing yourself and the recording
   offset; the project's sample rate (44.1 to 192 kHz) and master volume.

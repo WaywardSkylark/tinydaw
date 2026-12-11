@@ -17,41 +17,46 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define PROT_CTRL_Q 32
+#define PROT_CTRL_Q 32           /* expected control replies, in request order */
 enum { PROT_REPLY_STATE_GET = 1, PROT_REPLY_STATE_SET, PROT_REPLY_GUI_OPEN };
 
 typedef struct {
-    pp_fd fd;
-    pp_fd wake;
+    pp_fd fd;                   /* parent's end of the control channel */
+    pp_fd wake;                 /* wake event: one signal per audio block */
     pp_process proc;            /* the child; 0 when it exited or was never started */
     int pid;                    /* diagnostics only; pp_process owns the handles */
     PhShm *shm;
     size_t shm_size;
     unsigned seq;
-    unsigned long long hb_seen;
-    unsigned long long audio_seen;
+    unsigned long long hb_seen;       /* main thread's beat */
+    unsigned long long audio_seen;    /* audio thread's beat */
     unsigned long long seq_seen;
     double hb_time, audio_time, seq_time, busy_time;
     int busy_prev;
     atomic_int crashed;
     int fade, underruns;
-    int offline;
+    int offline;                /* this instance is an export/bounce: only crashes here warn */
     int fade_pos, last_n;
     float last[2][PLUG_MAX_FRAMES];
     int gui_was;
     long tail;
-    int L;
-    int rearms, rearm_blocks;
-    int silent_until;
-    int base_latency;
-    long base_tail;
-    unsigned char *state;
+    int L;                      /* shared blocks of scheduling latency: ceil(k/256) + 1 */
+    int rearms, rearm_blocks;   /* visible: a re-arm storm is a bug, not an inaudible startup */
+    int silent_until;           /* startup/latency-change blocks through here are silence, not underruns */
+    int base_latency;           /* the child's reported latency, before our scheduling lookahead */
+    long base_tail;             /* the child's reported tail, before our scheduling lookahead */
+    unsigned char *state;       /* the last good state, for save while crashed and restart */
     size_t nstate;
-    unsigned long long state_req_gen, state_done_gen;
+    /* Control requests the main thread has sent but whose replies have not arrived.  The child answers
+     * them in request order, so ctrl_q records what each reply is; ctrl_gen gives each STATE_GET its
+     * generation.  A state reply is not "the state" until its request is known: an explicit Save may
+     * have an older autosave request in flight.  ctrl_in keeps a partly read message so a short read
+     * never loses framing. */
+    unsigned long long state_req_gen, state_done_gen;   /* STATE_GET requests, and replies dispatched */
     double state_time;
     int gui_pending, gui_wanted, gui_status, gui_w, gui_h;
     unsigned char ctrl_q[PROT_CTRL_Q];
-    unsigned long long ctrl_gen[PROT_CTRL_Q];
+    unsigned long long ctrl_gen[PROT_CTRL_Q];           /* the generation for a STATE_GET; 0 otherwise */
     int ctrl_qn;
     unsigned char *ctrl_in;
     size_t ctrl_in_len, ctrl_in_cap;
@@ -59,45 +64,52 @@ typedef struct {
     char error[200];
     char id[128];
     long last_frame;
+    /* startup/restart happens on a worker thread: the main thread keeps running while a child plugin
+     * initialises.  ready is set once the attempt has finished (success or failure); starting stays 1
+     * until the result has been published.  The worker fills the plain fields below before it stores
+     * worker_done with release ordering; only the main thread reads them, after acquiring it. */
     pp_thread worker;
     int worker_running;
-    atomic_int ready;
-    atomic_int starting;
+    atomic_int ready;           /* an open/restart attempt has finished (see start_failed) */
+    atomic_int starting;        /* the worker is running, or done and not yet published */
     atomic_int start_failed;
     atomic_int worker_done;
-    atomic_int cancel;
-    atomic_uintptr_t worker_proc;
+    atomic_int cancel;          /* prot_close/restart: ask the worker to stop waiting on the child */
+    atomic_uintptr_t worker_proc;   /* the child handle, once spawned: so close can unblock a send/recv */
     int worker_ok;
     char worker_err[200];
-    unsigned char *next_state;
+    unsigned char *next_state;  /* the state the worker read from a newly opened child */
     size_t next_nstate;
+    /* parameters/metadata are staged here by the worker's prot_handshake and published to pi by
+     * prot_publish_start, so the main thread never sees a half-filled PlugInst during startup */
     PlugParam *next_pinfo;
     double *next_val, *next_aval;
     int next_np;
     int next_in_ch, next_out_ch, next_instrument;
     int next_latency, next_has_gui;
     long next_tail;
-    double *restart_vals;
+    double *restart_vals;       /* values to put back after an async restart */
     int restart_np;
     int was_restart;
 } Prot;
 
 extern const PlugOps PLUG_PROTECTED_OPS;
-
+/* The Prot behind a protected instance, or NULL: every other format keeps its own struct in impl, and
+ * the plug_* helpers below are called on any plugin (plug_process asks plug_starting of them all). */
 static Prot *prot_of(const PlugInst *pi)
 {
     return pi && pi->ops == &PLUG_PROTECTED_OPS ? pi->impl : NULL;
 }
 
-#define PROT_BLOCK 256
+#define PROT_BLOCK 256           /* fx.c's block: one block of extra latency, reported to PDC */
 #define PROT_TIMEOUT_MS 10000.0
-#define PROT_OPEN_TIMEOUT_MS 10000.0
-#define PROT_CLOSE_JOIN_MS 200.0
+#define PROT_OPEN_TIMEOUT_MS 10000.0  /* the child may spend this long initialising; open runs on the worker */
+#define PROT_CLOSE_JOIN_MS 200.0      /* prot_close: let a cancelling worker finish before killing the child */
 #define PROT_SEND_MS 2000          /* no main-thread control send may wait longer than this */
 #define PROT_CLOSE_SEND_MS 500     /* close is a UI path: never wait the full send timeout */
 #define PROT_HB_MS 2000.0
 #define PROT_POLL_MS 50
-#define PROT_STATE_OLD_MS 5000.0
+#define PROT_STATE_OLD_MS 5000.0     /* a state request older than this may be replaced by a new one */
 
 static double now_ms(void) { return pp_now_ms(); }
 
@@ -109,6 +121,10 @@ static int send_all(pp_fd fd, const void *p, size_t n, int timeout_ms)
 static void prot_crash(Prot *p, const char *why);
 static int prot_gui_open(PlugInst *pi, uintptr_t parent, int *w, int *h);
 
+/* Receive exactly n bytes, watching the child while waiting.  The control wait is cut into short slices
+ * so a hung child is noticed after the heartbeat timeout, not after the whole control-reply timeout.
+ * `watch` 0 is the open path: it must not heartbeat (a child may legitimately spend seconds in plugin
+ * init), but it still observes `cancel` so prot_close can stop it. */
 static int recv_all_watch(Prot *p, pp_fd fd, void *dst, size_t n, double limit_ms, int watch)
 {
     unsigned char *b = dst;
@@ -172,6 +188,8 @@ static int send_msg(pp_fd fd, uint32_t type, const void *p, uint32_t n)
     return send_msg_timeout(fd, type, p, n, PROT_SEND_MS);
 }
 
+/* ---- non-blocking control replies ---- */
+
 static void prot_ctrl_reset(Prot *p)
 {
     p->ctrl_qn = 0;
@@ -218,6 +236,8 @@ static void prot_ctrl_dispatch(PlugInst *pi, Prot *p, const PhMsg *m, const unsi
         memmove(p->ctrl_q, p->ctrl_q + 1, (size_t)p->ctrl_qn);
         memmove(p->ctrl_gen, p->ctrl_gen + 1, (size_t)p->ctrl_qn * sizeof p->ctrl_gen[0]);
     }
+    /* Receiving any reply is proof that the child's control thread is still making progress: a slow
+     * state or GUI call has just finished, so do not let the old heartbeat time it out. */
     p->hb_time = now_ms();
     if (kind == PROT_REPLY_STATE_GET) {
         if (m->type == PHM_STATE_REPLY && m->len >= sizeof(PhStateReply)) {
@@ -235,6 +255,7 @@ static void prot_ctrl_dispatch(PlugInst *pi, Prot *p, const PhMsg *m, const unsi
                 p->nstate = r.n;
             }
         }
+        /* The reply is consumed whether or not it was usable: this generation is no longer pending. */
         if (gen > p->state_done_gen) p->state_done_gen = gen;
     } else if (kind == PROT_REPLY_STATE_SET) {
         p->sync_status = -1;
@@ -245,8 +266,10 @@ static void prot_ctrl_dispatch(PlugInst *pi, Prot *p, const PhMsg *m, const unsi
         }
         p->sync_done = 1;
         if (p->sync_status != 0) {
+            /* The child rejected the state, but it is still alive and keeps the previous state.  Put
+             * the reason on the project ref so the plugin panel can show it. */
             for (int i = 0; MX && i < P.nplugs; i++)
-                if (mixer_plugin(MX, i) == pi) {
+                if (mixer_plugin(MX, i) == pi) {      /* this instance, not another copy of the same plugin */
                     plug_ref_set_error(i, "the plugin rejected its state");
                     break;
                 }
@@ -264,19 +287,23 @@ static void prot_ctrl_dispatch(PlugInst *pi, Prot *p, const PhMsg *m, const unsi
         }
         if (p->gui_wanted && p->gui_status) {
             p->gui_was = 1;
-            if (p->gui_w > 0 && p->gui_h > 0) {
+            if (p->gui_w > 0 && p->gui_h > 0) {   /* the plugin's own window size, for a future embedding */
                 pi->gui_resize_w = p->gui_w;
                 pi->gui_resize_h = p->gui_h;
                 pi->gui_resize = 1;
             }
         } else {
             p->gui_was = 0;
+            /* The user closed while the open was in flight: the child may have made the window after
+             * all, so close it now.  Sending GUI_CLOSE earlier would be ordered before its reply. */
             if (!p->gui_wanted && p->fd != -1 && !atomic_load_explicit(&p->crashed, memory_order_acquire))
                 (void)send_msg(p->fd, PHM_GUI_CLOSE, NULL, 0);
         }
     }
 }
 
+/* Read every complete reply already on the control channel, without waiting.  Returns 0 when it would
+ * block (or has caught up), -1 on EOF, a control error or a malformed frame length. */
 static int prot_ctrl_pump(PlugInst *pi, Prot *p)
 {
     if (!p || p->fd == -1) return -1;
@@ -316,6 +343,9 @@ static int prot_ctrl_pump(PlugInst *pi, Prot *p)
     }
 }
 
+/* control replies are small except state; caller frees *body.  p may be NULL, and the open path
+ * (recv_msg_open) watches only for cancellation, not heartbeats; its caller caps it with
+ * PROT_OPEN_TIMEOUT_MS. */
 static int recv_msg_watch(Prot *p, pp_fd fd, uint32_t want, void **body, uint32_t *n, double limit_ms, int watch)
 {
     PhMsg m;
@@ -336,6 +366,7 @@ static int recv_msg(Prot *p, pp_fd fd, uint32_t want, void **body, uint32_t *n, 
     return recv_msg_watch(p, fd, want, body, n, limit_ms, 1);
 }
 
+/* the open reply: watch for cancellation, but not for heartbeats (the child is still initialising) */
 static int recv_msg_open(Prot *p, pp_fd fd, uint32_t want, void **body, uint32_t *n, double limit_ms)
 {
     return recv_msg_watch(p, fd, want, body, n, limit_ms, 0);
@@ -394,6 +425,8 @@ static void prot_cleanup(Prot *p)
     p->restart_np = 0;
 }
 
+/* Ask the child for its state and return a malloc'd copy.  The copy stays separate so the worker can
+ * fill next_state without touching the last good p->state that prot_save may read during startup. */
 static int read_state_copy(PlugInst *pi, Prot *p, unsigned char **out, size_t *outn)
 {
     (void)pi;
@@ -421,7 +454,7 @@ static int spawn_proc(PlugInst *pi, const PlugInfo *info, char *err, size_t errl
         p = calloc(1, sizeof *p); p->fd = -1; p->wake = -1;
         pi->impl = p;
     }
-    free(p->next_state);
+    free(p->next_state);                /* a previous attempt that never got published */
     p->next_state = NULL;
     p->next_nstate = 0;
     free(p->next_pinfo);
@@ -432,6 +465,7 @@ static int spawn_proc(PlugInst *pi, const PlugInfo *info, char *err, size_t errl
     p->next_aval = NULL;
     p->next_np = 0;
 
+    /* a fresh shared block */
     p->shm_size = sizeof(PhShm);
     intptr_t shm_handle = -1;
     if (pp_shm_create(p->shm_size, (void **)&p->shm, &shm_handle) != 0) {
@@ -491,7 +525,7 @@ static int spawn_proc(PlugInst *pi, const PlugInfo *info, char *err, size_t errl
     p->busy_prev = 0;
     p->fade_pos = p->last_n = 0;
     atomic_store_explicit(&p->crashed, 0, memory_order_release);
-    return 0;
+    return 0;                            /* spawned; the handshake runs on the worker */
 }
 
 static int prot_handshake(PlugInst *pi, const PlugInfo *info, const void *state, size_t n, Prot *p,
@@ -546,7 +580,7 @@ static int prot_handshake(PlugInst *pi, const PlugInfo *info, const void *state,
     }
     for (uint32_t i = 0; i < r->nparams; i++) {
         PhParamWire w;
-        memcpy(&w, (unsigned char *)rb + sizeof *r + (size_t)i * sizeof w, sizeof w);
+        memcpy(&w, (unsigned char *)rb + sizeof *r + (size_t)i * sizeof w, sizeof w);   /* wire is byte-packed */
         snprintf(npinfo[i].name, sizeof npinfo[i].name, "%s", w.name);
         npinfo[i].min = w.min; npinfo[i].max = w.max; npinfo[i].def = w.def;
         npinfo[i].id = w.id; npinfo[i].stepped = (int)w.stepped; npinfo[i].hidden = (int)w.hidden;
@@ -558,7 +592,7 @@ static int prot_handshake(PlugInst *pi, const PlugInfo *info, const void *state,
     p->next_latency = (int)r->latency;
     p->next_tail = (long)r->tail;
     p->next_has_gui = (int)r->has_gui;
-    p->L = 2;
+    p->L = 2;                       /* two blocks until the first run knows the callback size (256 frames) */
     p->silent_until = 0;
     if (p->shm) {
         atomic_store(&p->shm->latency, p->next_latency);
@@ -568,6 +602,8 @@ static int prot_handshake(PlugInst *pi, const PlugInfo *info, const void *state,
         atomic_store(&p->shm->has_gui, p->next_has_gui);
     }
     free(rb);
+    /* Keep this out of p->state: prot_save may read the last good state while we are starting.  The
+     * result is published as next_state once the whole attempt succeeds. */
     if (read_state_copy(pi, p, &p->next_state, &p->next_nstate) != 0) {
         snprintf(err, errlen, "the protected plugin couldn't save its state");
         return -1;
@@ -585,6 +621,8 @@ typedef struct {
     size_t n;
 } ProtStart;
 
+/* The worker uses pi->impl (p) and fills its staging fields.  It must be the only thread touching
+ * the child's control channel and shared memory until prot_publish_start publishes the result. */
 static void prot_start_thread(void *arg)
 {
     ProtStart *a = arg;
@@ -629,6 +667,9 @@ static int prot_start_worker(PlugInst *pi, Prot *p, const PlugInfo *info, const 
     return 0;
 }
 
+/* Stop a worker that close (or a restart while one is still running) must not leave behind.  A normal
+ * cancellation completes within one poll slice; if the worker is blocked writing a large state or open
+ * message, killing the child unblocks it.  Always join, so no thread outlives its Prot. */
 static void prot_stop_worker(Prot *p)
 {
     if (!p->worker_running) return;
@@ -646,6 +687,9 @@ static void prot_stop_worker(Prot *p)
 
 static void prot_publish_start(PlugInst *pi, Prot *p);
 
+/* Called on the main thread when the worker has finished (the mixer removes the instance from the
+ * audio graph first).  On success, publish the staged parameters/metadata and state before ready
+ * becomes visible to the audio thread. */
 static void prot_publish_start(PlugInst *pi, Prot *p)
 {
     if (!atomic_load_explicit(&p->worker_done, memory_order_acquire)) return;
@@ -704,6 +748,8 @@ static int prot_open(PlugInst *pi, const PlugInfo *info, const void *state, size
     if (!p) { snprintf(err, errlen, "out of memory"); return -1; }
     p->fd = -1; p->wake = -1;
     pi->impl = p;
+    /* plugin.c copies aval from val as soon as open returns; give it valid empty arrays while the
+     * worker fills the real ones into the staging area. */
     if (plug_params_alloc(pi, 0) != 0) {
         snprintf(err, errlen, "out of memory");
         free(p);
@@ -723,7 +769,7 @@ static int prot_open(PlugInst *pi, const PlugInfo *info, const void *state, size
         pi->impl = NULL;
         return -1;
     }
-    if (pi->offline) {
+    if (pi->offline) {                    /* export has no UI frames to publish the worker result */
         while (!atomic_load_explicit(&p->worker_done, memory_order_acquire)) pp_sleep_us(1000);
         prot_publish_start(pi, p);
     }
@@ -757,10 +803,12 @@ static void prot_run(PlugInst *pi, int k, int n0, int n1, int first)
 {
     Prot *p = pi->impl;
     if (!p || !atomic_load_explicit(&p->ready, memory_order_acquire) || !p->shm) {
+        /* starting or restarting: silence, and no child, shared memory or underrun accounting touched */
         for (int c = 0; c < 2; c++) for (int i = 0; i < k; i++) pi->out[c][i] = 0;
         return;
     }
     if (atomic_load_explicit(&p->crashed, memory_order_acquire)) {
+        /* one fade of the last good block, then zeros: never repeat the stale block every callback */
         for (int c = 0; c < 2; c++)
             for (int i = 0; i < k; i++) {
                 int at = p->fade_pos + i;
@@ -770,19 +818,21 @@ static void prot_run(PlugInst *pi, int k, int n0, int n1, int first)
         p->fade_pos += k;
         return;
     }
-    int cb = pi->cb_frames > 0 ? pi->cb_frames : plug_live_callback_frames();
+    /* The child processes a whole callback of k frames.  Let the parent read L blocks behind, where
+     * L is the callback's 256-frame blocks plus one: the child has had L callbacks to finish by then. */
+    int cb = pi->cb_frames > 0 ? pi->cb_frames : plug_live_callback_frames();   /* a test may set its own */
     if (cb < k) cb = k;
     if (cb < PROT_BLOCK) cb = PROT_BLOCK;
     int L = (cb + PROT_BLOCK - 1) / PROT_BLOCK + 1;
-    if (L > PH_BUFS - 2) L = PH_BUFS - 2;
+    if (L > PH_BUFS - 2) L = PH_BUFS - 2;   /* leave two ring slots for the blocks just written */
     if (L > 6) L = 6;
     unsigned N = ++p->seq, b = N % PH_BUFS;
-    if (N == 1) {
+    if (N == 1) {                           /* first run: startup silence, not a re-arm */
         p->L = L;
         p->silent_until = pi->offline ? 0 : (int)(N + (unsigned)L);
         pi->latency = p->base_latency + (pi->offline ? 0 : L * PROT_BLOCK);
         p->tail = p->base_tail + (pi->offline ? 0 : L * PROT_BLOCK);
-    } else if (L != p->L) {
+    } else if (L != p->L) {                 /* a real device buffer change: re-arm visibly */
         p->L = L;
         p->silent_until = pi->offline ? 0 : (int)(N + (unsigned)L);
         p->rearms++;
@@ -841,21 +891,25 @@ static void prot_run(PlugInst *pi, int k, int n0, int n1, int first)
         }
         for (int c = 0; c < 2; c++) for (int i = 0; i < k; i++) pi->out[c][i] = s->out[b][c][i];
     } else if (N <= (unsigned)p->silent_until) {
+        /* startup or a buffer-size change: silence, not a missed deadline */
         for (int c = 0; c < 2; c++) for (int i = 0; i < k; i++) pi->out[c][i] = 0;
     } else {
         unsigned src = N - (unsigned)p->L;
         if (atomic_load_explicit(&s->seq_out, memory_order_acquire) >= src) {
             unsigned prev = src % PH_BUFS;
             for (int c = 0; c < 2; c++) for (int i = 0; i < k; i++) pi->out[c][i] = s->out[prev][c][i];
-            p->last_n = k;
+            p->last_n = k;                  /* the block actually output, after the latency shift */
             for (int c = 0; c < 2; c++) for (int i = 0; i < k; i++) p->last[c][i] = pi->out[c][i];
         } else {
-            p->underruns++;
+            p->underruns++;                 /* the child missed the deadline for the block we need */
             for (int c = 0; c < 2; c++) for (int i = 0; i < k; i++) pi->out[c][i] = 0;
         }
     }
 }
 
+/* Queue an asynchronous STATE_GET and return the generation it was given (0 if it was not sent).
+ * Its reply is matched in prot_ctrl_dispatch, so an older request's reply can be consumed without
+ * being mistaken for this one. */
 static unsigned long long prot_state_get(Prot *p)
 {
     if (!p || p->fd == -1 || p->ctrl_qn >= PROT_CTRL_Q) return 0;
@@ -868,6 +922,7 @@ static unsigned long long prot_state_get(Prot *p)
     return gen;
 }
 
+/* A malloc'd copy of the last good state (NULL for a plugin that keeps none). */
 static unsigned char *prot_state_copy(Prot *p, size_t *n)
 {
     *n = 0;
@@ -884,10 +939,16 @@ static unsigned char *prot_save(PlugInst *pi, size_t *n)
     *n = 0;
     Prot *p = pi->impl;
     if (!p) return NULL;
+    /* Ask for a fresh state without waiting.  While starting/restarting the worker owns the control
+     * channel, and a crashed host cannot answer, so both just hand back the last good state. */
     if (atomic_load_explicit(&p->ready, memory_order_acquire) &&
         !atomic_load_explicit(&p->starting, memory_order_acquire) &&
         !atomic_load_explicit(&p->crashed, memory_order_acquire) && p->fd != -1) {
+        /* Use a reply that is already here before asking again; this costs nothing and keeps a save
+         * taken between two idle frames as fresh as the control channel allows. */
         if (pp_ctrl_wait(p->fd, 0) > 0) (void)prot_ctrl_pump(pi, p);
+        /* Autosave coalesces while any request is pending; after PROT_STATE_OLD_MS it asks again in
+         * case a reply was lost.  An explicit Save bypasses this and always asks below. */
         if ((p->state_req_gen == p->state_done_gen || now_ms() - p->state_time > PROT_STATE_OLD_MS) &&
             p->ctrl_qn < PROT_CTRL_Q)
             (void)prot_state_get(p);
@@ -895,6 +956,9 @@ static unsigned char *prot_save(PlugInst *pi, size_t *n)
     return prot_state_copy(p, n);
 }
 
+/* Explicit Save: ask for a fresh state and wait at most ms for that request's reply, then fall back to
+ * the last good copy.  Autosave never calls this.  Asking even when an autosave STATE_GET is still in
+ * flight is the point: the older reply must not satisfy the Save. */
 static unsigned char *prot_save_wait(PlugInst *pi, size_t *n, int ms)
 {
     *n = 0;
@@ -935,7 +999,7 @@ static int prot_set_state(PlugInst *pi, const void *data, size_t n, char *err, s
     free(body);
     if (bad) { snprintf(err, errlen, "the plugin host stopped"); return -1; }
     p->ctrl_q[p->ctrl_qn++] = PROT_REPLY_STATE_SET;
-    return 0;
+    return 0;   /* accepted; the ordered reply is collected by prot_idle, never a UI wait */
 }
 
 static int prot_value_text(const PlugInst *pi, int i, double v, char *buf, size_t n)
@@ -949,7 +1013,7 @@ static void prot_idle(PlugInst *pi)
 {
     Prot *p = pi->impl;
     if (!p) return;
-    if (atomic_load_explicit(&p->starting, memory_order_acquire)) return;
+    if (atomic_load_explicit(&p->starting, memory_order_acquire)) return;   /* mixer_plugins_sync publishes the result */
     if (!atomic_load_explicit(&p->ready, memory_order_acquire)) return;
     if (p->proc) {
         int st;
@@ -961,6 +1025,9 @@ static void prot_idle(PlugInst *pi)
             prot_crash(p, pp_status_crashed(st) ? "plugin host crashed" : "plugin host exited");
         }
     }
+    /* Collect state/GUI replies without ever waiting for one.  This runs before the heartbeat check: a
+     * reply that just arrived proves a long state/GUI call finished, and prot_ctrl_dispatch refreshes
+     * hb_time for it. */
     if (!atomic_load_explicit(&p->crashed, memory_order_acquire) && p->fd != -1) {
         int pr = pp_ctrl_wait(p->fd, 0);
         if (pr < 0) prot_crash(p, "plugin host's control socket failed");
@@ -994,7 +1061,7 @@ static void prot_idle(PlugInst *pi)
             PhEvent *e = &p->shm->fb[tail % PH_MAX_FEEDBACK];
             if (e->kind == PH_EV_PARAM) {
                 int k = plug_param_index(pi, e->param);
-                if (k >= 0) pi->val[k] = e->val;
+                if (k >= 0) pi->val[k] = e->val;   /* the interface's copy; the audio thread has its own */
             } else if (e->kind == PH_EV_RESTART) atomic_store(&pi->want_restart, 1);
             tail++;
         }
@@ -1008,7 +1075,7 @@ static int prot_restart(PlugInst *pi)
 {
     Prot *p = pi->impl;
     if (!p) return 0;
-    prot_stop_worker(p);
+    prot_stop_worker(p);                 /* a start still in flight: cancel it before replacing it */
     free(p->next_state); p->next_state = NULL; p->next_nstate = 0;
     free(p->next_pinfo); p->next_pinfo = NULL;
     free(p->next_val); p->next_val = NULL;
@@ -1032,7 +1099,7 @@ static int prot_restart(PlugInst *pi)
         atomic_store_explicit(&p->worker_proc, 0, memory_order_release);
     }
     pp_close_fd(p->fd); p->fd = -1;
-    prot_ctrl_reset(p);
+    prot_ctrl_reset(p);                  /* old replies die with the old control channel */
     pp_close_fd(p->wake); p->wake = -1;
     pp_shm_unmap(p->shm, p->shm_size); p->shm = NULL;
     atomic_store_explicit(&p->crashed, 0, memory_order_release);
@@ -1053,7 +1120,7 @@ static int prot_restart(PlugInst *pi)
         p->was_restart = 0;
         return 0;
     }
-    return 1;
+    return 1;                            /* immediately: the worker opens it; the result is published later */
 }
 
 static void prot_flush(PlugInst *pi) { (void)pi; }
@@ -1089,7 +1156,7 @@ static int prot_gui_open(PlugInst *pi, uintptr_t parent, int *w, int *h)
         p->gui_status = 0;
         p->gui_w = p->gui_h = 0;
     }
-    return 1;
+    return 1;   /* accepted now; prot_idle records the child's result when GUI_REPLY arrives */
 #endif
 }
 
@@ -1099,6 +1166,8 @@ static void prot_gui_close(PlugInst *pi)
     if (!p) return;
     p->gui_was = 0;
     p->gui_wanted = 0;
+    /* If an open is still in flight, close after its reply: a GUI_CLOSE sent now would arrive after
+     * the GUI_OPEN and hide/destroy the window the user just asked to close. */
     if (!p->gui_pending &&
         atomic_load_explicit(&p->ready, memory_order_acquire) &&
         !atomic_load_explicit(&p->starting, memory_order_acquire) &&
@@ -1116,7 +1185,7 @@ static int prot_has_gui(PlugInst *pi)
     Prot *p = pi->impl;
     if (!p || !atomic_load_explicit(&p->ready, memory_order_acquire) || !p->shm ||
         atomic_load_explicit(&p->crashed, memory_order_acquire)) return 0;
-    return atomic_load(&p->shm->has_gui) ? 2 : 0;
+    return atomic_load(&p->shm->has_gui) ? 2 : 0;   /* 2: a window of its own, in the child */
 #endif
 }
 

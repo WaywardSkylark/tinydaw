@@ -1461,8 +1461,10 @@ void do_export_now(void)
     bends_update();
     export_make_base();
     plugins_capture();
-    if (project_export(&P, &EXO, export_base_path, msg, sizeof msg) == 0) status("%s", msg);
-    else status("Export failed: %s", msg);
+    if (project_export(&P, &EXO, export_base_path, msg, sizeof msg) == 0) {
+        export_recent_add(export_dir);
+        status("%s", msg);
+    } else status("Export failed: %s", msg);
 }
 
 /* ---- editing a line of text at a caret (text fields and typed numbers). The caret is a byte index,
@@ -1584,7 +1586,13 @@ int tf_key(SDL_Keysym k)         /* 1 when the field took the key */
 {
     if (!tf.buf) return 0;
     if (k.sym == SDLK_RETURN || k.sym == SDLK_KP_ENTER || k.sym == SDLK_TAB) tf_end(1);
-    else if (k.sym == SDLK_ESCAPE) tf_end(0);
+    else if (k.sym == SDLK_ESCAPE) {
+        if (tf.buf == lib_query) {             /* the Library search: Esc empties it, ready for a new one */
+            tf.buf[0] = 0;
+            tf.caret = 0;
+            tf_end(1);
+        } else tf_end(0);
+    }
     else if ((k.mod & KMOD_CTRL) && k.sym == SDLK_v) {
         char *clip = SDL_GetClipboardText();
         if (clip) tf_insert(clip);

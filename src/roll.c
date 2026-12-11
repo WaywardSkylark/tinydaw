@@ -1278,6 +1278,7 @@ void piano_roll(void)
 }
 
 int session_view;
+SDL_Rect session_view_r;
 
 void track_headers(void)
 {
@@ -1293,20 +1294,21 @@ void track_headers(void)
     }
     if (!session_view) chord_header();
     fill((SDL_Rect){L.left, L.top, L.head, L.ruler}, PANEL);
-    {                                           /* the timeline, or the session view (where "TRACKS" was) */
+    {                                           /* the labelled Session / Timeline switch (where "TRACKS" was) */
         SDL_Rect vb = {L.left + 8, L.top + 8, L.head - 32 - 8 - 6, L.ruler - 16};
         int live = 0;                           /* tracks the session has (playing a slot, or stopped) */
         for (int t = 0; t < P.ntracks; t++) live += P.sess_play[t] != SESS_TIMELINE || P.sess_q[t] != SESS_NONE;
         int busy = live > 0 || P.sess_mode != SESS_BOTH;
-        char vl[40];
-        if (session_view) snprintf(vl, sizeof vl, "Timeline view");
-        else if (live && P.sess_mode != SESS_ONLY_TIMELINE) snprintf(vl, sizeof vl, "Session (%d)", live);
-        else snprintf(vl, sizeof vl, P.sess_mode == SESS_ONLY_TIMELINE && live ? "Session (off)" : "Session view");
-        tip(vb, session_view ? "Back to the timeline (Tab). + beside it adds a track"
-            : busy ? "The session has tracks: the number playing or stopped there, or (off) when Plays is timeline only. "
-                     "Their lanes say so. Tab to see the session and choose what plays"
-                   : "The session view: scenes of slots to launch live (Tab). + beside it adds a track");
-        if (button(vb, vl, session_view || busy)) session_view = !session_view;
+        const char *vl = session_view ? "View: Session" : "View: Timeline";
+        if (session_view)
+            tip(vb, "You are in the session view. Click for the timeline (Tab). + beside it adds a track");
+        else if (busy)
+            tip(vb, "You are in the timeline view; the session has %d track%s playing or stopped. "
+                    "Click for the session (Tab). + beside it adds a track", live, live == 1 ? "" : "s");
+        else
+            tip(vb, "You are in the timeline view. Click for the session (Tab). + beside it adds a track");
+        session_view_r = vb;
+        if (button(vb, vl, session_view)) session_view = !session_view;
     }
     SDL_Rect add = {L.left + L.head - 32, L.top + 4, 22, L.ruler - 8};
     if (button2(add, "+", 0, P.ntracks < MAX_TRACKS)) {

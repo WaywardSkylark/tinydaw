@@ -1361,6 +1361,7 @@ void rec_drain(void)
 /* ---- the Pads pane */
 
 int pad_sel, pads_scroll, pads_content_h, pads_view_h, pads_dock_y, pads_dock_x, pads_dock_w;
+char pads_heading[96];                 /* the selected pad's name and number, the page's one heading */
 int track_delete_pending = -1;
 
 SDL_Rect pad_rects[NPADS], inst_drop;
@@ -1527,7 +1528,9 @@ int pads_content(int x, int y, int w)
     char buf[160], b2[160];
     Uint32 now = SDL_GetTicks();
 
-    static const char *const SUBS[] = {"Pads", "Instrument sound"};
+    /* The page's name is on its dock tab; the two bodies are Play (the pads) and the MIDI input's
+     * own instrument. A sub-tab called "Pads" said the page name a second time. */
+    static const char *const SUBS[] = {"Play", "Instrument sound"};
     y = subtabs_pop(RI_PADS, x, y, w, SUBS, 2, &pads_sub);
     if (pads_sub == 0) {
     static int preset_layout;
@@ -1646,17 +1649,25 @@ int pads_content(int x, int y, int w)
         y = grid_bottom;
     }
 
-    /* the selected pad */
+    /* the selected pad: its name and number are the heading, so the page does not repeat itself */
     Pad *pd = &P.pads[pad_sel];
-    snprintf(buf, sizeof buf, "PAD %d", pad_sel + 1);
-    text(x, y, buf, DIM);
+    if (pd->kind == PAD_NOTE) {
+        char nn[16];
+        note_name(pd->note, nn, sizeof nn);
+        snprintf(pads_heading, sizeof pads_heading, "PAD %d  ·  %s", pad_sel + 1, nn);
+    } else if (pd->sample >= 0 && pd->sample < P.nsamples)
+        snprintf(pads_heading, sizeof pads_heading, "PAD %d  ·  %.48s", pad_sel + 1, P.samples[pd->sample].name);
+    else
+        snprintf(pads_heading, sizeof pads_heading, "PAD %d  ·  empty", pad_sel + 1);
+    text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, pads_heading, HEAD);
+    y += font_h + 8;
     if (pd->kind == PAD_NOTE) {
         char nn[16], who[64];
         note_name(pd->note, nn, sizeof nn);
         track_instrument_label(&P.tracks[pd->track < P.ntracks ? pd->track : 0], who, sizeof who);
         snprintf(buf, sizeof buf, "%s on %.20s (%s)", nn, P.tracks[pd->track < P.ntracks ? pd->track : 0].name, who);
-        text_clip((SDL_Rect){x + 60, y, w - 60, font_h + 2}, x + 60, y, buf, TEXT);
-        y += font_h + 8;
+        text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, buf, DIM);
+        y += font_h + 4;
         if (button((SDL_Rect){x, y, w, 26}, "Use a library sample instead", 0)) {
             LOCK();
             pd->kind = PAD_SAMPLE;
@@ -1675,9 +1686,10 @@ int pads_content(int x, int y, int w)
         text(x + 160, y + 6, "plays while held", DIM);
         y += 34;
     } else {
-        const char *snd = pd->sample >= 0 ? P.samples[pd->sample].name : "(empty: drag a library sound onto a pad)";
-        text_clip((SDL_Rect){x + 60, y, w - 60, font_h + 2}, x + 60, y, snd, pd->sample >= 0 ? TEXT : DIM);
-        y += font_h + 8;
+        if (pd->sample < 0) {
+            text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, "(empty: drag a library sound onto a pad)", DIM);
+            y += font_h + 8;
+        } else y += 8;
         if (button((SDL_Rect){x, y, w, 26}, "Play a note on a track's instrument instead", 0)) {
             LOCK();
             pd->kind = PAD_NOTE;
@@ -1744,7 +1756,7 @@ int pads_content(int x, int y, int w)
     }
     } else {
     /* the instrument sound: the sound, not the MIDI input */
-    if (section_begin(x, &y, w, "INSTRUMENT SOUND (VIRTUAL INSTRUMENT)")) {
+    if (section_begin(x, &y, w, "WHAT MIDI PLAYS")) {
     int hw = (w - 8) / 2;
     text(x, y, "The sound MIDI input plays when a note isn't on a pad.", DIM);
     y += font_h + 2;
@@ -1956,7 +1968,7 @@ int nbcache, capbcache;
 int bitems[512], nbitems;                /* the tab's projects, as indexes into bcache */
 int browse_open, browse_tab, browse_scroll, browse_content_h, browse_editing = -1;
 char browse_q[64], browse_tag[48], browse_tags_buf[128];
-SDL_Rect browse_card_r[512], browse_open_r[512];
+SDL_Rect browse_card_r[512], browse_open_r[512], browse_another_r, browse_close_r;
 
 int browse_item(const char *path)        /* the cached look at a project (read now if new or changed) */
 {
@@ -2182,10 +2194,16 @@ void browse_draw(void)
     SDL_Rect all = {0, 0, W, H};
     fill(all, BG);
     int x = 20, y = 14, w = W - 40;
-    text(x, y + 6, "PROJECTS", DIM);
+    browse_another_r = (SDL_Rect){x, y, 150, 30};       /* the primary action, at the left edge */
+    if (button(browse_another_r, "Another file...", 0)) {
+        browse_open = 0;
+        request(ACT_OPEN, NULL);
+    }
+    tip(browse_another_r, "Open a project from anywhere with your system's file dialog");
+    text(x + 164, y + 6, "PROJECTS", DIM);
     static const char *const TABS[3] = {"Recent", "My projects", "Examples"};
     int tab = browse_tab;
-    subtabs(x + 100, y, 420, TABS, 3, &tab);
+    subtabs(x + 244, y, 420, TABS, 3, &tab);
     if (tab != browse_tab) {
         browse_tab = tab;
         browse_scroll = 0;
@@ -2194,14 +2212,10 @@ void browse_draw(void)
         tf_end(1);
         browse_scan();
     }
-    SDL_Rect sq = {x + 540, y, w - 540 - 260, 30};
+    SDL_Rect sq = {x + 678, y, W - 124 - (x + 678), 30};
     if (sq.w > 120) textfield(sq, browse_q, sizeof browse_q, 0, "search by name or tag");
-    if (button((SDL_Rect){x + w - 250, y, 150, 30}, "Another file...", 0)) {
-        browse_open = 0;
-        request(ACT_OPEN, NULL);
-    }
-    tip((SDL_Rect){x + w - 250, y, 150, 30}, "Open a project from anywhere with your system's file dialog");
-    if (button((SDL_Rect){x + w - 92, y, 92, 30}, "Close", 0)) browse_open = 0;
+    browse_close_r = (SDL_Rect){x + w - 92, y, 92, 30};    /* Close at the right edge, as other dialogs */
+    if (button(browse_close_r, "Close", 0)) browse_open = 0;
     y += 44;
 
     /* the tags in this tab, to filter by */
@@ -2399,7 +2413,7 @@ enum {
     M_DRAW, M_ROLL, M_RANDOM, M_RANDOMGUI,
     M_SLICE, M_FOLLOW, M_MIDIIN, M_MIDIOUT, M_EXPORT,
     M_CONSOLE, M_PLUGINS, M_SHOW, M_SETTINGS, M_WS_COMPOSE, M_WS_MIX, M_WS_SOUND, M_WS_LIVE, M_QUIT,
-    M_LOCK, M_RESET
+    M_LOCK, M_RESET, M_PANEL0
 };
 
 void file_menu(void)
@@ -2409,8 +2423,8 @@ void file_menu(void)
          * Settings, the mixing console) is not repeated here, and Open... holds recent projects and examples. */
         {"PROJECT", NULL, -1, 1},
         {"New", "Ctrl+N", M_NEW, 0},
-        {"Open...", "Ctrl+O", M_BROWSE, 0},
-        {"Open a file...", NULL, M_OPENFILE, 0},
+        {"Open a project or example...", "Ctrl+O", M_BROWSE, 0},
+        {"Open a file from disk...", NULL, M_OPENFILE, 0},
         {"Save", "Ctrl+S", M_SAVE, 0},
         {"Save As...", "Ctrl+Shift+S", M_SAVEAS, 0},
         {"Recover unsaved work", NULL, M_RECOVER, 0},
@@ -2426,6 +2440,17 @@ void file_menu(void)
         {"Export...", "Ctrl+E", M_EXPORT, 0},
         {"VIEW", NULL, -1, 1},
         {"Full-screen show", "F11", M_SHOW, 0},
+        {"PANELS", NULL, -1, 1},
+        {"Create", NULL, M_PANEL0 + RI_SOUNDS, 0},
+        {"Mixer", NULL, M_PANEL0 + RI_MIXER, 0},
+        {"Drums", NULL, M_PANEL0 + RI_DRUMS, 0},
+        {"Plugins", NULL, M_PANEL0 + RI_PLUGINS, 0},
+        {"Pads", NULL, M_PANEL0 + RI_PADS, 0},
+        {"Theory", NULL, M_PANEL0 + RI_THEORY, 0},
+        {"Visual", NULL, M_PANEL0 + RI_VISUAL, 0},
+        {"Synth", NULL, M_PANEL0 + RI_SYNTH, 0},
+        {"Settings", NULL, M_PANEL0 + RI_SETTINGS, 0},
+        {"Inspector", NULL, M_PANEL0 + RI_INSPECTOR, 0},
         {"Workspace: Compose", "Ctrl+Alt+1", M_WS_COMPOSE, 0},
         {"Workspace: Mix", "Ctrl+Alt+2", M_WS_MIX, 0},
         {"Workspace: Sound design", "Ctrl+Alt+3", M_WS_SOUND, 0},
@@ -2462,6 +2487,10 @@ void file_menu(void)
         }
         char ticked[128];
         const char *label = ITEMS[i].label;
+        if (ITEMS[i].act >= M_PANEL0 && ITEMS[i].act < M_PANEL0 + RI_COUNT && panel_shown(ITEMS[i].act - M_PANEL0)) {
+            snprintf(ticked, sizeof ticked, "\xE2\x9C\x93 %s", ITEMS[i].label);   /* a tick */
+            label = ticked;
+        }
         if (ITEMS[i].act >= M_WS_COMPOSE && ITEMS[i].act <= M_WS_LIVE && ws_cur == ITEMS[i].act - M_WS_COMPOSE) {
             snprintf(ticked, sizeof ticked, "\xE2\x9C\x93 %s", ITEMS[i].label);   /* a tick */
             label = ticked;
@@ -2516,6 +2545,9 @@ void file_menu(void)
         ws_reset();
         settings_save();
         status("The Compose layout is back");
+        break;
+    default:
+        if (act >= M_PANEL0 && act < M_PANEL0 + RI_COUNT) open_panel(act - M_PANEL0);
         break;
     }
 }
@@ -5346,6 +5378,29 @@ int instrument_section(int x, int y, int w, Track *t)
 
 /* ---- the effect rack: up to eight effects in order, each with on/off, its knobs, up/down and remove */
 
+/* The Mixer page's own + Add effect: on every tab, not only under Track, because adding one is a
+ * common task and should not be hidden behind a tab or a scroll. It adds to the same target the
+ * Track page's rack does (the selection, or the selected track). */
+SDL_Rect mixer_add_r;
+
+static int mixer_add_effect_row(int x, int y, int w)
+{
+    static const char *names[FXR_KINDS + 1];
+    static int pick;
+    names[0] = "+ Add effect";
+    for (int k = 0; k < FXR_KINDS; k++) names[k + 1] = RACK_KINDS[k].name;
+    mixer_add_r = (SDL_Rect){x, y, w, 26};
+    if (dropdown(mixer_add_r, "", names, FXR_KINDS + 1, &pick, 0) && pick > 0) {
+        int added = mixer_add_effect(pick - 1);
+        if (added == 1) status("Added a %s to the rack. Its controls are on Mixer > Track", RACK_KINDS[pick - 1].name);
+        else if (added > 1) status("Added a %s to %d tracks' racks", RACK_KINDS[pick - 1].name, added);
+        else status("Those racks are full (%d effects)", RACK_SLOTS);
+        pick = 0;
+    }
+    tip(mixer_add_r, "Add an effect to the target track(s), at the end of the rack (up to %d)", RACK_SLOTS);
+    return y + 30;
+}
+
 int rack_editor(int x, int y, int w, Rack *rk, int key)
 {
     char buf[96];
@@ -6103,6 +6158,7 @@ int mixer_content(int x, int y, int w)
      * own. The window draws the page, so it can still be moved to another tab from there. */
     y = subtabs_pop(RI_MIXER, x, y, w, SUBS, MIXPAGE_COUNT, &mixer_sub);
     y = wrapped(x, y, w, mixer_page_about(mixer_sub), DIM) + 2;
+    y = mixer_add_effect_row(x, y + 2, w);
     if (mixer_sub == MIXPAGE_LEVELS) y = levels_tab(x, y, w);
     else if (mixer_sub == MIXPAGE_TRACK) y = track_page(x, y, w);
     else if (mixer_sub == MIXPAGE_CLIPS) y = clips_page(x, y, w);

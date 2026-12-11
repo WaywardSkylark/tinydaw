@@ -461,8 +461,15 @@ void tempo_capture(void);
 void tempo_capture_if_idle(void);
 void tempo_request(void);
 extern int clips_follow_tempo;
+#define EXPORT_RECENT_MAX 5
+extern char export_recent[EXPORT_RECENT_MAX][900];
+extern int export_recent_n;
+void export_recent_add(const char *dir);
 extern Uint32 tempo_at;
 extern SDL_Rect lib_rects[MAX_SAMPLES];
+extern SDL_Rect lib_search_r, lib_clear_r, lib_list_r;   /* the Library's search and its list */
+extern char lib_query[64];                               /* not saved: a way to find a sound this run */
+extern int lib_shown_count, lib_total_count;
 extern GenParams G;
 extern int snap_i;
 extern int ui_offscreen;
@@ -554,6 +561,7 @@ extern Held held_pad[NPADS];
 extern T_take take;
 extern int rec_quantize;
 extern int pad_sel, pads_scroll, pads_content_h;
+extern char pads_heading[96];
 extern SDL_Rect pad_rects[NPADS], inst_drop;
 extern int pads_view_h, pads_dock_y, pads_dock_x, pads_dock_w;
 extern const char *MODE_NAMES[PAD_MODES];
@@ -572,6 +580,7 @@ extern int browse_open, browse_tab, browse_scroll, browse_content_h, browse_edit
 extern char browse_q[64], browse_tag[48], browse_tags_buf[128];
 extern SDL_Rect browse_card_r[512];
 extern int mixer_scroll, mixer_content_h;
+extern SDL_Rect mixer_add_r;               /* the + Add effect control, shown on every Mixer tab */
 
 /* The Mixer pane's pages, in the order they show. Each is one job, not one control group: what the
  * user is looking at says what it does in mixer_page_about. The console has its own page set. */
@@ -682,12 +691,14 @@ extern char audio_out[256];
 extern int settings_scroll, settings_content_h;
 extern SDL_Rect settings_theme_r[THEME_COUNT], settings_size_r[6], settings_rate_r[6];
 extern SDL_Rect settings_gain_r, settings_monitor_r, settings_offset_r, settings_auto_r;
+extern SDL_Rect settings_open_r, settings_recordings_r;
 extern SDL_atomic_t theme_probe;
 extern SDL_Rect roll_grid, roll_keys, roll_vel, roll_fade, roll_ruler;
 extern int roll_voice;
 extern T_norig norig[MAX_NOTES];
 extern unsigned char nband_base[MAX_NOTES];
 extern int session_view;
+extern SDL_Rect session_view_r;   /* the labelled Session/Timeline switch (for the self-test) */
 extern SDL_Rect sec_rect_[MAX_SECTIONS];
 extern SDL_Rect chd_rect_[MAX_CHORDS], chp_box;
 extern double chd_at0, chd_menu_beat;
@@ -899,6 +910,10 @@ const char *base_name(const char *path);
 const char *dirname_of(const char *path);
 void ensure_dir(const char *path);
 void projects_dir(char *buf, size_t n);
+void settings_folder(char *buf, size_t n);
+void recordings_folder(char *buf, size_t n);
+int folder_open_command(const char *path, char *cmd, size_t n);
+int open_folder(const char *path);
 const char *autosave_file(void);
 int autosave_exists(void);
 int crash_marker_check(void);
@@ -992,7 +1007,7 @@ void browse_projects_dir(char *buf, size_t n);
 void browse_scan(void);
 void browse_show(void);
 void browse_examples(void);
-extern SDL_Rect browse_open_r[512];
+extern SDL_Rect browse_open_r[512], browse_another_r, browse_close_r;
 void browse_name(const BrowseItem *b, char *buf, size_t n);
 int has_tag(const char *tags, const char *tag);
 int browse_matches(const BrowseItem *b);

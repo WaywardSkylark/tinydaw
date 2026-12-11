@@ -7,6 +7,25 @@ way they are.
 
 ## 0.14.0 (unreleased)
 
+### 2026-12-10: nav round 3, items 6-8
+
+- **Mixer, Add effect everywhere.** `mixer_add_effect_row` sits under the page tabs in
+  `mixer_content`, so `+ Add effect` is on Levels, Track, Clips, Effects and Buses. It uses the same
+  `mixer_add_effect` smart target as the Track rack (selected clips/notes, else the selected track),
+  and `mixer_add_r` is the rect the narrow/overlap test checks. The rack editor keeps its full list,
+  plugins included, for the Track, Bus and console racks.
+- **Pads, one heading.** The two bodies are **Play** and **Instrument sound**; a sub-tab called
+  `Pads` repeated the dock tab. The selected-pad heading is `PAD n · name` (the note for a note pad,
+  `empty` for an empty one), stored in `pads_heading` for the test. The Instrument sound section
+  heading no longer repeats its tab name.
+- **Synth, one Save sound menu.** `save_sound_menu` holds `One note` (the old Keep as a library
+  sound and the compact Keep it, which were the same render) and `A set of notes...` (the old Keep
+  as sounds). The Note and Length fields
+  stay beside it in both layouts; no keep button remains.
+- **Tests.** The mixer guard checks `mixer_add_r` is inside the pane and opens an effect from the
+  Clips tab; the pads guard checks the selected pad's number/name heading; the Synth guard checks
+  the four menu rows and that `One note` renders into the library. Manual updated.
+
 ### 2026-12-10: three themes
 
 - **Y2K** replaces Y2K Cyber (same slot, so a saved choice carries over): the 1997-2004 look is icy

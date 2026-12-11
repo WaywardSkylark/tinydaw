@@ -7,6 +7,8 @@
 #include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
+#else
+#include <shellapi.h>
 #endif
 
 /* ---------------------------------------------------------------- project files */
@@ -56,6 +58,64 @@ void projects_dir(char *buf, size_t n)
     user_dir("music", music, sizeof music);
     snprintf(buf, n, "%.880s/tinydaw", music);
     ensure_dir(buf);
+}
+
+/* The folders the About page offers to open. The settings folder is wherever settings.conf lives,
+ * which the self-test points at a folder of its own with TINYDAW_SETTINGS_FILE. */
+void settings_folder(char *buf, size_t n)
+{
+    snprintf(buf, n, "%s", dirname_of(settings_file()));
+}
+
+void recordings_folder(char *buf, size_t n)
+{
+    char music[900];
+    user_dir("music", music, sizeof music);
+    snprintf(buf, n, "%.880s/tinydaw/Recordings", music);
+}
+
+/* What open_folder runs on Linux (xdg-open, with the path quoted); Windows uses ShellExecute
+ * directly. Kept separate so the self-test can check the chosen path without opening anything. */
+int folder_open_command(const char *path, char *cmd, size_t n)
+{
+#ifdef _WIN32
+    (void)path;
+    (void)cmd;
+    (void)n;
+    return 0;
+#else
+    char q[2400];
+    if (!path || !path[0]) return 0;
+    shell_quote(q, sizeof q, path);
+    int k = snprintf(cmd, n, "xdg-open %s", q);
+    return k > 0 && (size_t)k < n;
+#endif
+}
+
+/* Shows a folder in the desktop's file manager. In the self-test and screenshots it asks for
+ * nothing: the only thing they check is the path (and command) a real click would use. */
+int open_folder(const char *path)
+{
+    if (!path || !path[0]) return 0;
+    if (headless) return 1;
+    ensure_dir(path);
+#ifdef _WIN32
+    wchar_t wp[1200];
+    if (MultiByteToWideChar(CP_UTF8, 0, path, -1, wp, 1200) <= 0) return 0;
+    HINSTANCE r = ShellExecuteW(NULL, L"open", wp, NULL, NULL, SW_SHOWNORMAL);
+    return (INT_PTR)r > 32;
+#else
+    char cmd[2600];
+    if (!folder_open_command(path, cmd, sizeof cmd) || !have_program("xdg-open")) {
+        status("Couldn't open the folder: install xdg-open, or open %s yourself", path);
+        return 0;
+    }
+    char bg[2700];
+    snprintf(bg, sizeof bg, "%s >/dev/null 2>&1 &", cmd);
+    if (system(bg) == 0) return 1;
+    status("Couldn't open %s", path);
+    return 0;
+#endif
 }
 
 /* A marker written at start and removed on a clean exit: if it is still there, the last run

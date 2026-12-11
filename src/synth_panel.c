@@ -44,7 +44,7 @@ static int knob_drag = -1, knob_drag_y, knob_drag_fine;
 static double knob_drag_t;
 static SDL_Rect body_area, synth_rect;
 int synth_simple_view;
-static int sel_genre, sel_preset, sel_preset_flat, last_track = -1, keep_open;
+static int sel_genre, sel_preset, sel_preset_flat, last_track = -1;
 
 void synth_panel_select_preset(int preset)
 {
@@ -594,6 +594,24 @@ static void track_synth_button(Track *tr, int t, SDL_Rect r)
     }
 }
 
+/* One Save sound control, one menu: the keep actions had three different labels. The compact
+ * Keep it was the same one-note render as One note, so it has no entry of its own. */
+static void save_sound_menu(SDL_Rect r, SynthSound *snd, Track *tr, int t)
+{
+    static const char *const items[] = {"Save sound", "One note", "A set of notes..."};
+    static int pick;
+    synth_keep_r = r;
+    synth_keep_go_r = r;
+    if (dropdown(r, "", items, 3, &pick, 0) && pick > 0) {
+        if (pick == 1) keep_library(snd, tr->name);
+        else if (pick == 2) keep_sounds(t);
+        pick = 0;
+    }
+    tip(r, "Save this sound in the library: One note (the Note and Length beside it), or a set of "
+           "notes across the keyboard");
+}
+
+
 /* Hold to hear the sound at its Note. shortcut: if the page closes while it is held the note rings on
  * until the track's next note-off; upgrade if anyone meets it. */
 static int play_note = -1, play_track;
@@ -917,10 +935,16 @@ void synth_pane(void)
             knob_drag = -1;
             settings_save();
         }
-        int kx = x + sw + gap + tw + 4 + fw + gap;
-        synth_keep_r = (SDL_Rect){kx, y, x + w - kx, 26};
-        if (button(synth_keep_r, "Keep", 0)) keep_open = !keep_open;
-        tip(synth_keep_r, "Keep as a library sound: renders this patch at the note and length below");
+        y += 32;
+        double secs = snd->seconds;
+        synth_len_r = (SDL_Rect){x, y, 130, 26};
+        number(synth_len_r, "Length", &secs, 0.1, 30, 0.1, "%.2f s");
+        if (secs != snd->seconds) {
+            LOCK();
+            snd->seconds = secs;
+            UNLOCK();
+        }
+        save_sound_menu((SDL_Rect){x + 136, y, w - 136, 26}, snd, tr, t);
         y += 32;
     }
     transport_row(x, y, w, t);
@@ -970,9 +994,9 @@ void synth_pane(void)
                 history_check();
             }
             tip(synth_start_r, "Forget the preset: a simple saw to build a sound from");
-            int kw = text_w("Keep as a library sound") + 20, need = 130 + 6 + kw;
+            int kw = text_w("Save sound") + 36, need = 130 + 6 + kw;
             bx += 100 + 28;
-            if (bx + need > x + w) {             /* no room beside the presets: the Keep group takes its own row */
+            if (bx + need > x + w) {             /* no room beside the presets: the Save group takes its own row */
                 bx = x;
                 y += 32;
             } else bx = x + w - need;            /* at the right edge, apart from the presets */
@@ -984,12 +1008,7 @@ void synth_pane(void)
                 snd->seconds = secs;
                 UNLOCK();
             }
-            synth_keep_r = (SDL_Rect){bx + 136, y, kw, 26};
-            if (button(synth_keep_r, "Keep as a library sound", 0)) keep_library(snd, tr->name);
-            tip(synth_keep_r, "Renders this sound at that note and length into the library, for pads and clips");
-            if (synth_keep_r.x + synth_keep_r.w + 8 + 132 <= x + w)
-                if (button((SDL_Rect){synth_keep_r.x + synth_keep_r.w + 8, y, 132, 26}, "Keep as sounds", 0))
-                    keep_sounds(t);
+            save_sound_menu((SDL_Rect){bx + 136, y, kw, 26}, snd, tr, t);
             y += 32;
         } else {                             /* one flat list: "Genre: Preset" */
             static const char *flat[128];
@@ -1013,23 +1032,6 @@ void synth_pane(void)
                 status("Loaded the Generator preset \"%s\"", SYNTH_PRESETS[fmap[sel_preset_flat]].name);
             }
             y += 32;
-            if (keep_open) {
-                double secs = snd->seconds;
-                int lw = (w - 8) / 2;
-                synth_len_r = (SDL_Rect){x, y, lw, 26};
-                number(synth_len_r, "Len", &secs, 0.1, 30, 0.1, "%.2f s");
-                if (secs != snd->seconds) {
-                    LOCK();
-                    snd->seconds = secs;
-                    UNLOCK();
-                }
-                synth_keep_go_r = (SDL_Rect){x + lw + 8, y, w - lw - 8, 26};
-                if (button(synth_keep_go_r, "Keep it", 0)) {
-                    keep_library(snd, tr->name);
-                    keep_open = 0;
-                }
-                y += 32;
-            }
         }
     }
     int body_top = y + 6;

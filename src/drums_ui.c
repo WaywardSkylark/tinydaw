@@ -1271,6 +1271,21 @@ void export_dialog(void)
     text(ox + 180, y + (bh - font_h) / 2, dith_ok ? "TPDF, recommended for 16-bit" : "only used for 16-bit", DIM);
     y += row + 6;
 
+    if (export_recent_n > 0) {
+        static const char *rn[EXPORT_RECENT_MAX];
+        static int rpick;
+        int nr = 0;
+        for (int i = 0; i < export_recent_n && i < EXPORT_RECENT_MAX; i++)
+            if (dir_writable(export_recent[i])) rn[nr++] = export_recent[i];
+        if (nr > 0) {
+            ROW("Recent");
+            rpick = -1;
+            export_dir_r = (SDL_Rect){ox, y, w - (ox - d.x) - 18, bh};
+            if (dropdown(export_dir_r, "", rn, nr, &rpick, 0) && rpick >= 0)
+                snprintf(export_dir, sizeof export_dir, "%.899s", rn[rpick]);
+            y += row;
+        }
+    }
     ROW("Folder");
     int picking = SDL_AtomicGet(&fd_state) != 0;
     export_dir_r = (SDL_Rect){ox, y, w - (ox - d.x) - 18 - 116, bh};

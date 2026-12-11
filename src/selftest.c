@@ -319,6 +319,17 @@ static void tab_pop_case(int pop, int *state, int want, const char *what, int x,
     tab_pop_rect(pop, state, want, what, subtab_rect(x, y, w, n, i));
 }
 
+/* Case-insensitive substring, for the Library search checks. */
+static int test_has_ci(const char *hay, const char *needle)
+{
+    for (const char *h = hay; *h; h++) {
+        const char *a = h, *b = needle;
+        while (*a && *b && tolower((unsigned char)*a) == tolower((unsigned char)*b)) a++, b++;
+        if (!*b) return 1;
+    }
+    return 0;
+}
+
 static int rects_in_pane(const SDL_Rect *r, int n, int w)
 {
     for (int i = 0; i < n; i++) {
@@ -3596,6 +3607,10 @@ int selftest(void)
         int opened = cm.open && cm.kind == CM_PAD && cm.idx == 5 && cm.enabled[1];
         sim(cm.box.x + 14, cm.box.y + 4 + 1 * (font_h + 12) + 6, 1, 1, 0, 0);
         check(opened && !cm.open && P.pads[5].sample == a, "right-click a pad, Paste: it plays the copied library sound");
+        pad_sel = 5;
+        frame();
+        check(strstr(pads_heading, "PAD 6") && !strstr(pads_heading, "empty"),
+              "the selected pad's name and number are the page's heading");
         LOCK();
         P.pads[5].pitch = 7;
         P.pads[5].mode = PAD_LOOP;
@@ -4517,6 +4532,21 @@ int selftest(void)
         }
         check(seen == (1u << MIXCTL_COUNT) - 1,
               "the five pages still reach every control group the six old tabs had");
+        check(mixer_add_r.w > 0 && mixer_add_r.h > 0 && mixer_add_r.x >= 0 && mixer_add_r.x + mixer_add_r.w <= W &&
+              mixer_add_r.y >= UI_TOP && mixer_add_r.y + mixer_add_r.h <= H - L.status,
+              "+ Add effect is on screen on the Mixer's tabs");
+        mixer_sub = MIXPAGE_CLIPS;
+        mixer_scroll = 0;
+        frame();
+        int rbefore = P.tracks[0].rack.n;
+        sim(mixer_add_r.x + mixer_add_r.w / 2, mixer_add_r.y + mixer_add_r.h / 2, 1, 0, 0, 0);
+        sim(mixer_add_r.x + mixer_add_r.w / 2, mixer_add_r.y + mixer_add_r.h / 2, 0, 1, 0, 0);
+        SDL_Rect addi = dd_item(1);
+        sim(addi.x + addi.w / 2, addi.y + addi.h / 2, 1, 0, 0, 0);
+        sim(addi.x + addi.w / 2, addi.y + addi.h / 2, 0, 1, 0, 0);
+        check(P.tracks[0].rack.n == rbefore + 1, "and it adds an effect from any tab, not only inside the Track rack");
+        undo_redo(0);
+        frame();
 
         /* smart track: the selection first, the selected track otherwise */
         new_project();
@@ -5218,6 +5248,63 @@ int selftest(void)
         show_panel(RI_SOUNDS);
         sounds_sub = 4;
         new_project();
+    }
+
+    /* ---- the Library's search: name as you type, the count, (x) and Esc */
+    {
+        new_project();
+        make_demo();
+        show_panel(RI_SOUNDS);
+        sounds_sub = 0;
+        sounds_scroll = 0;
+        lib_query[0] = 0;
+        tf_end(1);
+        frame();
+        SDL_Rect pane = panel_rect();
+        int total = lib_total_count;
+        lib_scroll = 0;
+        frame();
+        int above = lib_search_r.w > 0 && lib_search_r.x >= pane.x && lib_search_r.x + lib_search_r.w <= pane.x + pane.w &&
+                    lib_list_r.y >= lib_search_r.y + lib_search_r.h;
+        int clear_inside = lib_clear_r.w == 0 ||
+                           (lib_clear_r.x >= lib_search_r.x && lib_clear_r.x + lib_clear_r.w <= lib_search_r.x + lib_search_r.w &&
+                            lib_clear_r.y >= lib_search_r.y && lib_clear_r.y + lib_clear_r.h <= lib_search_r.y + lib_search_r.h);
+        check(total > 1 && lib_shown_count == total && above && clear_inside,
+              "the Library's search field sits above the list, and its clear (x) stays inside it");
+        sim(lib_search_r.x + 8, lib_search_r.y + 8, 1, 1, 0, 0);
+        tf_insert("kIcK");
+        frame();
+        int want = 0;
+        for (int i = 0; i < P.nsamples; i++)
+            if ((!P.samples[i].pitched || P.samples[i].listed) && !P.samples[i].removed && !P.samples[i].hidden &&
+                test_has_ci(P.samples[i].name, "kick"))
+                want++;
+        int drawn = 0, all_kick = 1;
+        for (int i = 0; i < P.nsamples; i++)
+            if (lib_rects[i].w) {
+                drawn++;
+                all_kick &= test_has_ci(P.samples[i].name, "kick");
+            }
+        check(want >= 1 && want < total && lib_shown_count == want && drawn == want && all_kick && lib_clear_r.w > 0,
+              "typing in the Library's search keeps only sounds whose name has that text, in any case");
+        sim(lib_clear_r.x + lib_clear_r.w / 2, lib_clear_r.y + lib_clear_r.h / 2, 1, 1, 0, 0);
+        frame();
+        check(!lib_query[0] && lib_shown_count == total && lib_clear_r.w == 0,
+              "the search's (x) empties it and shows every sound again");
+        sim(lib_search_r.x + 8, lib_search_r.y + 8, 1, 1, 0, 0);
+        tf_insert("sAw");
+        frame();
+        int found = lib_shown_count;
+        tf_key((SDL_Keysym){.sym = SDLK_ESCAPE});
+        frame();
+        check(found >= 1 && found < total && !lib_query[0] && lib_shown_count == total,
+              "Esc in the Library's search empties it instead of putting the old text back");
+        tf_end(1);
+        lib_query[0] = 0;
+        lib_scroll = 0;
+        check(P.nsamples == total, "searching the Library does not change the sounds in it");
+        new_project();
+        frame();
     }
 
     /* ---- saved and pinned sounds (in a folder of the test's own) */
@@ -7279,6 +7366,11 @@ int selftest(void)
         char out[1400];
         snprintf(out, sizeof out, "%s/%s.wav", tmpd, export_name);
         check(!export_open && file_exists(out), "Export writes to the chosen folder and name");
+        export_recent_n = 0;
+        for (int i = 0; i < 7; i++) { char rd[80]; snprintf(rd, sizeof rd, "%s/recent-%d", td, i); export_recent_add(rd); }
+        check(export_recent_n == EXPORT_RECENT_MAX && strstr(export_recent[0], "recent-6") &&
+                  !strstr(export_recent[0], "recent-1"),
+              "the export folder list keeps the last five folders, newest first");
         remove(out);
         snprintf(proj_path, sizeof proj_path, "%s", keep_proj);
     }
@@ -8771,13 +8863,13 @@ int selftest(void)
               "a single click still switches Create's Voice tab inline, with no window");
         frame();
 
-        /* Create > Generator: Presets and Tones are the body's own row */
+        /* Create > Generator: Ready sounds and Build a tone are the body's own row */
         for (int i = 0; i < 2; i++) {
             sounds_sub = 1;
             sounds_scroll = 0;
             frame();
             snprintf(msg, sizeof msg, "a double-click on Create > Generator's %s tab opens the Create window on it",
-                     i ? "Tones" : "Presets");
+                     i ? "Build a tone" : "Ready sounds");
             tab_pop_case(POP_SOUNDS, &sounds_sub, i ? 3 : 1, msg, L.pane_x + 12, create_tabs_bottom - 6, L.pane_w - 24,
                          2, i);
         }
@@ -8937,26 +9029,26 @@ int selftest(void)
         /* the menu still reaches the actions that moved or are new in it */
         menu_open = 1;
         frame();
-        int has_draw = 0, has_roll = 0, has_plugins = 0, has_export = 0, has_save = 0, has_console = 0;
-        int has_settings = 0, has_midi = 0, has_slice = 0, has_follow = 0, has_show = 0;
+        int has_draw = 0, has_export = 0, has_save = 0, has_midi = 0, has_slice = 0, has_follow = 0, has_show = 0;
+        int has_browse = 0, has_disk = 0, has_panels = 0;
         for (int i = 0; i < menu_nlabels; i++) {
             const char *l = menu_labels[i];
             has_draw |= strstr(l, "Draw your music") != NULL;
-            has_roll |= strstr(l, "Piano roll") != NULL;
-            has_plugins |= !strcmp(l, "Plugins");
             has_export |= strstr(l, "Export") != NULL;
             has_save |= !strcmp(l, "Save");
-            has_console |= strstr(l, "Mixing console") != NULL;
-            has_settings |= !strcmp(l, "Settings");
             has_midi |= strstr(l, "MIDI") != NULL;
             has_slice |= strstr(l, "Slice") != NULL;
             has_follow |= strstr(l, "Follow the playhead") != NULL;
             has_show |= strstr(l, "Full-screen show") != NULL;
+            has_browse |= strstr(l, "Open a project or example") != NULL;
+            has_disk |= strstr(l, "Open a file from disk") != NULL;
+            has_panels |= strstr(l, "Create") == l || strstr(l, "Inspector") == l;
         }
         check(menu_open && has_draw && has_export && has_save && has_midi && has_slice && has_follow && has_show,
               "the menu is grouped by task, and every action that moved is still in it");
-        check(!has_roll && !has_plugins && !has_console && !has_settings && menu_nlabels <= 22,
-              "and it stays short: what the top bar and the rail offer is not repeated in it");
+        check(has_browse && has_disk, "the two Open commands say what each opens: the browser or one file from disk");
+        check(has_panels, "the menu has a Panels section with the rail's pages");
+        check(menu_nlabels <= 40, "and it stays short enough to fit the window");
         lpress = 0;
         menu_open = 0;
         frame();
@@ -9550,9 +9642,14 @@ int selftest(void)
         int ns = P.nsamples;
         sim(synth_keep_r.x + synth_keep_r.w / 2, synth_keep_r.y + synth_keep_r.h / 2, 1, 0, 0, 0);
         sim(synth_keep_r.x + synth_keep_r.w / 2, synth_keep_r.y + synth_keep_r.h / 2, 0, 1, 0, 0);
-        sim(synth_keep_go_r.x + synth_keep_go_r.w / 2, synth_keep_go_r.y + synth_keep_go_r.h / 2, 1, 0, 0, 0);
-        sim(synth_keep_go_r.x + synth_keep_go_r.w / 2, synth_keep_go_r.y + synth_keep_go_r.h / 2, 0, 1, 0, 0);
-        check(P.nsamples == ns + 1 && P.samples[ns].synth, "Keep as a library sound renders the patch into the library");
+        int menu_n = dd.n;
+        int menu_words = menu_n == 3 && !strcmp(dd.items[0], "Save sound") && !strcmp(dd.items[1], "One note") &&
+                         !strcmp(dd.items[2], "A set of notes...");
+        SDL_Rect mi = dd_item(1);
+        sim(mi.x + mi.w / 2, mi.y + mi.h / 2, 1, 0, 0, 0);
+        sim(mi.x + mi.w / 2, mi.y + mi.h / 2, 0, 1, 0, 0);
+        check(menu_words && P.nsamples == ns + 1 && P.samples[ns].synth,
+              "one Save sound menu holds One note and A set of notes, and One note renders the patch");
 
         const char *stdir = getenv("TMPDIR") ? getenv("TMPDIR") : getenv("TEMP") ? getenv("TEMP") : "/tmp";
         char sfile[1100];
@@ -10074,6 +10171,28 @@ int selftest(void)
         new_project();
     }
 
+    /* I: the labelled Session / Timeline switch */
+    {
+        new_project();
+        session_view = 0;
+        frame();
+        int fits = session_view_r.w > 0 && session_view_r.h == 28 &&
+                   session_view_r.w >= text_w("View: Timeline") + 8 &&
+                   session_view_r.x >= L.left + 8 && session_view_r.x + session_view_r.w <= L.left + L.head - 32;
+        check(fits, "the timeline view is a labelled switch, sized like the header's controls");
+        int cx = session_view_r.x + session_view_r.w / 2, cy = session_view_r.y + session_view_r.h / 2;
+        sim(cx, cy, 1, 0, 0, 0);
+        sim(cx, cy, 0, 1, 0, 0);
+        check(session_view, "clicking the switch shows the session view");
+        frame();
+        check(session_view_r.w >= text_w("View: Session") + 8,
+              "and its Session label fits the same switch");
+        sim(cx, cy, 1, 0, 0, 0);
+        sim(cx, cy, 0, 1, 0, 0);
+        check(!session_view, "clicking it again returns to the timeline");
+        new_project();
+    }
+
     /* H: an empty project points at the examples, and cards carry an Open button */
     {
         new_project();
@@ -10086,6 +10205,36 @@ int selftest(void)
         check(have && browse_open && browse_tab == 2, "an empty project opens the Examples tab");
         frame();
         check(browse_open_r[0].w > 0, "example cards show a visible Open button");
+        /* Item 13: Another file... at the left, Close at the right edge, in every theme and size. */
+        {
+            int w0 = W, h0 = H, tc = theme_choice, bo = browse_open, lp = lpress, rp = rpress;
+            static const int SIZES[][2] = {{900, 560}, {1366, 768}, {1600, 900}};
+            int ok = 1;
+            for (int k = 0; k < THEME_COUNT; k++) {
+                theme_apply(k);
+                for (int z = 0; z < (int)(sizeof SIZES / sizeof SIZES[0]); z++) {
+                    W = SIZES[z][0];
+                    H = SIZES[z][1];
+                    browse_open = 1;
+                    browse_tab = 2;
+                    lpress = rpress = 0;
+                    browse_draw();
+                    ok &= browse_another_r.x == 20 && browse_another_r.y >= 0 &&
+                          browse_another_r.x + browse_another_r.w <= W - 20;
+                    ok &= browse_close_r.x + browse_close_r.w == W - 20 && browse_close_r.y >= 0;
+                    ok &= browse_another_r.x + browse_another_r.w <= browse_close_r.x &&
+                          browse_another_r.y + browse_another_r.h <= H && browse_close_r.y + browse_close_r.h <= H;
+                }
+            }
+            theme_choice = tc;
+            theme_apply(tc);
+            W = w0;
+            H = h0;
+            browse_open = bo;
+            lpress = lp;
+            rpress = rp;
+            check(ok, "the browser puts Another file... at the left and Close at the right edge at 900/1366/1600, in every theme");
+        }
         browse_open = 0;
     }
 
@@ -10103,6 +10252,9 @@ int selftest(void)
             sounds_pane();
             check(rects_in_pane(create_tab_r, 5, width) && rects_do_not_overlap(create_tab_r, 5),
                   "Create's tabs fit at 307/360 px");
+            SDL_Rect search[2] = {lib_search_r, lib_clear_r};
+            check(rects_in_pane(search, 2, width) && lib_search_r.y + lib_search_r.h <= lib_list_r.y,
+                  "the Library's search field fits above its list at 307/360 px");
             sounds_sub = 2;
             sounds_pane();
             check(rects_in_pane(sv_tune_r, TUNES, width) && rects_do_not_overlap(sv_tune_r, TUNES) &&
@@ -10129,6 +10281,14 @@ int selftest(void)
                                   settings_rate_r[3], settings_rate_r[4], settings_rate_r[5]};
             check(rects_in_pane(audio, 10, width) && rects_do_not_overlap(audio, 10),
                   "Settings > Audio controls fit at 307/360 px");
+            SDL_Rect rate_sec = section_rect("SAMPLE RATE"), out_sec = section_rect("OUTPUT");
+            check(rate_sec.w > 0 && out_sec.w > 0 && rate_sec.y < out_sec.y,
+                  "Settings > Audio puts its sample-rate section first on the page");
+            settings_sub = 4;
+            settings_pane();
+            SDL_Rect folders[2] = {settings_open_r, settings_recordings_r};
+            check(rects_in_pane(folders, 2, width) && rects_do_not_overlap(folders, 2),
+                  "Settings > About's folder buttons fit at 307/360 px");
         }
         L.pane_x = px;
         L.pane_w = pw;
@@ -10137,6 +10297,32 @@ int selftest(void)
         sounds_sub = sub;
         settings_sub = ss;
         new_project();
+    }
+
+    /* Item 10 guard: About's folder buttons name the real folders, and the self-test only checks
+     * the paths and the command a click would use. It never opens a folder (open_folder is a no-op
+     * while headless). */
+    {
+        char sf[900], rf[900], want[1300], cmd[1300], chosen[1300];
+        settings_folder(sf, sizeof sf);
+        snprintf(want, sizeof want, "%s", dirname_of(settings_file()));
+        check(strcmp(sf, want) == 0 && strstr(sf, "tinydaw") != NULL,
+              "Settings > About opens the folder that holds settings.conf");
+        recordings_folder(rf, sizeof rf);
+        char music[900];
+        user_dir("music", music, sizeof music);
+        snprintf(want, sizeof want, "%.899s/tinydaw/Recordings", music);
+        check(strcmp(rf, want) == 0 && strstr(rf, "/tinydaw/Recordings") != NULL,
+              "Settings > About opens Music/tinydaw/Recordings");
+        snprintf(chosen, sizeof chosen, "%.899s/My Songs/Bob's takes", test_home);
+        int made = folder_open_command(chosen, cmd, sizeof cmd);
+#ifndef _WIN32
+        check(made && !strncmp(cmd, "xdg-open ", 9) && strstr(cmd, "My Songs") != NULL &&
+                  strstr(cmd, "'\\''") != NULL,
+              "the folder-open command quotes the chosen path (spaces and apostrophes too)");
+#else
+        check(!made, "Windows opens a folder through ShellExecute, not a shell command");
+#endif
     }
 
     /* ---- SoundFont 2 and SFZ instruments */

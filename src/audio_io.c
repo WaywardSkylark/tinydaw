@@ -397,8 +397,7 @@ static int mic_save_one(int t)
     if (start < 0) { skip = -start; start = 0; }
     if (skip >= m->n) return -1;
     char dir[900], path[1200], stamp[32], name[96], err[300], base[96];
-    user_dir("music", dir, sizeof dir);
-    snprintf(dir + strlen(dir), sizeof dir - strlen(dir), "/tinydaw/Recordings");
+    recordings_folder(dir, sizeof dir);
     ensure_dir(dir);
     snprintf(base, sizeof base, "%.60s", proj_path[0] ? path_base(proj_path) : "untitled");
     char *dot = strrchr(base, '.');

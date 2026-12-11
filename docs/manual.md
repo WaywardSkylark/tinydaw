@@ -22,8 +22,12 @@ Everything tinydaw does, panel by panel. New here? Start with [Your first minute
 
 ## Your first minute
 
-1. **Hear an example:** ☰ > **Open...**, the **Examples** tab, then press **Space**. It opens as a copy,
-   so change anything.
+The ☰ menu's **Panels** section lists the rail pages; each item toggles that page and carries a tick
+when it is open. The Export dialog's **Recent** list holds the last five folders and skips missing ones.
+
+1. **Hear an example:** ☰ > **Open a project or example...**, the **Examples** tab, then press **Space**.
+   It opens as a copy, so change anything. **Open a file from disk...** is the other Open command: it
+   asks your system's file dialog for one `.tdaw` file anywhere.
 2. **Start your own:** ☰ > **New**. In **Create > Beats**, pick a **Style** and press
    **Put on timeline**.
 3. **Add chords:** in **Theory > Keys**, press **Place** next to a progression. The chords go on
@@ -36,7 +40,7 @@ Hold the mouse over anything to see what it does. Settings > **Keys** lists ever
 
 ## Finding your way around
 
-- **Top bar:** the ☰ menu (grouped by task: Project, Create, Song, View); undo and redo; **Save**
+- **Top bar:** the ☰ menu (grouped by task: Project, Create, Song, View, Panels); undo and redo; **Save**
   and **Export**; play and loop; **Roll** for the piano roll; tempo, time signature, Snap and the
   metronome (whose arrow also has tuning A4 and tempo changes); where you are in the song; and the
   master level.
@@ -161,7 +165,7 @@ key where they are.
 
 ## The session view
 
-**Session view** (top left, or **Tab**) swaps the timeline for a grid to jam with: scenes across,
+**View: Session** (the switch at the top left, or **Tab**) swaps the timeline for a grid to jam with: scenes across,
 tracks down the side (the same tracks, mixer, effects and macros). Each cell is a slot. Click a slot to
 launch it on the next bar: its track plays it round and round instead of the timeline. Click a scene's
 name to launch the whole row (an empty slot leaves its track as it is).
@@ -175,8 +179,8 @@ timeline share the music:
 - **Timeline only**: the timeline plays as written; launched slots wait (they stay launched for when
   you switch back). Good for comparing.
 
-Back in the timeline view you can always tell: the **Session** button shows how many tracks the session
-has, and each lane the session is playing says so ("Playing the session: Chorus"; "Stopped in the
+Back in the timeline view the switch says **View: Timeline**; hovering it tells you whether the session
+has tracks, and each lane the session is playing says so ("Playing the session: Chorus"; "Stopped in the
 session"; "Silent: the session plays alone").
 
 | To | Do this |
@@ -264,13 +268,13 @@ button on its Library tab is **Draw your music...** (F6): a melody or a new soun
 
 | Tab | What it makes |
 |---|---|
-| Library | The sounds you have: click to hear, drag onto a track, right-click to pin, save or edit |
-| Generator | **Presets**: the Generator's ready-made sounds. **Tones**: plain waves and simple drums |
+| Library | The sounds you have: search by name above the list, click to hear, drag onto a track, right-click to pin, save or edit |
+| Generator | **Ready sounds**: the Generator's ready-made sounds. **Build a tone**: plain waves and simple drums |
 | Voice | The Singer: words sung on a tune |
 | Beats | Drum beats in 30 styles |
 | Parts | A chord part, a bassline, a melody or drum fills, written from the chord track |
 
-**Create > Generator > Presets** (the Generator) is the quickest way to a sound, with no synth knowledge needed:
+**Create > Generator > Ready sounds** (the Generator) is the quickest way to a sound, with no synth knowledge needed:
 
 1. **What kind of music?** House, Techno, Hip-hop, Trap, Lo-fi, Drum & bass, Dubstep, Synthwave,
    Pop, R&B, Ambient or Chiptune (or Any).
@@ -322,7 +326,7 @@ The words are spoken by [eSpeak NG](https://github.com/espeak-ng/espeak-ng), a f
 program: the Windows download includes it, and on Linux it's the `espeak-ng` package. Sung lines are
 saved as words, notes and pitch curve, so they stay in a project (silent) where eSpeak NG is missing.
 
-**Create > Generator > Tones** builds a plain tone instead: choose sine, square, saw, triangle, noise, kick,
+For your own sounds, use the **Library** search. **Build a tone** builds a plain tone instead: choose sine, square, saw, triangle, noise, kick,
 snare or hat. Then set the note, length, volume and envelope (attack, release), and the tuning (A4,
 415–466 Hz). **Play** lets you hear it before adding it to the library.
 
@@ -338,9 +342,10 @@ The top strip names the track, shows its level and has the way in and out: **Pla
 Synth** (one undoable step) and, once it plays the Synth, **Use the library sound again** (back to the
 library sound or the plugin instrument the track had). It also has
 the Generator's presets by genre (picking one sets every knob), **Start plain** (a simple saw), a
-**Note** and a **Length**, and **Keep as a library sound**, which renders the current patch at that
-note and length into the library, as the Generator does. In a narrow dock **Keep** opens a small row
-for that note and length. **Simple / Full** switches between the five
+**Note** and a **Length**, and one **Save sound** menu. It holds **One note**, which renders the
+current patch at that note and length into the library as the Generator does; **A set of notes...**,
+the same offline range as Mixer > Track's **Keep as sounds**. **Simple / Full**
+switches between the five
 friendly controls (Brightness, Softness, Thickness, Grit, Wobble: 50% is the preset as designed) and
 the knobs; both edit the same sound, and the choice is remembered between runs.
 
@@ -391,7 +396,7 @@ canvas in a window of its own, with two modes:
   first track if none is selected), which then opens in the piano roll.
 - **Waveform:** left to right is the phase of one cycle, up and down is its height. The stroke becomes
   a 128-point cycle, played with the Generator's settings (the same pitch, length, envelope and
-  volume as Create > Generator > Presets) and added to the library for a pad or the instrument sound. The
+  volume as Create > Generator > Ready sounds) and added to the library for a pad or the instrument sound. The
   middle line is silence: draw above and below it. The cycle is saved with the song, so the sound
   survives reopening and a change of sample rate.
 
@@ -461,7 +466,8 @@ and isn't dropped; a single note, an interval or a five- or six-note scale works
 ## Mixing
 
 **Mixer** (or F3) has five pages, each one a job, with a line under the tabs saying what the open
-page is for:
+page is for. **+ Add effect** sits under the tabs on every page, so adding one is never behind the
+Track page: it adds to the edit target in the same way the Track page's rack does.
 
 | Page | What's there |
 |---|---|
@@ -542,8 +548,8 @@ installed: `~/.clap`, `~/.vst3`, `/usr/lib/clap` and `/usr/lib/vst3` on Linux; `
   the entry; the rest are hidden), and the instrument sound and pads play it by picking the nearest
   sampled note and pitching from it, so the plugin is not needed. A plugin's notes are kept as WAV
   files in Music/tinydaw/Sets; the Synth's are kept as recipes. Old builds open the first note (the
-  set line is unknown to them). The same **Keep as sounds** button is on the Synth-compatible Track
-  page for a track playing the built-in Synth.
+  set line is unknown to them). The Synth's **Save sound** menu has the same job as **A set of
+  notes...**, for a track playing the built-in Synth.
 - **Protected (Linux, CLAP and VST3):** a plugin's panel has a **Protected** switch. Off (the default)
   is the fast native path; on runs that instance in a child process of its own. The child has an
   audio thread that does only `process()` and a main thread for state, GUI, timers and idle work,
@@ -635,7 +641,9 @@ sounds exactly like what you hear, including the delay and reverb dying away aft
 
 ## Playing live: pads and MIDI
 
-**Pads** (or F2) has 16 pads. In its default bottom dock it keeps one compact toolbar above the
+**Pads** (or F2) has 16 pads, under **Play**; its other body is **Instrument sound** (the MIDI
+input's sound). The heading beside the settings is the selected pad's number and name, so the page
+does not repeat its own name. In its default bottom dock it keeps one compact toolbar above the
 4x4 grid: **Rec**, **Quantize**, **Preset** and **Load**, **Fill** and **Clear**, with the pad
 settings beside the grid when the dock is wide and below it (the page scrolls) when it is narrow.
 Drag library sounds onto the pads, press **Fill** from the library, or pick a **Preset** to fill all
@@ -699,14 +707,14 @@ Pads play through their track's effects.
 
 ## Saving and exporting
 
-**Finding a project.** **☰ > Open...** (Ctrl+O) shows your projects as cards: a picture of
+**Finding a project.** **☰ > Open a project or example...** (Ctrl+O) shows your projects as cards: a picture of
 the first 16 bars (each track's clips, the sections along the top), the tempo, key, length and track
 count, when it was last changed, and its tags. **Recent** has the ones you opened or saved lately,
 **My projects** everything in Music/tinydaw (and the folders in it), newest first, and **Examples** the
 example songs. Type to search names and tags, click a tag at the top to see only projects with it, and
 click a card to open it. **Tags** on a card adds words to find it by (lo-fi, demo, finished...); they're
-kept in the project file. **Another file...** opens one from anywhere with your system's dialog, and
-Its **Recent** tab lists the latest few, and **Examples** the example songs.
+kept in the project file. **Another file...** at the left opens one from anywhere with your system's
+dialog; **Close** at the right edge leaves the browser.
 
 Projects are small `.tdaw` files, saved in `Music/tinydaw` by default. They store how each sound was
 made rather than the audio, so they open at full quality at any sample rate. Imported audio files
@@ -815,9 +823,9 @@ about 2.65 MB and travels with the Windows zip; the songs need nothing installed
 - **Look:** Dark, Light, System (follows your desktop's dark/light setting), Windows XP, Frutiger
   Aero, Blender, Y2K (icy blue and silver, chrome bars, gel buttons), Technozen (white, matcha green, pale wood) or Classic (grey 3D buttons, a navy title bar); tooltips on or off; and the interface size (Automatic, or 100% to 200%, as far as
   the screen has room for).
-- **Audio:** output device; the microphone input, its gain, hearing yourself and the recording
-  offset; the project's sample rate (44.1 to 192 kHz) and master volume.
-- **Project:** the sample rate, master volume, **Clips follow tempo changes** (on by default), and
+- **Audio:** first the project's sample rate (44.1 to 192 kHz) and master volume, then the
+  output device, the microphone input and its gain, hearing yourself, and the recording offset.
+- **Project:** at the end of Settings > Audio, **Clips follow tempo changes** (on by default) and
   **Tuning**. Tuning starts at 12-TET (equal); the menu has built-in Just intonation, Pythagorean,
   quarter-comma meantone, 19-TET, 24-TET and 31-TET, plus **Load Scala file...** for a `.scl` and
   **Load keyboard mapping...** for a `.kbm`. A loaded scale is saved in the song (its parsed
@@ -831,7 +839,8 @@ about 2.65 MB and travels with the Windows zip; the songs need nothing installed
 - **Input:** MIDI input devices and controllers, MIDI input options (play pads or the instrument
   sound), **Send MIDI clock** (24 ppqn, off by default), and which stick bends pitch.
 - **Keys:** every shortcut.
-- **About:** the version, and where projects, pad bindings and autosaves are kept.
+- **About:** the version, where projects, pad bindings and autosaves are kept, and **Open settings
+  folder** / **Open recordings folder** buttons that show those two folders in your file manager.
 
 Your theme, interface size, output and input devices, metronome and pad bindings are remembered: in `~/.config/tinydaw/` on
 Linux and `%APPDATA%\tinydaw` on Windows.

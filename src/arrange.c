@@ -969,6 +969,13 @@ int parts_tab(int x, int y, int w)
     if (!P.nchords) {
         y = wrapped(x, y, w, "Parts are written from the chord track, and it's empty. Click the CHORDS strip to add "
                              "chords, or put a progression in with Theory > Keys > Place.", DIM) + 8;
+        SDL_Rect thb = {x, y, w, 28};
+        if (button(thb, "Open Theory > Chords", 0)) {
+            theory_tab = 2;
+            show_panel(RI_THEORY);
+        }
+        tip(thb, "Add chords to the chord track, then come back here");
+        y += 36;
     } else {
         char kn[40];
         key_name(kr, ks, kn, sizeof kn);

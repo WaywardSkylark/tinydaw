@@ -175,6 +175,22 @@ void panel_end(SDL_Rect pane, int *scroll, int content_h, int inside, int saved_
 
 /* ---- Sounds: the library, and making new sounds */
 
+SDL_Rect lib_search_r, lib_clear_r, lib_list_r;   /* for the self-test and for clicks */
+char lib_query[64];                               /* not saved: finding a sound lasts this run */
+int lib_shown_count, lib_total_count;
+
+/* Case-insensitive substring: search as you type, by sound name. */
+static int lib_match(const char *name)
+{
+    if (!lib_query[0]) return 1;
+    for (const char *n = name; *n; n++) {
+        const char *a = n, *q = lib_query;
+        while (*a && *q && tolower((unsigned char)*a) == tolower((unsigned char)*q)) a++, q++;
+        if (!*q) return 1;
+    }
+    return 0;
+}
+
 int sounds_scroll, sounds_content_h;
 
 /* Takes a sound out of the library, with every clip that plays it (or a pitched or reversed copy
@@ -695,24 +711,59 @@ void cm_draw(void)
 void library_list(int x, int y, int w, int bottom)
 {
     char buf[64];
-    memset(lib_rects, 0, (size_t)P.nsamples * sizeof lib_rects[0]);   /* only the rows drawn now can be hit */
+    lib_search_r = (SDL_Rect){x, y, w, 28};
+    lib_clear_r = (SDL_Rect){x + w - 26, y + 3, 20, 22};
+    int had_query = lib_query[0] != 0;
+    if (had_query) {                          /* the (x) is inside the field, so take its click first */
+        int hx = hit(lib_clear_r) && lpress;
+        if (hx) {
+            lib_query[0] = 0;
+            tf_end(1);
+            lpress = 0;
+        }
+    }
+    textfield(lib_search_r, lib_query, sizeof lib_query, 0, "search sounds by name");
+    tip(lib_search_r, "Type part of a name to find it; (x) or Esc clears the search");
+    if (had_query && lib_query[0]) {          /* the clear (x), under the mouse */
+        int hov = hit(lib_clear_r) && drag.kind == D_NONE;
+        fill(lib_clear_r, hov ? PANEL3 : PANEL2);
+        Col xc = hov ? TEXT : DIM;
+        for (int d = -1; d <= 1; d++) {
+            line(lib_clear_r.x + 6 + d, lib_clear_r.y + 5, lib_clear_r.x + 14 + d, lib_clear_r.y + lib_clear_r.h - 6, xc);
+            line(lib_clear_r.x + 14 + d, lib_clear_r.y + 5, lib_clear_r.x + 6 + d, lib_clear_r.y + lib_clear_r.h - 6, xc);
+        }
+    } else {
+        lib_clear_r = (SDL_Rect){0, 0, 0, 0};  /* nothing to clear: no target */
+    }
+    y += 28 + 8;
     static int vis[MAX_SAMPLES];              /* pitched/reversed copies made for clips are hidden */
-    int nvis = 0;
+    int nvis = 0, ntotal = 0;
     for (int pass = 0; pass < 2; pass++)         /* pinned sounds first */
         for (int i = 0; i < P.nsamples; i++)
             if ((!P.samples[i].pitched || P.samples[i].listed) && !P.samples[i].removed && !P.samples[i].hidden &&
-                (P.samples[i].pinned != 0) == (pass == 0))
-                vis[nvis++] = i;
-    snprintf(buf, sizeof buf, "%d sound%s", nvis, nvis == 1 ? "" : "s");
+                (P.samples[i].pinned != 0) == (pass == 0)) {
+                ntotal++;
+                if (lib_match(P.samples[i].name)) vis[nvis++] = i;
+            }
+    lib_shown_count = nvis;
+    lib_total_count = ntotal;
+    snprintf(buf, sizeof buf, "%d of %d sound%s", nvis, ntotal, ntotal == 1 ? "" : "s");
     text(x, y, buf, DIM);
     y += font_h + 10;
-    SDL_Rect list = {x, y, w, bottom - y - 2 * font_h - 20};
+    lib_list_r = (SDL_Rect){x, y, w, bottom - y - 2 * font_h - 20};
+    SDL_Rect list = lib_list_r;
     int item_h = 26, visible = list.h / item_h;
     if (visible < 1) visible = 1;
-    if (nvis == 0) {
+    memset(lib_rects, 0, (size_t)P.nsamples * sizeof lib_rects[0]);   /* only the rows drawn now can be hit */
+    if (ntotal == 0) {
         text(x, y + 4, "Nothing here yet. Make one under", DIM);
-        text(x, y + 4 + font_h + 2, "Synth or Voice, or drop audio files", DIM);
+        text(x, y + 4 + font_h + 2, "Generator or Voice, or drop audio files", DIM);
         text(x, y + 4 + 2 * (font_h + 2), "(wav, flac, ogg, mp3) on the window.", DIM);
+        return;
+    }
+    if (nvis == 0) {
+        text(x, y + 4, "No sound matches that name.", DIM);
+        text(x, y + 4 + font_h + 2, "Press Esc or click (x) to see them all.", DIM);
         return;
     }
     if (hit(list) && wheel_y && drag.kind == D_NONE) {
@@ -850,7 +901,7 @@ int new_sound(int x, int y, int w)
     return y + 2 * font_h + 10;
 }
 
-/* ---- Create > Generator > Presets (the Generator): genre presets on a small synth, shaped with five plain controls.
+/* ---- Create > Generator > Ready sounds (the Generator): genre presets on a small synth, shaped with five plain controls.
  * Made for people who've never used a synth: pick a style, pick what the sound is for, click a
  * sound to hear it, nudge it with words like "brighter" and "fatter", then keep it. */
 
@@ -1811,10 +1862,12 @@ void sounds_pane(void)
         sounds_sub = top == 0 ? 0 : top == 1 ? synth_last : top == 2 ? 2 : top == 3 ? 4 : 5;
         sounds_scroll = 0;
     }
-    if (top == 1) {                             /* Synth: the Generator's presets, or plain tones */
-        static const char *const SYN[] = {"Presets", "Tones"};
-        int s2 = sounds_sub == 3, w2 = s2;
-        y = subtabs_pop(RI_SOUNDS, x, y - 6, w, SYN, 2, &s2);
+    if (top == 1) {                             /* Generator: ready-made sounds, or a tone built from scratch */
+        static const char *const SYN[] = {"Ready sounds", "Build a tone"};
+        int s2 = sounds_sub == 3, w2 = s2, sy = y - 6;
+        y = subtabs_pop(RI_SOUNDS, x, sy, w, SYN, 2, &s2);
+        tip(subtab_rect(x, sy, w, 2, 0), "Ready sounds: pick one by style, hear it and shape it");
+        tip(subtab_rect(x, sy, w, 2, 1), "Build a tone: a plain wave or a simple drum, from scratch");
         if (s2 != w2) sounds_scroll = 0;
         sounds_sub = synth_last = s2 ? 3 : 1;
     }
@@ -1843,11 +1896,15 @@ void sounds_pane(void)
 /* ---- Settings */
 
 char audio_out[256];             /* output device name, "" = the system default */
+#define EXPORT_RECENT_MAX 5
+char export_recent[EXPORT_RECENT_MAX][900];
+int export_recent_n;
 int clips_follow_tempo = 1;      /* a program setting: keep clips on the grid when the map changes */
 
 int settings_scroll, settings_content_h;
 SDL_Rect settings_theme_r[THEME_COUNT], settings_size_r[6], settings_rate_r[6];
 SDL_Rect settings_gain_r, settings_monitor_r, settings_offset_r, settings_auto_r;
+SDL_Rect settings_open_r, settings_recordings_r;
 
 int settings_content(int x, int y, int w)
 {
@@ -1961,6 +2018,33 @@ int settings_content(int x, int y, int w)
         break;
     }
     case 1: {
+        if (section_begin(x, &y, w, "SAMPLE RATE")) {
+        text(x, y + 6, "Sample rate", DIM);
+        y += 28;
+        static const char *const RL[6] = {"44.1k", "48k", "88.2k", "96k", "176.4k", "192k"};
+        if (w < 420) {
+            int rw = (w - 8) / 3;
+            for (int i = 0; i < 6; i++) {
+                settings_rate_r[i] = (SDL_Rect){x + (i % 3) * (rw + 4), y + (i / 3) * 32, rw, 28};
+                if (button(settings_rate_r[i], RL[i], SR == PROJECT_RATES[i]) && SR != PROJECT_RATES[i])
+                    set_rate(PROJECT_RATES[i]);
+            }
+            y += 66;
+        } else {
+            int rw = (w - 5 * 4) / 6;
+            for (int i = 0; i < 6; i++) {
+                settings_rate_r[i] = (SDL_Rect){x + i * (rw + 4), y, rw, 28};
+                if (button(settings_rate_r[i], RL[i], SR == PROJECT_RATES[i]) && SR != PROJECT_RATES[i])
+                    set_rate(PROJECT_RATES[i]);
+            }
+            y += 36;
+        }
+        fnumber((SDL_Rect){x, y, w, 26}, "Master volume", &P.master, 0, 1.5, 0.004, "%.2f");
+        y += 36;
+        y = wrapped(x, y, w, "The rate is saved with the project; higher rates keep more detail but use more memory "
+                             "and processor.", DIM) + 8;
+        section_end(&y);
+        }
         if (section_begin(x, &y, w, "OUTPUT")) {
         {                                       /* the system default, or a particular device */
             static char names[DD_MAX][48];
@@ -2147,30 +2231,6 @@ int settings_content(int x, int y, int w)
                                       : "Clips follow tempo changes off: only the selected clips retime");
         }
         y += 36;
-        text(x, y + 6, "Sample rate", DIM);
-        y += 28;
-        static const char *const RL[6] = {"44.1k", "48k", "88.2k", "96k", "176.4k", "192k"};
-        if (w < 420) {
-            int rw = (w - 8) / 3;
-            for (int i = 0; i < 6; i++) {
-                settings_rate_r[i] = (SDL_Rect){x + (i % 3) * (rw + 4), y + (i / 3) * 32, rw, 28};
-                if (button(settings_rate_r[i], RL[i], SR == PROJECT_RATES[i]) && SR != PROJECT_RATES[i])
-                    set_rate(PROJECT_RATES[i]);
-            }
-            y += 66;
-        } else {
-            int rw = (w - 5 * 4) / 6;
-            for (int i = 0; i < 6; i++) {
-                settings_rate_r[i] = (SDL_Rect){x + i * (rw + 4), y, rw, 28};
-                if (button(settings_rate_r[i], RL[i], SR == PROJECT_RATES[i]) && SR != PROJECT_RATES[i])
-                    set_rate(PROJECT_RATES[i]);
-            }
-            y += 36;
-        }
-        fnumber((SDL_Rect){x, y, w, 26}, "Master volume", &P.master, 0, 1.5, 0.004, "%.2f");
-        y += 36;
-        y = wrapped(x, y, w, "The rate is saved with the project; higher rates keep more detail but use more memory "
-                             "and processor.", DIM) + 8;
         section_end(&y);
         }
         break;
@@ -2280,6 +2340,26 @@ int settings_content(int x, int y, int w)
         y += 6;
         section_end(&y);
         }
+        if (section_begin(x, &y, w, "OPEN FOLDERS")) {
+        char dir[900];
+        settings_folder(dir, sizeof dir);
+        settings_open_r = (SDL_Rect){x, y, w, 30};
+        if (button(settings_open_r, "Open settings folder", 0)) {
+            if (open_folder(dir)) status("Opening %s", dir);
+        }
+        tip(settings_open_r, "%s", dir);
+        y += 36;
+        recordings_folder(dir, sizeof dir);
+        settings_recordings_r = (SDL_Rect){x, y, w, 30};
+        if (button(settings_recordings_r, "Open recordings folder", 0)) {
+            if (open_folder(dir)) status("Opening %s", dir);
+        }
+        tip(settings_recordings_r, "%s", dir);
+        y += 38;
+        y = wrapped(x, y, w, "Settings and pad bindings are in the first; microphone takes are in the second.",
+                    DIM) + 8;
+        section_end(&y);
+        }
         if (section_begin(x, &y, w, "BUILT WITH")) {
         y = wrapped(x, y, w, "SDL2, SDL2_ttf, libsndfile, libsamplerate, ALSA (MIDI on Linux), DejaVu fonts.", DIM) + 8;
         text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, "github.com/.../tinydaw", TEXT);
@@ -2304,6 +2384,22 @@ void settings_pane(void)
 }
 
 /* ---- settings that belong to this computer (theme, output device), not to a project */
+
+void export_recent_add(const char *dir)
+{
+    if (!dir || !dir[0]) return;
+    int w = 0;
+    for (int i = 0; i < export_recent_n; i++)
+        if (strcmp(export_recent[i], dir)) {
+            if (w != i) snprintf(export_recent[w], sizeof export_recent[w], "%.899s", export_recent[i]);
+            w++;
+        }
+    int n = w < EXPORT_RECENT_MAX - 1 ? w : EXPORT_RECENT_MAX - 1;
+    memmove(export_recent[1], export_recent[0], (size_t)n * sizeof export_recent[0]);
+    snprintf(export_recent[0], sizeof export_recent[0], "%.899s", dir);
+    export_recent_n = n + 1;
+    settings_save();
+}
 
 const char *settings_file(void)
 {
@@ -2331,6 +2427,8 @@ void settings_save(void)
     fprintf(f, "metronome %d %d %d %d %d %d %.3f\n", MET.on, MET.sound, MET.sub, MET.accent, MET.countin,
             MET.countin_rec_only, MET.volume);
     fprintf(f, "show %d %d %.0f\n", show_scene, show_cycle, show_each);
+    for (int i = 0; i < export_recent_n && i < EXPORT_RECENT_MAX; i++)
+        fprintf(f, "exportdir %s\n", export_recent[i]);
     {                                               /* the dock workspace, with its own ver */
         char wsbuf[2048];
         ws_format(&ws, wsbuf, sizeof wsbuf);
@@ -2362,6 +2460,10 @@ void settings_load(void)
         else if (sscanf(line_, "monitor %d", &v) == 1) monitor_on = v != 0;
         else if (sscanf(line_, "rec_offset %lf", &rec_offset_ms) == 1) rec_offset_ms = rec_offset_ms > 500 ? 500 : rec_offset_ms;
         else if (!strncmp(line_, "audio_output ", 13)) snprintf(audio_out, sizeof audio_out, "%.255s", line_ + 13);
+        else if (!strncmp(line_, "exportdir ", 10)) {
+            if (line_[10] && export_recent_n < EXPORT_RECENT_MAX)
+                snprintf(export_recent[export_recent_n++], sizeof export_recent[0], "%.899s", line_ + 10);
+        }
         else if (sscanf(line_, "panel %d", &v) == 1 && v >= 0 && v < RI_COUNT) last_panel = v;
         else if (sscanf(line_, "workspace_lock %d", &v) == 1) ws_locked(v != 0);
         else if (!strncmp(line_, "workspace_preset ", 17)) wsp_settings_read(line_);

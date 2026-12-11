@@ -47,7 +47,6 @@ static int test_setenv(const char *k, const char *v)
 
 /* Protected opens are asynchronous: the UI keeps running while the host starts.  Tests wait for
  * the published result the same way the interface does. */
-#ifndef _WIN32
 static void wait_protected_ready(PlugInst *pi)
 {
     for (int k = 0; pi && plug_starting(pi) && k < 600; k++) {
@@ -56,9 +55,6 @@ static void wait_protected_ready(PlugInst *pi)
         SDL_Delay(10);
     }
 }
-#else
-static void wait_protected_ready(PlugInst *pi) { (void)pi; }
-#endif
 
 #ifndef _WIN32
 typedef struct {
@@ -7928,11 +7924,16 @@ int selftest(void)
         wait_protected_ready(g);
         int w = 0, hh = 0;
         if (g) plug_gui_open(g, 0, &w, &hh);
+#ifndef _WIN32
         for (int k = 0; g && k < 300 && !plug_crashed(g); k++) {
             plug_idle();
             SDL_Delay(10);
         }
         check(g && plug_crashed(g), "a crash while opening the window is caught");
+#else
+        check(g && !plug_crashed(g) && !plug_has_gui(g),
+              "a protected plugin with no Windows window reports that cleanly");
+#endif
         if (g) plug_close(g);
 
         new_project();

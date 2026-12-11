@@ -46,7 +46,7 @@ void theme_apply(int kind)       /* THEME_DARK, THEME_LIGHT (1 also means light)
 {
     if (kind == 1) kind = THEME_LIGHT;
     theme_kind = kind;
-    theme_light = kind == THEME_LIGHT || kind == THEME_XP || kind == THEME_AERO;
+    theme_light = kind == THEME_LIGHT || kind == THEME_XP || kind == THEME_AERO || kind == THEME_CLASSIC;
     DARK = rgb(20, 20, 22);
     memset(&ST, 0, sizeof ST);
     switch (kind) {
@@ -114,6 +114,36 @@ void theme_apply(int kind)       /* THEME_DARK, THEME_LIGHT (1 also means light)
         ST.bar_text = rgb(3, 5, 13), ST.bar_dim = rgb(16, 40, 64);
         ST.rail_top = rgb(10, 27, 46), ST.rail_bot = rgb(6, 16, 30);
         ST.rail_text = rgb(223, 251, 255), ST.rail_dim = rgb(125, 159, 176), ST.rail_on = rgb(16, 52, 74);
+        break;
+    case THEME_TECHNOZEN:               /* matte charcoal, warm paper text, one moss accent, a vermilion playhead */
+        BG = rgb(17, 19, 21); PANEL = rgb(23, 25, 27); PANEL2 = rgb(30, 33, 35); PANEL3 = rgb(40, 44, 46);
+        LINE = rgb(44, 48, 50); TEXT = rgb(230, 226, 216); DIM = rgb(128, 128, 118);
+        ACCENT = rgb(143, 165, 138); HEAD = rgb(200, 85, 61);
+        ST.shaped = 1, ST.radius = 2;
+        ST.btn_top = ST.btn_bot = rgb(30, 33, 35), ST.btn_border = rgb(48, 53, 55);
+        ST.hover_top = ST.hover_bot = rgb(38, 42, 44), ST.hover_border = rgb(100, 116, 96);
+        ST.on_top = ST.on_bot = rgb(143, 165, 138), ST.on_border = rgb(143, 165, 138);
+        ST.on_text = rgb(13, 15, 16), ST.btn_text = rgb(230, 226, 216);
+        ST.field_bg = rgb(13, 15, 16), ST.field_border = rgb(48, 53, 55), ST.field_radius = 2;
+        ST.bar_top = ST.bar_bot = ST.bar_hi = rgb(13, 15, 16);
+        ST.bar_text = rgb(230, 226, 216), ST.bar_dim = rgb(108, 111, 105);
+        ST.rail_top = ST.rail_bot = rgb(17, 19, 21);
+        ST.rail_text = rgb(230, 226, 216), ST.rail_dim = rgb(108, 111, 105), ST.rail_on = rgb(34, 38, 40);
+        break;
+    case THEME_CLASSIC:                 /* 90s desktop: grey 3D bevels, white fields, a navy title bar */
+        BG = rgb(255, 255, 255); PANEL = rgb(192, 192, 192); PANEL2 = rgb(212, 208, 200); PANEL3 = rgb(224, 224, 224);
+        LINE = rgb(128, 128, 128); TEXT = rgb(0, 0, 0); DIM = rgb(64, 64, 64);
+        ACCENT = rgb(0, 0, 128); HEAD = rgb(255, 0, 0);
+        ST.shaped = 1, ST.bevel = 1;
+        ST.btn_top = ST.btn_bot = rgb(192, 192, 192), ST.btn_border = rgb(0, 0, 0);
+        ST.hover_top = ST.hover_bot = rgb(192, 192, 192), ST.hover_border = rgb(0, 0, 0);
+        ST.on_top = ST.on_bot = rgb(224, 224, 224), ST.on_border = rgb(0, 0, 0);
+        ST.on_text = rgb(0, 0, 0), ST.btn_text = rgb(0, 0, 0);
+        ST.field_bg = rgb(255, 255, 255), ST.field_border = rgb(128, 128, 128);
+        ST.bar_top = rgb(0, 0, 128), ST.bar_bot = rgb(16, 132, 208), ST.bar_hi = rgb(16, 132, 208);
+        ST.bar_text = rgb(255, 255, 255), ST.bar_dim = rgb(192, 192, 192);
+        ST.rail_top = ST.rail_bot = rgb(192, 192, 192);
+        ST.rail_text = rgb(0, 0, 0), ST.rail_dim = rgb(64, 64, 64), ST.rail_on = rgb(224, 224, 224);
         break;
     default:
         BG = rgb(22, 23, 27); PANEL = rgb(31, 33, 39); PANEL2 = rgb(41, 44, 52); PANEL3 = rgb(54, 58, 68);
@@ -223,6 +253,18 @@ void shape_outline(SDL_Rect r, Col c, int radius)
     }
 }
 
+/* Classic's 3D edge: light top-left and dark bottom-right when raised, the other way round when sunken */
+static void bevel(SDL_Rect r, int raised)
+{
+    Col o1 = raised ? rgb(255, 255, 255) : rgb(128, 128, 128), o2 = raised ? rgb(0, 0, 0) : rgb(255, 255, 255);
+    Col i1 = raised ? rgb(223, 223, 223) : rgb(0, 0, 0), i2 = raised ? rgb(128, 128, 128) : rgb(223, 223, 223);
+    int x0 = r.x, y0 = r.y, x1 = r.x + r.w - 1, y1 = r.y + r.h - 1;
+    line(x0, y0, x1 - 1, y0, o1), line(x0, y0, x0, y1 - 1, o1);
+    line(x0, y1, x1, y1, o2), line(x1, y0, x1, y1, o2);
+    line(x0 + 1, y0 + 1, x1 - 2, y0 + 1, i1), line(x0 + 1, y0 + 1, x0 + 1, y1 - 2, i1);
+    line(x0 + 1, y1 - 1, x1 - 1, y1 - 1, i2), line(x1 - 1, y0 + 1, x1 - 1, y1 - 1, i2);
+}
+
 /* the theme's button: 0 normal, 1 hover, 2 on, 3 disabled */
 void style_box(SDL_Rect r, int state)
 {
@@ -244,6 +286,11 @@ void style_box(SDL_Rect r, int state)
         bot = mix_col(ST.btn_bot, PANEL, 0.6f);
         bd = mix_col(ST.btn_border, PANEL, 0.6f);
     }
+    if (ST.bevel) {                              /* raised, or sunken when on */
+        fill(r, state == 3 ? PANEL : top);
+        bevel(r, state != 2);
+        return;
+    }
     shape_fill(r, top, bot, ST.radius, ST.gloss == 2);
     shape_outline(r, bd, ST.radius);
     if (state == 1 && theme_kind == THEME_XP)    /* Luna's orange hover glow, inside the border */
@@ -258,6 +305,11 @@ void field_box(SDL_Rect r, int hov, int active)
     if (!ST.shaped) {
         fill(r, active || hov ? PANEL3 : PANEL2);
         outline(r, active ? ACCENT : LINE);
+        return;
+    }
+    if (ST.bevel) {
+        fill(r, ST.field_bg);
+        bevel(r, 0);
         return;
     }
     shape_fill(r, ST.field_bg, ST.field_bg, ST.field_radius, 0);

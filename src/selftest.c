@@ -1566,10 +1566,10 @@ int selftest(void)
         theme_apply(0);
         check(BG.r == bg_dark.r, "and the dark theme comes back exactly");
         int shaped_ok = 1;
-        for (int k = THEME_XP; k <= THEME_Y2K; k++) {     /* each shaped theme draws a whole frame */
+        for (int k = THEME_XP; k < THEME_COUNT; k++) {     /* each shaped theme draws a whole frame */
             theme_apply(k);
             frame();
-            shaped_ok &= ST.shaped && theme_kind == k && (theme_light == (k == THEME_XP || k == THEME_AERO));
+            shaped_ok &= ST.shaped && theme_kind == k && (theme_light == (k == THEME_XP || k == THEME_AERO || k == THEME_CLASSIC));
         }
         check(shaped_ok, "Windows XP, Frutiger Aero, Blender and Y2K Cyber themes each draw a frame in their own style");
         theme_apply(0);

@@ -42,7 +42,7 @@ typedef struct {
 /* ---------------------------------------------------------------- colours */
 
 typedef struct { Uint8 r, g, b, a; } Col;
-enum { THEME_DARK, THEME_LIGHT, THEME_SYSTEM, THEME_XP, THEME_AERO, THEME_BLENDER, THEME_Y2K, THEME_COUNT };
+enum { THEME_DARK, THEME_LIGHT, THEME_SYSTEM, THEME_XP, THEME_AERO, THEME_BLENDER, THEME_Y2K, THEME_TECHNOZEN, THEME_CLASSIC, THEME_COUNT };
 typedef struct {
     int radius, gloss;                  
     Col btn_top, btn_bot, btn_border, hover_top, hover_bot, hover_border;
@@ -52,6 +52,7 @@ typedef struct {
     Col bar_top, bar_bot, bar_text, bar_dim, bar_hi;
     Col rail_top, rail_bot, rail_text, rail_dim, rail_on;
     int bar_gloss, bubbles, shaped;
+    int bevel;                          /* Classic: raised 3D buttons, sunken fields and "on" */
 } T_ST;
 /* ---------------------------------------------------------------- text */
 

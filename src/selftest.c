@@ -7716,6 +7716,26 @@ int selftest(void)
         check(!mixer_plugin(MX, ref), "a new song closes the old one's plugins");
     }
 
+    /* ---- Audio device loss: stopped and export are not losses; no attempt is made for them. ---- */
+    {
+        int was_headless = headless, was_playing = P.playing, was_export = export_pending;
+        int before = audio_reopen_attempts;
+        headless = 0;
+        P.playing = 0;
+        export_pending = 0;
+        audio_output_lost();
+        int stopped_ok = audio_reopen_attempts == before;
+        P.playing = 1;
+        export_pending = 1;
+        audio_output_lost();
+        int export_ok = audio_reopen_attempts == before;
+        export_pending = 0;
+        P.playing = was_playing;
+        headless = was_headless;
+        export_pending = was_export;
+        check(stopped_ok && export_ok, "a stopped transport or an export does not reopen a lost audio device");
+    }
+
     /* ---- Plugins: crash-protected CLAP instances (the bridge fixtures) */
     if (!plug_protected_supported()) {
         printf("  skip  protected-plugin tests: this build has no protected host (Linux only)\n");

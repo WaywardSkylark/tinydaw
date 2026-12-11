@@ -4,7 +4,7 @@ title Pop: Paper Planes
 rate 48000
 bpm 118
 a4 440
-master 0.949999988
+master 0.866410315
 loop 1 1171525 1952542
 playhead 0
 instrument 4 60 3
@@ -16,21 +16,21 @@ trackdyn 1 0 -18 3 10 120 0
 track 0.649999976 0 0 Drums
 trackfx 0 0 1200 0.200000003 0 0 1 0 0 0.200000003 0
 trackdyn 1 0 -18 3 10 120 0
-track 0.699999988 0 0 Bass
+track 1.14841282 0 0 Bass
 tracksynth 36 1 0.8 440 0.5 0.5 0.5 0.5 0.5
 trackpatch wave=3 wave2=2 filter=1 mix2=0.3 cutoff=500 attack=0.02 decay=0.5 sustain=0.7 release=0.2
 trackfx 0 1 1200 0.200000003 0 0 0 0 0 0 0.5
 trackdyn 1 0 -18 3 10 120 0
-track 0.600000024 0 0 Piano
+track 0.419905186 0 0 Piano
 tracksf 1 0 0 sounds/tinydaw.sf2
 trackfx -0.150000006 0 1200 0.200000003 -2 0 1 0 0 0.300000012 0
 trackdyn 1 0 -18 3 10 120 0
-track 0.449999988 0 0 Pluck
+track 0.800225735 0 0 Pluck
 tracksynth 72 1 0.8 440 0.5 0.5 0.5 0.5 0.5
 trackpatch wave=2 filter=1 semi2=12 mix2=0.3 cutoff=2000 fenv=2 fdecay=0.1 attack=0.001 decay=0.3 release=0.2 lfo1_target=5 lfo1_shape=0 lfo1_sync=0 lfo1_div=0 lfo1_retrig=0 lfo1_rate=0.25 lfo1_depth=0.35 lfo1_fade=1
 trackfx 0.300000012 0 1200 0.200000003 0 0 0 0 0.400000006 0.25 0.300000012
 trackdyn 1 0 -18 3 10 120 0
-track 0.449999988 0 0 Supersaw
+track 0.485526025 0 0 Supersaw
 tracksynth 60 2 0.8 440 0.5 0.5 0.5 0.5 0.5
 trackpatch voices=7 filter=1 detune=25 width=1 cutoff=6000 attack=0.01 decay=0.2 sustain=0.8 release=0.4 lfo1_target=2 lfo1_shape=0 lfo1_sync=0 lfo1_div=0 lfo1_retrig=0 lfo1_rate=0.12 lfo1_depth=450 lfo1_fade=1.5
 trackfx 0 1 6000 0.200000003 0 0 0 0 0 0.400000006 0.600000024

@@ -4,7 +4,7 @@ title Chiptune: Pixel Quest
 rate 48000
 bpm 150
 a4 440
-master 0.730000019
+master 0.586574078
 change 20 170 3 4
 change 36 150 4 4
 loop 1 1536000 1942588
@@ -12,17 +12,17 @@ playhead 0
 instrument 0 72 0
 fx 4 0.300000012 0.600000024 0.5 1 0.400000006 0.5 0.5 -1 180 2
 dynamics 1 -16 2 10 150 3 1 -2.5
-track 0.600000024 0 0 Lead
+track 1.23069727 0 0 Lead
 tracksynth 72 1 0.8 440 0.5 0.5 0.5 0.5 0.5
 trackpatch wave=1 vibrato=20 lfo_hz=6 decay=0.1 sustain=0.8 release=0.05 crush=0.5 lfo1_target=1 lfo1_shape=0 lfo1_sync=0 lfo1_div=0 lfo1_retrig=1 lfo1_rate=5.5 lfo1_depth=0.08 lfo1_fade=1
 trackfx 0.100000001 0 1200 0.200000003 0 0 0 0 0.200000003 0 0
 trackdyn 1 0 -18 3 10 120 0
-track 0.449999988 0 0 Arp
+track 0.973223329 0 0 Arp
 tracksynth 72 1 0.6 440 0.7 0.2 0.3 0.4 0.5
 trackpatch wave=1 vibrato=20 lfo_hz=6 decay=0.1 sustain=0.8 release=0.05 crush=0.5
 trackfx -0.300000012 0 1200 0.200000003 0 0 0 0 0 0 0
 trackdyn 1 0 -18 3 10 120 0
-track 0.649999976 0 0 Bass
+track 0.972553194 0 0 Bass
 tracksynth 36 1 0.8 440 0.5 0.5 0.5 0.5 0.5
 trackpatch wave=1 pw=0.25 decay=0.2 sustain=0.6 release=0.03 crush=0.5
 trackfx 0 0 1200 0.200000003 0 0 0 0 0 0 0

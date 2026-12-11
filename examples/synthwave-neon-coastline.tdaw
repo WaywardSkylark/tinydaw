@@ -4,7 +4,7 @@ title Synthwave: Neon Coastline
 rate 48000
 bpm 100
 a4 440
-master 0.800000012
+master 0.818634391
 loop 1 1382400 2304000
 playhead 0
 instrument 6 69 5
@@ -16,12 +16,12 @@ trackdyn 1 0 -18 3 10 120 0
 track 0.699999988 0 0 Drums
 trackfx 0 0 1200 0.200000003 0 1 1 0 0 0.349999994 0
 trackdyn 1 0 -18 3 10 120 0
-track 0.699999988 0 0 Bass
+track 1.5 0 0 Bass
 tracksynth 36 1 0.8 440 0.5 0.5 0.5 0.5 0.5
 trackpatch filter=1 sub=0.4 cutoff=700 reso=0.35 fenv=1.5 fdecay=0.1 attack=0.002 decay=0.2 sustain=0.4 release=0.06 lfo1_target=2 lfo1_shape=1 lfo1_sync=1 lfo1_div=1 lfo1_retrig=1 lfo1_rate=0 lfo1_depth=700 lfo1_fade=0
 trackfx 0 1 1400 0.200000003 0 0 0 0.150000006 0 0 0.699999988
 trackdyn 1 0 -18 3 10 120 0
-track 0.5 0 0 Arp
+track 0.460224777 0 0 Arp
 tracksynth 60 1 0.8 440 0.5 0.5 0.5 0.5 0.5
 trackpatch wave=1 voices=2 filter=1 detune=6 width=0.5 pw=0.4 cutoff=900 reso=0.4 fenv=3 fdecay=0.15 attack=0.001 decay=0.25 release=0.15 lfo1_target=5 lfo1_shape=0 lfo1_sync=0 lfo1_div=0 lfo1_retrig=0 lfo1_rate=0.2 lfo1_depth=0.5 lfo1_fade=1.5
 trackfx -0.25 0 1200 0.200000003 0 0 0 0 0.449999988 0.25 0.400000006
@@ -29,7 +29,7 @@ trackdyn 1 0 -18 3 10 120 0
 track 0.5 0 0 Pad
 trackfx 0.200000003 1 2500 0.200000003 0 0 0 0 0 0.5 0.600000024
 trackdyn 1 0 -18 3 10 120 0
-track 0.550000012 0 0 Lead
+track 0.863699555 0 0 Lead
 tracksynth 72 1.5 0.8 440 0.5 0.5 0.5 0.5 0.5
 trackpatch wave2=1 voices=2 filter=1 semi2=12 mix2=0.3 detune=8 width=0.4 vibrato=15 lfo_hz=5.5 cutoff=3400 reso=0.2 attack=0.01 decay=0.3 sustain=0.7 release=0.4 lfo1_target=1 lfo1_shape=0 lfo1_sync=0 lfo1_div=0 lfo1_retrig=1 lfo1_rate=5.2 lfo1_depth=0.18 lfo1_fade=1.2
 trackfx 0.100000001 0 1200 0.200000003 0 0 0 0 0.349999994 0.349999994 0

@@ -4,7 +4,7 @@ title Afrobeats: Golden Hour
 rate 48000
 bpm 104
 a4 440
-master 0.800000012
+master 0.790842474
 loop 1 1329231 2215385
 playhead 0
 instrument -1 60 0
@@ -13,14 +13,14 @@ dynamics 1 -18 2.5 15 180 3 1 -2.5
 track 0.75 0 0 Drums
 trackfx 0 0 1200 0.200000003 1 0 1 0 0 0.150000006 0
 trackdyn 1 0 -18 3 10 120 0
-track 0.699999988 0 0 Log drum
+track 0.537771821 0 0 Log drum
 tracksf 2 0 0 sounds/Bass.sfz
 trackfx 0 0 1200 0.200000003 2 1 -2 0.150000006 0 0 0
 trackdyn 1 0 -18 3 10 120 0
 track 0.449999988 0 0 Plucks
 trackfx -0.25 0 1200 0.200000003 0 0 0 0 0.300000012 0.300000012 0
 trackdyn 1 0 -18 3 10 120 0
-track 0.400000006 0 0 Keys
+track 0.292792529 0 0 Keys
 tracksf 1 0 0 sounds/tinydaw.sf2
 trackfx 0.200000003 0 1200 0.200000003 0 0 0 0 0 0.400000006 0
 trackdyn 1 0 -18 3 10 120 0

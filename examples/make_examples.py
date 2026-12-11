@@ -2164,6 +2164,10 @@ def remap_19tet(path, tracks=("Bells", "Pad", "Lead")):
 
 if __name__ == "__main__":
     make_instruments()
+    import json
+    # balance.json: level trims measured from exported stems, so each track sits where it did in the
+    # mixes before the instruments were swapped (tools aren't ears: the numbers are kept, not folded in)
+    BALANCE = json.load(open(os.path.join(HERE, "balance.json"))) if os.path.exists(os.path.join(HERE, "balance.json")) else {}
     import subprocess
     import tempfile
     tinydaw = os.path.join(ROOT, "tinydaw.exe" if os.name == "nt" else "tinydaw")
@@ -2179,6 +2183,10 @@ if __name__ == "__main__":
                        ("ambient-slow-tide", ambient()), ("disco-mirror-ball", disco()),
                        ("afrobeats-golden-hour", afrobeats())):
         path = os.path.join(HERE, name + ".tdaw")
+        trim = BALANCE.get(name, {})                # the measured balance: dB per track, and the master
+        for tr in song.tracks:
+            tr["vol"] = min(1.5, tr["vol"] * 10 ** (trim.get("tracks", {}).get(tr["name"], 0.0) / 20))
+        song.master *= 10 ** (trim.get("master", 0.0) / 20)
         song.write(path)
         # tinydaw writes the parts and fills from the chord track, and a session scene for each section
         r = subprocess.run([tinydaw, path] + song.cli + ["--scenes", "--save", path], capture_output=True, text=True, env=env)

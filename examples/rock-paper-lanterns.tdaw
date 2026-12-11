@@ -4,7 +4,7 @@ title Rock: Paper Lanterns
 rate 48000
 bpm 140
 a4 440
-master 0.660000026
+master 0.860090077
 loop 1 987429 1645714
 playhead 0
 instrument 6 64 4
@@ -13,21 +13,21 @@ dynamics 1 -18 2.5 15 180 3 1 -5
 track 0.850000024 0 0 Drums
 trackfx 0 0 1200 0.200000003 1 0 1 0 0 0.150000006 0
 trackdyn 1 0 -18 3 10 120 0
-track 0.699999988 0 0 Bass
+track 0.924906969 0 0 Bass
 tracksf 2 0 0 sounds/Bass.sfz
 trackfx 0 1 1600 0.200000003 0 0 0 0.200000003 0 0 0
 trackdyn 1 0 -18 3 10 120 0
-track 0.5 0 0 Guitar L
+track 0.734463155 0 0 Guitar L
 tracksynth 52 2.2 0.75 440 0.5 0.5 0.5 0.5 0.5
 trackpatch wave2=1 voices=2 filter=1 mix2=0.55 detune=9 cutoff=2600 reso=0.2 fenv=0.6 fdecay=0.25 attack=0.003 decay=0.35 sustain=0.75 release=0.12 drive=0.95 lfo1_target=2 lfo1_shape=0 lfo1_sync=1 lfo1_div=2 lfo1_retrig=1 lfo1_rate=0 lfo1_depth=350 lfo1_fade=0
 trackfx -0.600000024 0 1200 0.200000003 -2 1 0 0 0 0 0
 trackdyn 1 0 -18 3 10 120 0
-track 0.5 0 0 Guitar R
+track 0.625129521 0 0 Guitar R
 tracksynth 52 2.2 0.75 440 0.5 0.5 0.5 0.5 0.5
 trackpatch wave2=1 voices=2 filter=1 mix2=0.55 detune=9 cutoff=2600 reso=0.2 fenv=0.6 fdecay=0.25 attack=0.003 decay=0.35 sustain=0.75 release=0.12 drive=0.95
 trackfx 0.600000024 0 1200 0.200000003 -2 1 0 0 0 0 0
 trackdyn 1 0 -18 3 10 120 0
-track 0.5 0 0 Lead guitar
+track 0.570781648 0 0 Lead guitar
 tracksynth 64 2.2 0.75 440 0.5 0.5 0.5 0.5 0.5
 trackpatch wave2=1 voices=1 filter=1 mix2=0.4 detune=9 vibrato=22 lfo_hz=5.5 cutoff=3400 reso=0.2 fenv=0.6 fdecay=0.25 attack=0.003 decay=0.35 sustain=0.85 release=0.12 drive=0.95 lfo1_target=1 lfo1_shape=0 lfo1_sync=0 lfo1_div=0 lfo1_retrig=1 lfo1_rate=5.4 lfo1_depth=0.22 lfo1_fade=1
 trackfx 0.100000001 0 1200 0.200000003 0 0 0 0 0.25 0.300000012 0

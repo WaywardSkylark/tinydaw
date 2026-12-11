@@ -1,0 +1,121 @@
+{
+ "afrobeats-golden-hour": {
+  "master": -0.1,
+  "tracks": {
+   "Keys": -2.71,
+   "Log drum": -2.29
+  }
+ },
+ "ambient-slow-tide": {
+  "master": -0.7,
+  "tracks": {
+   "Bells": -1.34,
+   "Pad": 1.73
+  }
+ },
+ "breakcore-static-bloom": {
+  "master": 2.9,
+  "tracks": {
+   "Bell": -0.96,
+   "Reese": 3.17
+  }
+ },
+ "chiptune-pixel-quest": {
+  "master": -1.9,
+  "tracks": {
+   "Arp": 6.7,
+   "Bass": 3.5,
+   "Lead": 6.24
+  }
+ },
+ "disco-mirror-ball": {
+  "master": -0.9,
+  "tracks": {
+   "Bass": 1.96,
+   "Stabs": -7.99
+  }
+ },
+ "dnb-night-bus": {
+  "master": 2.4,
+  "tracks": {
+   "Bells": -1.46,
+   "Reese": 3.46,
+   "Sub": -1.06
+  }
+ },
+ "experimental-tidal-clockwork": {
+  "master": -0.6,
+  "tracks": {
+   "Pad": -1.36
+  }
+ },
+ "hiphop-rooftop-static": {
+  "master": -0.2,
+  "tracks": {
+   "Bass": -1.87,
+   "Keys": -1.92
+  }
+ },
+ "house-late-train": {
+  "master": 0.5,
+  "tracks": {
+   "Bass": 2.8,
+   "Pluck": 5.24,
+   "Stabs": 4.73
+  }
+ },
+ "jazz-blue-lamp": {
+  "master": -0.3,
+  "tracks": {
+   "Bass": -1.81,
+   "Keys": -3.09
+  }
+ },
+ "lofi-window-rain": {
+  "master": 0.2,
+  "tracks": {
+   "Bass": -2.25,
+   "Keys": -0.88
+  }
+ },
+ "pop-paper-planes": {
+  "master": -0.8,
+  "tracks": {
+   "Bass": 4.3,
+   "Piano": -3.1,
+   "Pluck": 5.0,
+   "Supersaw": 0.66
+  }
+ },
+ "rock-paper-lanterns": {
+  "master": 2.3,
+  "tracks": {
+   "Bass": 2.42,
+   "Guitar L": 3.34,
+   "Guitar R": 1.94,
+   "Lead guitar": 1.15
+  }
+ },
+ "synthwave-neon-coastline": {
+  "master": 0.2,
+  "tracks": {
+   "Arp": -0.72,
+   "Bass": 12,
+   "Lead": 3.92
+  }
+ },
+ "techno-concrete-hours": {
+  "master": -0.7,
+  "tracks": {
+   "Acid": 4.79,
+   "Rumble": 3.69
+  }
+ },
+ "trap-midnight-hollow": {
+  "master": 0.5,
+  "tracks": {
+   "808": 3.15,
+   "Bell": -1.78
+  }
+ }
+}

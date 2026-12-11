@@ -4,7 +4,7 @@ title Drum & Bass: Night Bus
 rate 48000
 bpm 174
 a4 440
-master 0.699999988
+master 0.922779739
 loop 1 529655 1059310
 playhead 0
 instrument -1 60 0
@@ -16,11 +16,11 @@ trackdyn 1 0 -18 3 10 120 0
 track 0.699999988 0 0 Drums
 trackfx 0 0 1200 0.200000003 0 1 2 0 0 0.150000006 0
 trackdyn 1 0 -18 3 10 120 0
-track 0.75 0 0 Sub
+track 0.663836718 0 0 Sub
 tracksf 2 0 0 sounds/Bass.sfz
 trackfx 0 0 1200 0.200000003 0 0 0 0 0 0 0.699999988
 trackdyn 1 0 -18 3 10 120 0
-track 0.449999988 0 0 Reese
+track 0.670212507 0 0 Reese
 tracksynth 33 2 0.8 440 0.5 0.5 0.5 0.5 0.5
 trackpatch voices=3 filter=1 detune=18 width=0.5 lfo_hz=0.3 cutoff=650 reso=0.3 wobble=0.5 attack=0.01 sustain=1 release=0.12 drive=0.4 lfo1_target=2 lfo1_shape=1 lfo1_sync=1 lfo1_div=1 lfo1_retrig=1 lfo1_rate=0 lfo1_depth=900 lfo1_fade=0
 trackfx 0 1 1500 0.300000012 0 0 0 0.400000006 0 0 0.600000024
@@ -30,7 +30,7 @@ tracksynth 60 6 0.8 440 0.5 0.5 0.5 0.5 0.5
 trackpatch wave2=3 voices=6 filter=1 semi2=19 mix2=0.3 detune=15 width=1 lfo_hz=0.2 cutoff=2400 wobble=0.5 attack=1.5 decay=1 sustain=0.9 release=2.5 lfo1_target=5 lfo1_shape=0 lfo1_sync=0 lfo1_div=0 lfo1_retrig=0 lfo1_rate=0.06 lfo1_depth=0.7 lfo1_fade=2
 trackfx 0 0 1200 0.200000003 0 0 0 0 0 0.600000024 0.5
 trackdyn 1 0 -18 3 10 120 0
-track 0.449999988 0 0 Bells
+track 0.380375475 0 0 Bells
 tracksf 2 0 0 sounds/Bell.sfz
 trackfx 0.200000003 0 1200 0.200000003 0 0 0 0 0.400000006 0.449999988 0
 trackdyn 1 0 -18 3 10 120 0

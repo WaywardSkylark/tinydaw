@@ -4,7 +4,7 @@ title Experimental: Tidal Clockwork
 rate 48000
 bpm 108
 a4 440
-master 0.550000012
+master 0.513289869
 tuning 19 19-TET
 tuningcents 0 0
 tuningcents 1 63.1578947
@@ -41,7 +41,7 @@ track 0.5 0 0 Bells
 tracksf 2 0 0 sounds/Bell.sfz
 trackfx 0.25 0 1200 0.200000003 0 0 0 0 0.349999994 0.5 0
 trackdyn 1 0 -18 3 10 120 0
-track 0.449999988 0 0 Pad
+track 0.38478002 0 0 Pad
 tracksynth 36 12 0.8 440 0.5 0.5 0.5 0.5 0.5
 trackpatch voices=3 filter=1 semi2=7 mix2=0.5 detune=5 width=0.6 lfo_hz=0.1 cutoff=400 reso=0.4 wobble=0.8 attack=2 sustain=1 release=2 lfo1_target=5 lfo1_shape=0 lfo1_sync=0 lfo1_div=0 lfo1_retrig=0 lfo1_rate=0.06 lfo1_depth=0.5 lfo1_fade=2 lfo2_target=3 lfo2_shape=0 lfo2_sync=0 lfo2_div=0 lfo2_retrig=0 lfo2_rate=0.11 lfo2_depth=0.25 lfo2_fade=1.5
 trackfx 0 0 1200 0.200000003 0 0 0 0 0 0.600000024 0

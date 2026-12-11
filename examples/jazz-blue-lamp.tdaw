@@ -4,7 +4,7 @@ title Jazz: Blue Lamp
 rate 48000
 bpm 132
 a4 440
-master 0.939999998
+master 0.90808785
 loop 1 349091 1047273
 playhead 0
 instrument -1 60 0
@@ -13,11 +13,11 @@ dynamics 1 -18 2.5 15 180 5 1 -4
 track 0.699999988 0 0 Drums
 trackfx 0 0 1200 0.200000003 0 0 0 0 0 0.25 0
 trackdyn 1 0 -18 3 10 120 0
-track 0.800000012 0 0 Bass
+track 0.649516225 0 0 Bass
 tracksf 2 0 0 sounds/Bass.sfz
 trackfx 0 0 1200 0.200000003 2 0 -2 0 0 0 0
 trackdyn 1 0 -18 3 10 120 0
-track 0.550000012 0 0 Keys
+track 0.385356516 0 0 Keys
 tracksf 1 0 0 sounds/tinydaw.sf2
 trackfx -0.200000003 0 1200 0.200000003 0 0 0 0 0 0.300000012 0
 trackdyn 1 0 -18 3 10 120 0

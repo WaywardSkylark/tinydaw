@@ -57,9 +57,13 @@ int pp_getpid(void) { return (int)GetCurrentProcessId(); }
 int pp_executable_path(char *buf, size_t cap)
 {
     if (!buf || cap == 0 || cap > 0xffffffffu) { errno = EINVAL; return -1; }
-    DWORD n = GetModuleFileNameA(NULL, buf, (DWORD)cap);
+    wchar_t wide[32768];
+    DWORD n = GetModuleFileNameW(NULL, wide, (DWORD)(sizeof wide / sizeof wide[0]));
     if (!n) { pp_errno_from_win32(GetLastError()); return -1; }
-    if (n >= cap) buf[cap - 1] = 0;   /* truncated, but still a NUL-terminated path */
+    int need = WideCharToMultiByte(CP_UTF8, 0, wide, (int)n, NULL, 0, NULL, NULL);
+    if (need <= 0 || (size_t)need >= cap) { errno = ERANGE; return -1; }
+    WideCharToMultiByte(CP_UTF8, 0, wide, (int)n, buf, need, NULL, NULL);
+    buf[need] = 0;
     return 0;
 }
 
@@ -204,47 +208,65 @@ int pp_wake_pair(pp_fd *parent_end, intptr_t *child_end)
     return 0;
 }
 
-/* Quote one argv element the way CreateProcess's parser expects. */
-static int win_quote(char *out, size_t cap, size_t *at, const char *s)
+/* UTF-8 to a wide string; NULL on failure. */
+static wchar_t *pp_utf8_to_wide(const char *s)
+{
+    int need = MultiByteToWideChar(CP_UTF8, 0, s, -1, NULL, 0);
+    if (need <= 0) return NULL;
+    wchar_t *w = malloc((size_t)need * sizeof *w);
+    if (!w) return NULL;
+    if (MultiByteToWideChar(CP_UTF8, 0, s, -1, w, need) <= 0) { free(w); return NULL; }
+    return w;
+}
+
+/* Quote one wide argv element the way CreateProcess's parser expects. */
+static int win_quote_w(wchar_t *out, size_t cap, size_t *at, const wchar_t *s)
 {
     size_t len = *at;
     if (len + 2 >= cap) return -1;
-    out[len++] = '"';
-    for (const char *p = s;; p++) {
+    out[len++] = L'"';
+    for (const wchar_t *p = s;; p++) {
         size_t backslashes = 0;
-        while (*p == '\\') { p++; backslashes++; }
+        while (*p == L'\\') { p++; backslashes++; }
         if (!*p) {
             for (size_t i = 0; i < backslashes * 2; i++)
-                { if (len + 1 >= cap) return -1; out[len++] = '\\'; }
+                { if (len + 1 >= cap) return -1; out[len++] = L'\\'; }
             break;
         }
-        if (*p == '"') {
+        if (*p == L'"') {
             for (size_t i = 0; i < backslashes * 2 + 1; i++)
-                { if (len + 1 >= cap) return -1; out[len++] = '\\'; }
+                { if (len + 1 >= cap) return -1; out[len++] = L'\\'; }
             if (len + 1 >= cap) return -1;
-            out[len++] = '"';
+            out[len++] = L'"';
         } else {
             for (size_t i = 0; i < backslashes; i++)
-                { if (len + 1 >= cap) return -1; out[len++] = '\\'; }
+                { if (len + 1 >= cap) return -1; out[len++] = L'\\'; }
             if (len + 1 >= cap) return -1;
             out[len++] = *p;
         }
     }
     if (len + 1 >= cap) return -1;
-    out[len++] = '"';
+    out[len++] = L'"';
     *at = len;
     return 0;
 }
 
-static char *win_command_line(char *const argv[])
+static wchar_t *win_command_line_w(char *const argv[])
 {
     size_t cap = 256, len = 0;
-    for (int i = 0; argv[i]; i++) cap += strlen(argv[i]) * 2 + 4;
-    char *s = malloc(cap);
+    for (int i = 0; argv[i]; i++) {
+        int n = MultiByteToWideChar(CP_UTF8, 0, argv[i], -1, NULL, 0);
+        if (n <= 0) return NULL;
+        cap += (size_t)n * 2 + 4;
+    }
+    wchar_t *s = malloc(cap * sizeof *s);
     if (!s) return NULL;
     for (int i = 0; argv[i]; i++) {
-        if (i && len + 1 < cap) s[len++] = ' ';
-        if (win_quote(s, cap, &len, argv[i]) != 0) { free(s); return NULL; }
+        wchar_t *arg = pp_utf8_to_wide(argv[i]);
+        if (!arg || (i && len + 1 < cap && (s[len++] = L' ')) || win_quote_w(s, cap, &len, arg) != 0) {
+            free(arg); free(s); return NULL;
+        }
+        free(arg);
     }
     s[len] = 0;
     return s;
@@ -272,8 +294,9 @@ int pp_spawn(const char *exe, char *const argv[], intptr_t shm_child, intptr_t c
     child_argv[5] = pidarg;
     child_argv[ncopy] = NULL;
 
-    char *cmdline = win_command_line(child_argv);
-    if (!cmdline) { errno = ENOMEM; return -1; }
+    wchar_t *cmdline = win_command_line_w(child_argv);
+    wchar_t *wexe = pp_utf8_to_wide(exe);
+    if (!cmdline || !wexe) { free(cmdline); free(wexe); errno = ENOMEM; return -1; }
 
     if (ctrl_child != -1) SetHandleInformation((HANDLE)ctrl_child, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
     if (wake_child != -1) SetHandleInformation((HANDLE)wake_child, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
@@ -287,18 +310,18 @@ int pp_spawn(const char *exe, char *const argv[], intptr_t shm_child, intptr_t c
     if (wake_child != -1) inherit[ninherit++] = (HANDLE)wake_child;
 
     HANDLE job = CreateJobObjectA(NULL, NULL);
-    if (!job) { pp_errno_from_win32(GetLastError()); free(cmdline); return -1; }
+    if (!job) { pp_errno_from_win32(GetLastError()); free(cmdline); free(wexe); return -1; }
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION li;
     memset(&li, 0, sizeof li);
     li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof li)) {
         pp_errno_from_win32(GetLastError());
         CloseHandle(job);
-        free(cmdline);
+        free(cmdline); free(wexe);
         return -1;
     }
 
-    STARTUPINFOEXA si;
+    STARTUPINFOEXW si;
     memset(&si, 0, sizeof si);
     si.StartupInfo.cb = sizeof si;
     SIZE_T attr_size = 0;
@@ -325,18 +348,18 @@ int pp_spawn(const char *exe, char *const argv[], intptr_t shm_child, intptr_t c
         flags |= EXTENDED_STARTUPINFO_PRESENT;
     } else {
         /* no attribute list: a plain STARTUPINFO, not the larger STARTUPINFOEX */
-        si.StartupInfo.cb = sizeof(STARTUPINFOA);
+        si.StartupInfo.cb = sizeof(STARTUPINFOW);
     }
-    BOOL ok = CreateProcessA(exe, cmdline, NULL, NULL, TRUE, flags, NULL, NULL, &si.StartupInfo, &pi);
+    BOOL ok = CreateProcessW(wexe, cmdline, NULL, NULL, TRUE, flags, NULL, NULL, &si.StartupInfo, &pi);
     if (!ok) {
         pp_errno_from_win32(GetLastError());
         if (attrs) { DeleteProcThreadAttributeList(attrs); free(attrs); }
         CloseHandle(job);
-        free(cmdline);
+        free(cmdline); free(wexe);
         return -1;
     }
     if (attrs) { DeleteProcThreadAttributeList(attrs); free(attrs); }
-    free(cmdline);
+    free(cmdline); free(wexe);
 
     if (!AssignProcessToJobObject(job, pi.hProcess)) {
         pp_errno_from_win32(GetLastError());

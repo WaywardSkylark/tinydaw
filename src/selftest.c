@@ -10088,6 +10088,7 @@ int selftest(void)
         plugins_filter = 0;
         plugins_q[0] = 0;
         plugins_scroll = 0;
+        plugins_open_all();
         frame();
         check(syn >= 0 && gi >= 0 && plugins_found_n > 0 && plugins_listed >= plugins_found_n,
               "the Plugins page lists found plugins as rows");

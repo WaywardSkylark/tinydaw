@@ -672,6 +672,10 @@ int plug_host_run(const char *shm_name, intptr_t ctrl_fd, intptr_t wake_fd, pid_
 {
     if (!shm_name || !shm_name[0] || ctrl_fd == -1) return -1;
 
+    /* A plugin crash must not pop up a Windows error dialog or wait for a debugger; die at once and
+     * let the Job object/parent notice. */
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+
     /* The job object is the real parent-death guarantee; this handle is a second check for the
      * ordinary loop, so the host also leaves promptly when the editor exits cleanly. */
     HANDLE parent = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)parent_pid);

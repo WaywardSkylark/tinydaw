@@ -430,6 +430,7 @@ extern int plugins_scroll, plugins_content_h, plugins_sub, plugins_listed, plugi
 extern char plugins_row0[256];   /* the first found plugin's row, for the self-test */
 extern int plugins_sel, plugins_filter;
 extern char plugins_q[64];
+void plugins_open_all(void);
 extern int plugins_found_i[512], plugins_found_n;
 extern SDL_Rect plugins_found_r[512];
 extern SDL_Rect plugins_group_r[256];

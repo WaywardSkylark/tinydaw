@@ -135,8 +135,8 @@ static int recv_all_watch(Prot *p, pp_fd fd, void *dst, size_t n, double limit_m
         int st;
         int wr = pp_wait(p->proc, 0, &st);
         if (wr == 1) {
-            pp_close_process(p->proc);
-            p->proc = 0;
+            /* The worker does not own the process handle: it stays alive until the owner has joined
+             * this thread and can close it without racing prot_stop_worker's kill. */
             p->pid = 0;
             atomic_store_explicit(&p->worker_proc, 0, memory_order_release);
             prot_crash(p, "plugin host crashed");
@@ -348,7 +348,7 @@ static void prot_crash(Prot *p, const char *why)
     p->fade = 0;
     snprintf(p->error, sizeof p->error, "%s", why ? why : "plugin host stopped");
     if (p->offline) plug_child_crash_note(p->id, p->last_frame);
-    if (p->proc) {
+    if (p->proc && !atomic_load_explicit(&p->starting, memory_order_acquire)) {
         pp_kill(p->proc);
         pp_wait(p->proc, -1, NULL);
         pp_close_process(p->proc);

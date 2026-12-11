@@ -119,7 +119,11 @@ WIN_TEST_VST3 = win/build/tinydaw-test.vst3/Contents/x86_64-win/tinydaw-test.vst
 windows-test: windows
 	win/test-on-windows.sh
 
-windows: win/build/tinydaw.exe win/build/tinydaw-test.clap $(WIN_TEST_VST3) win/build/tinydaw-crash.clap win/build/tinydaw-hang.clap
+windows: win/build/tinydaw.exe win/build/tinydaw-test.clap $(WIN_TEST_VST3) win/build/tinydaw-crash.clap win/build/tinydaw-hang.clap win/build/tinydaw-protected.clap
+
+win/build/tinydaw-protected.clap: tests/test-protected.c
+	mkdir -p win/build
+	$(WINCC) -O2 -std=gnu11 -Wall -Wextra -Ithird_party/clap/include -shared -o $@ $<
 
 win/build/tinydaw-crash.clap: tests/test-bad.c
 	mkdir -p win/build

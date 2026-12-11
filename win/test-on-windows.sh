@@ -14,7 +14,7 @@ name=tinydaw-$version-windows-x64
 
 python3 -I win/package.py > /dev/null
 plugins=$(mktemp -d)
-cp -r win/build/tinydaw-test.clap win/build/tinydaw-crash.clap win/build/tinydaw-hang.clap win/build/tinydaw-test.vst3 "$plugins/"
+cp -r win/build/tinydaw-test.clap win/build/tinydaw-crash.clap win/build/tinydaw-hang.clap win/build/tinydaw-protected.clap win/build/tinydaw-test.vst3 "$plugins/"
 
 echo "windows-test: copying $name to $host:$dir"
 ssh -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "$host" "if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }; New-Item -ItemType Directory $dir | Out-Null" 2>/dev/null

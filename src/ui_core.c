@@ -134,12 +134,13 @@ void theme_apply(int kind)       /* THEME_DARK, THEME_LIGHT (1 also means light)
     case THEME_CLASSIC:                 /* 90s desktop: grey 3D bevels, white fields, a navy title bar */
         BG = rgb(255, 255, 255); PANEL = rgb(192, 192, 192); PANEL2 = rgb(212, 208, 200); PANEL3 = rgb(224, 224, 224);
         LINE = rgb(128, 128, 128); TEXT = rgb(0, 0, 0); DIM = rgb(64, 64, 64);
-        ACCENT = rgb(0, 0, 128); HEAD = rgb(255, 0, 0);
+        ACCENT = rgb(0, 0, 128); HEAD = rgb(128, 0, 0);
         ST.shaped = 1, ST.bevel = 1;
         ST.btn_top = ST.btn_bot = rgb(192, 192, 192), ST.btn_border = rgb(0, 0, 0);
         ST.hover_top = ST.hover_bot = rgb(192, 192, 192), ST.hover_border = rgb(0, 0, 0);
-        ST.on_top = ST.on_bot = rgb(224, 224, 224), ST.on_border = rgb(0, 0, 0);
-        ST.on_text = rgb(0, 0, 0), ST.btn_text = rgb(0, 0, 0);
+        /* "on" is the era's selection colour: a sunken grey button was too close to a raised one */
+        ST.on_top = ST.on_bot = rgb(0, 0, 128), ST.on_border = rgb(0, 0, 0);
+        ST.on_text = rgb(255, 255, 255), ST.btn_text = rgb(0, 0, 0);
         ST.field_bg = rgb(255, 255, 255), ST.field_border = rgb(128, 128, 128);
         ST.bar_top = rgb(0, 0, 128), ST.bar_bot = rgb(16, 132, 208), ST.bar_hi = rgb(16, 132, 208);
         ST.bar_text = rgb(255, 255, 255), ST.bar_dim = rgb(192, 192, 192);

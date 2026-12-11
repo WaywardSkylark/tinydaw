@@ -5,6 +5,17 @@ what was decided along the way. Newest first. It's here to give context to whoev
 next. The manual (`docs/manual.md`) says how things work for users; this says why they're built the
 way they are.
 
+## 0.13.1 (released 2026-12-10)
+
+### 2026-12-10: SF2/SFZ notes in a clip no longer buzz
+
+- **The bug:** `sf_track_render` (`src/sf.c`) never emptied its event queue, so every note a clip
+  queued on a SoundFont/SFZ track was started again in each later 256-frame block, until the
+  transport stopped. The instrument buzzed at the block rate (187.5 Hz at 48 kHz) and never went
+  quiet. Notes played live were not affected (they don't use the queue).
+- **Fix:** the queue is emptied at the end of each render. A self-test queues one note, renders two
+  seconds, and checks the queue is empty and the track is silent; it fails on 0.13.0.
+
 ## 0.13.0 (released 2026-12-09)
 
 ### 2026-12-07: one Put on timeline, a console that fits, and the review leftovers

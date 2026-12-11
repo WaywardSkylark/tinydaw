@@ -775,6 +775,8 @@ static void voice_common(SynthVoice *v, const SynthPatch *p, double freq, double
     v->pitch_mul = 1;
     v->fm_env = p->fm;
     v->gain0 = v->gain1 = 1;
+    v->gain_step = 0;
+    v->gain_left = 0;
     v->bpm = synth_bpm;
     for (int i = 0; i < 2; i++) {            /* retrigger: phase 0; otherwise each note gets its own phase */
         v->lfo_phase[i] = p->lfo[i].retrigger ? 0 : fmod(v->base * (0.618034 + 0.17 * i), 1.0);
@@ -866,8 +868,11 @@ void synth_voice_update(SynthVoice *v, const SynthPatch *p, double gain)
     v->target_mix2 = p->mix2;
     v->target_sub = p->sub;
     v->target_noise = p->noise;
-    v->gain0 = v->gain1;
-    v->gain1 = gain;
+    if (gain != v->gain1) {                  /* ramp from where it is now, over a fixed 256 frames */
+        v->gain1 = gain;
+        v->gain_left = 256;
+        v->gain_step = (v->gain1 - v->gain0) / 256.0;
+    }
 }
 
 void synth_voice_render(SynthVoice *v, float *out, int n, int add)
@@ -1100,7 +1105,11 @@ void synth_voice_render(SynthVoice *v, float *out, int n, int add)
             R *= k;
             v->declick--;
         }
-        double g = (v->gain0 + (v->gain1 - v->gain0) * ((double)(i + 1) / n)) * v->vel;
+        double g = v->gain0 * v->vel;
+        if (v->gain_left > 0) {
+            v->gain0 += v->gain_step;
+            if (--v->gain_left == 0) { v->gain0 = v->gain1; v->gain_step = 0; }
+        }
         if (v->fade_out > 0) {                   /* the old voice of a steal fades over 64 frames */
             g *= (double)v->fade_out / 64;
             if (--v->fade_out == 0) v->active = 0;
@@ -1119,7 +1128,7 @@ void synth_voice_render(SynthVoice *v, float *out, int n, int add)
     }
     if (!add)
         for (; i < n; i++) out[2 * i] = out[2 * i + 1] = 0;
-    v->gain0 = v->gain1;
+    /* (the level ramp advances per sample, not per call: its shape doesn't depend on the block) */
 }
 
 void synth_plain(SynthSound *s)

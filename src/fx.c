@@ -21,7 +21,8 @@
 const double DELAY_BEATS[DELAY_DIVS] = {0.25, 1.0 / 3, 0.5, 2.0 / 3, 0.75, 1, 1.5, 2};
 const char *DELAY_NAMES[DELAY_DIVS + 1] = {"1/16", "1/8T", "1/8", "1/4T", "1/8.", "1/4", "1/4.", "1/2", NULL};
 
-#define BLOCK 256
+#define BLOCK 256               /* the default mixer block */
+#define BLOCK_MAX 1024          /* the largest a test render may ask for (TINYDAW_MIX_BLOCK) */
 #define CLIP_EDGE 64            /* frames of fade at clip edges, so cuts don't click */
 #define NCOMB 8
 #define NAP 4
@@ -47,8 +48,9 @@ typedef struct {
 
 struct Mixer {
     int rate;
-    float trk[MAX_TRACKS][2 * BLOCK];
-    float duck[BLOCK];
+    int block;                                          /* frames per DSP block (256; a test hook can change it) */
+    float trk[MAX_TRACKS][2 * BLOCK_MAX];
+    float duck[BLOCK_MAX];
     double ic1[MAX_TRACKS][2], ic2[MAX_TRACKS][2];      /* filter state */
     Biquad eq[MAX_TRACKS][3];
     float eq_set[MAX_TRACKS][3];
@@ -81,8 +83,8 @@ struct Mixer {
     long next_start;                                    /* where the last block ended: anything else is a jump (-1: the
                                                          * timeline isn't rolling; plugins are told it's stopped) */
     long inst_back[MAX_TRACKS];                         /* after a jump: notes this far back still start (read-ahead) */
-    float inst_buf[2 * BLOCK];
-    float bus_in[MAX_BUSES][2 * BLOCK];
+    float inst_buf[2 * BLOCK_MAX];
+    float bus_in[MAX_BUSES][2 * BLOCK_MAX];
     float bgl[MAX_BUSES], bgr[MAX_BUSES];
     int bg_ready[MAX_BUSES];
     float bus_peak[MAX_BUSES][2];
@@ -99,6 +101,14 @@ Mixer *mixer_new(void)
     Mixer *m = calloc(1, sizeof *m);
     if (!m) return NULL;
     m->rate = SR;
+    m->block = BLOCK;
+    {   /* a test hook: render the same song with 128/256/512/1024-frame DSP blocks. The default is 256. */
+        const char *bf = getenv("TINYDAW_MIX_BLOCK");
+        if (bf) {
+            int v = atoi(bf);
+            if (v >= 64 && v <= BLOCK_MAX) m->block = v;
+        }
+    }
     m->next_song = m->next_start = -1;          /* (not playing yet: the first block is a start) */
     m->dlen = (long)DELAY_SECONDS * SR;
     int ok = 1;
@@ -760,6 +770,8 @@ static int synth_start(Mixer *m, Project *p, int t, int note, float vel, int liv
     synth_voice_init(v, q, freq, sclamp(y->seconds, 0.05, 30), note, vel, live);
     v->age = ++st->age;
     v->gain0 = v->gain1 = gain;
+    v->gain_step = 0;
+    v->gain_left = 0;
     if (stolen) v->declick = 64;
     return best;
 }
@@ -1789,8 +1801,8 @@ void mixer_run(Mixer *m, Project *p, long start, int clips, float *out, int fram
     float rel = expf(-1.0f / (p->fx.sc_release * 0.001f * m->rate + 1));
     float att = expf(-1.0f / (0.002f * m->rate));
 
-    for (int done = 0; done < frames; done += BLOCK) {
-        int n = frames - done < BLOCK ? frames - done : BLOCK;
+    for (int done = 0; done < frames; done += m->block) {
+        int n = frames - done < m->block ? frames - done : m->block;
         float *sends_d = m->bus_in[BUS_DELAY], *sends_r = m->bus_in[BUS_REVERB];   /* (the buses' inputs) */
         for (int b = 0; b < MAX_BUSES; b++) memset(m->bus_in[b], 0, sizeof(float) * 2 * n);
         float *o = out + 2 * done;
@@ -1932,7 +1944,7 @@ void mixer_run(Mixer *m, Project *p, long start, int clips, float *out, int fram
             const Bus *bs = &p->buses[bb];
             float *bi = m->bus_in[bb];
             if (bs->send_d > 0 || bs->send_r > 0) sending = 1;
-            float tmp[2 * BLOCK] = {0};
+            float tmp[2 * BLOCK_MAX] = {0};
             bus_out(m, p, start + done, bb, bi, tmp, n);
             for (int i = 0; i < 2 * n; i++) o[i] += tmp[i];
             if (bs->send_d > 0 || bs->send_r > 0)    /* (post-fader, like a track's) */
@@ -1947,13 +1959,13 @@ void mixer_run(Mixer *m, Project *p, long start, int clips, float *out, int fram
             const Bus *bd = &p->buses[BUS_DELAY], *br = &p->buses[BUS_REVERB];
             if (!bd->rack.n && !bd->mute && bd->volume == 1 && bd->pan == 0) run_delay(m, p, start + done, sends_d, o, n);
             else {                               /* the delay bus's rack, fader and pan after its echoes */
-                float wet[2 * BLOCK] = {0};
+                float wet[2 * BLOCK_MAX] = {0};
                 run_delay(m, p, start + done, sends_d, wet, n);
                 bus_out(m, p, start + done, BUS_DELAY, wet, o, n);
             }
             if (!br->rack.n && !br->mute && br->volume == 1 && br->pan == 0) run_reverb(m, p, sends_r, o, n);
             else {
-                float wet[2 * BLOCK] = {0};
+                float wet[2 * BLOCK_MAX] = {0};
                 run_reverb(m, p, sends_r, wet, n);
                 bus_out(m, p, start + done, BUS_REVERB, wet, o, n);
             }

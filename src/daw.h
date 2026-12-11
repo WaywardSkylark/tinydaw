@@ -150,7 +150,9 @@ typedef struct {
     int fade_out;           /* frames left of a stolen voice's fade-out (its tail plays on) */
     SynthPatch p;           /* the patch while it sounds: some fields follow the knobs, others wait */
     double base, secs, bend;
-    double gain0, gain1;    /* output level, ramped over the block */
+    double gain0, gain1;    /* output level: current, target */
+    double gain_step;       /* per-sample step of a level change */
+    int gain_left;          /* frames left of that change (a fixed ramp, not the block's length) */
     long pos;               /* frames since note-on */
     long total, att, rel, gate, rel_pos;   /* the offline envelope, or the live release */
     double decay_coef;      /* live: the per-sample step of the decay to sustain */

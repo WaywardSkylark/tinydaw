@@ -210,6 +210,7 @@ def main():
     ap.add_argument('--out',default='build/reports/preset-audit.csv')
     ap.add_argument('--only',default=None)
     ap.add_argument('--keep',default=None)
+    ap.add_argument('--block',type=int,default=0,help='TINYDAW_MIX_BLOCK: DSP block size (default 256; try 512/1024)')
     a=ap.parse_args()
     presets=parse_presets()
     if a.only: presets=[p for p in presets if p['name']==a.only]
@@ -217,6 +218,7 @@ def main():
     os.makedirs(tmp,exist_ok=True)
     env=dict(os.environ,CLAP_PATH=os.path.join(tmp,'no-plugins'),TINYDAW_SCAN_TIMEOUT_MS='1000',
              SDL_VIDEODRIVER='dummy',SDL_AUDIODRIVER='dummy',TMPDIR=tmp)
+    if a.block: env['TINYDAW_MIX_BLOCK']=str(a.block)
     os.makedirs(env['CLAP_PATH'],exist_ok=True)
     rows=[]
     for n,p in enumerate(presets):

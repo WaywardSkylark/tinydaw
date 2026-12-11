@@ -98,6 +98,14 @@ typedef struct {
     int was_restart;
 } Prot;
 
+extern const PlugOps PLUG_PROTECTED_OPS;
+/* The Prot behind a protected instance, or NULL: every other format keeps its own struct in impl, and
+ * the plug_* helpers below are called on any plugin (plug_process asks plug_starting of them all). */
+static Prot *prot_of(const PlugInst *pi)
+{
+    return pi && pi->ops == &PLUG_PROTECTED_OPS ? pi->impl : NULL;
+}
+
 #define PROT_BLOCK 256           /* fx.c's block: one block of extra latency, reported to PDC */
 #define PROT_TIMEOUT_MS 10000.0
 #define PROT_OPEN_TIMEOUT_MS 10000.0  /* review minimum; phase 4 moves host open off the main thread */
@@ -1210,7 +1218,7 @@ int plug_is_protected(const PlugInst *pi)
 int plug_starting(const PlugInst *pi)
 {
 #ifndef _WIN32
-    Prot *p = pi ? pi->impl : NULL;
+    Prot *p = prot_of(pi);
     return p && atomic_load_explicit(&p->starting, memory_order_acquire);
 #else
     (void)pi; return 0;
@@ -1220,7 +1228,7 @@ int plug_starting(const PlugInst *pi)
 int plug_protected_start_ready(const PlugInst *pi)
 {
 #ifndef _WIN32
-    Prot *p = pi ? pi->impl : NULL;
+    Prot *p = prot_of(pi);
     return p && atomic_load_explicit(&p->starting, memory_order_acquire) &&
            atomic_load_explicit(&p->worker_done, memory_order_acquire);
 #else
@@ -1231,7 +1239,7 @@ int plug_protected_start_ready(const PlugInst *pi)
 void plug_protected_publish(PlugInst *pi)
 {
 #ifndef _WIN32
-    Prot *p = pi ? pi->impl : NULL;
+    Prot *p = prot_of(pi);
     if (p) prot_publish_start(pi, p);
 #else
     (void)pi;
@@ -1241,7 +1249,7 @@ void plug_protected_publish(PlugInst *pi)
 int plug_crashed(const PlugInst *pi)
 {
 #ifndef _WIN32
-    Prot *p = pi ? pi->impl : NULL;
+    Prot *p = prot_of(pi);
     return p && atomic_load_explicit(&p->crashed, memory_order_acquire);
 #else
     (void)pi; return 0;
@@ -1253,7 +1261,7 @@ void plug_set_callback_frames(PlugInst *pi, int frames) { if (pi) pi->cb_frames 
 void plug_reset_underruns(PlugInst *pi)
 {
 #ifndef _WIN32
-    Prot *p = pi ? pi->impl : NULL;
+    Prot *p = prot_of(pi);
     if (p) p->underruns = 0;
 #else
     (void)pi;
@@ -1263,7 +1271,7 @@ void plug_reset_underruns(PlugInst *pi)
 int plug_child_pid(const PlugInst *pi)
 {
 #ifndef _WIN32
-    Prot *p = pi ? pi->impl : NULL;
+    Prot *p = prot_of(pi);
     if (!p) return 0;
     if (atomic_load_explicit(&p->starting, memory_order_acquire))
         return atomic_load_explicit(&p->worker_pid, memory_order_acquire);   /* spawned by the worker */
@@ -1276,7 +1284,7 @@ int plug_child_pid(const PlugInst *pi)
 int plug_rearms(const PlugInst *pi)
 {
 #ifndef _WIN32
-    Prot *p = pi ? pi->impl : NULL;
+    Prot *p = prot_of(pi);
     return p ? p->rearms : 0;
 #else
     (void)pi; return 0;
@@ -1286,7 +1294,7 @@ int plug_rearms(const PlugInst *pi)
 int plug_rearm_blocks(const PlugInst *pi)
 {
 #ifndef _WIN32
-    Prot *p = pi ? pi->impl : NULL;
+    Prot *p = prot_of(pi);
     return p ? p->rearm_blocks : 0;
 #else
     (void)pi; return 0;
@@ -1296,7 +1304,7 @@ int plug_rearm_blocks(const PlugInst *pi)
 int plug_underruns(const PlugInst *pi)
 {
 #ifndef _WIN32
-    Prot *p = pi ? pi->impl : NULL;
+    Prot *p = prot_of(pi);
     return p ? p->underruns : 0;
 #else
     (void)pi; return 0;
@@ -1306,7 +1314,7 @@ int plug_underruns(const PlugInst *pi)
 const char *plug_crash_text(const PlugInst *pi)
 {
 #ifndef _WIN32
-    Prot *p = pi ? pi->impl : NULL;
+    Prot *p = prot_of(pi);
     return p && atomic_load_explicit(&p->crashed, memory_order_acquire) ? p->error : "";
 #else
     (void)pi; return "";

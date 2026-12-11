@@ -7608,6 +7608,8 @@ int selftest(void)
         }
         PlugInst *rt = gi >= 0 ? plug_open_ex(plug_info(gi)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
         wait_protected_ready(rt);
+        check(n && !plug_starting(n) && !plug_crashed(n) && !plug_underruns(n) && !plug_child_pid(n) && !plug_rearms(n),
+              "the protected-plugin questions answer no for a plugin that isn't protected");
         check(rt && plug_latency(rt) == 512, "a realtime protected instance reports its two-block PDC latency");
         if (rt) plug_close(rt);
         PlugInst *r512 = gi >= 0 ? plug_open_ex(plug_info(gi)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;

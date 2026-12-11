@@ -7837,9 +7837,6 @@ int selftest(void)
             frame();
             PlugInst *lpi = mixer_plugin(MX, lref);
             wait_protected_ready(lpi);
-            const char *lr_env = getenv("TINYDAW_LOOP_REPEAT");
-            int loop_repeat = lr_env ? atoi(lr_env) : 1;
-            for (int lr = 0; lr < loop_repeat; lr++) {
             enum { LCB = 520, LFRAMES = 512 };            /* 520 x 512 / 12345 = 21 loop wraps */
             float lb[LFRAMES * 2];
             int lwas_paused = !dev || SDL_GetAudioDeviceStatus(dev) == SDL_AUDIO_PAUSED;
@@ -7884,7 +7881,6 @@ int selftest(void)
                         "measured=%d nonzero=%d energy=%.3g)\n", lpi != NULL, lpi && plug_is_protected(lpi),
                         lrearms, lblocks, llat_ok, llat, lwraps, lmeasured, lnonzero, lenergy);
             check(lok, "loop wraps don't re-arm a protected plugin (the callback stays the device buffer)");
-            }
         }
 #endif
 

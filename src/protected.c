@@ -275,8 +275,8 @@ static void prot_ctrl_dispatch(PlugInst *pi, Prot *p, const PhMsg *m, const unsi
         if (p->sync_status != 0) {
             /* The child rejected the state, but it is still alive and keeps the previous state.  Put
              * the reason on the project ref so the plugin panel can show it. */
-            for (int i = 0; i < P.nplugs; i++)
-                if (!strcmp(P.plugs[i].id, p->id)) {
+            for (int i = 0; MX && i < P.nplugs; i++)
+                if (mixer_plugin(MX, i) == pi) {      /* this instance, not another copy of the same plugin */
                     plug_ref_set_error(i, "the plugin rejected its state");
                     break;
                 }

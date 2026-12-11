@@ -7957,17 +7957,12 @@ int selftest(void)
         PlugInst *g = gp >= 0 ? plug_open_ex(plug_info(gp)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
         wait_protected_ready(g);
         int w = 0, hh = 0;
-        if (g) plug_gui_open(g, 0, &w, &hh);
-#ifndef _WIN32
+        int gui_accepted = g && plug_gui_open(g, 0, &w, &hh);
         for (int k = 0; g && k < 300 && !plug_crashed(g); k++) {
             plug_idle();
             SDL_Delay(10);
         }
-        check(g && plug_crashed(g), "a crash while opening the window is caught");
-#else
-        check(g && !plug_crashed(g) && !plug_has_gui(g),
-              "a protected plugin with no Windows window reports that cleanly");
-#endif
+        check(gui_accepted && plug_crashed(g), "a crash while opening the window is caught");
         if (g) plug_close(g);
 
         new_project();

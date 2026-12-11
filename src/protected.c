@@ -227,6 +227,19 @@ static int prot_ctrl_grow(Prot *p, size_t need)
 
 static void prot_ctrl_dispatch(PlugInst *pi, Prot *p, const PhMsg *m, const unsigned char *body)
 {
+    /* The child's own window was closed from its title bar.  This is unsolicited, so it must not pop
+     * an entry from the ordered ctrl_q: doing that would label the next real reply wrongly.  The
+     * child has already destroyed its window and plugin GUI; forget that it was open so a restart
+     * does not bring it back, and so the interface sees the truth (plug_gui_is_open). */
+    if (m->type == PHM_GUI_CLOSED) {
+        p->hb_time = now_ms();          /* the child's main thread is alive: it sent this */
+        p->gui_was = 0;
+        p->gui_wanted = 0;
+        p->gui_status = 0;
+        p->gui_w = p->gui_h = 0;
+        pi->gui_open = 0;
+        return;
+    }
     unsigned char kind = 0;
     unsigned long long gen = 0;
     if (p->ctrl_qn > 0) {
@@ -294,6 +307,7 @@ static void prot_ctrl_dispatch(PlugInst *pi, Prot *p, const PhMsg *m, const unsi
             }
         } else {
             p->gui_was = 0;
+            pi->gui_open = 0;       /* the child has no window, or the user no longer wants it */
             /* The user closed while the open was in flight: the child may have made the window after
              * all, so close it now.  Sending GUI_CLOSE earlier would be ordered before its reply. */
             if (!p->gui_wanted && p->fd != -1 && !atomic_load_explicit(&p->crashed, memory_order_acquire))
@@ -1134,12 +1148,7 @@ static long prot_tail(PlugInst *pi)
 
 static int prot_gui_open(PlugInst *pi, uintptr_t parent, int *w, int *h)
 {
-#ifdef _WIN32
-    (void)pi; (void)parent;
-    *w = *h = 0;
-    return 0;                   /* the Windows child has no message pump: no GUI */
-#else
-    (void)parent;
+    (void)parent;               /* a protected window is the child's own, with no parent HWND */
     Prot *p = pi->impl;
     *w = *h = 0;
     if (!p || !atomic_load_explicit(&p->ready, memory_order_acquire) ||
@@ -1157,7 +1166,6 @@ static int prot_gui_open(PlugInst *pi, uintptr_t parent, int *w, int *h)
         p->gui_w = p->gui_h = 0;
     }
     return 1;   /* accepted now; prot_idle records the child's result when GUI_REPLY arrives */
-#endif
 }
 
 static void prot_gui_close(PlugInst *pi)
@@ -1178,15 +1186,10 @@ static int prot_gui_resizable(PlugInst *pi) { (void)pi; return 0; }
 static void prot_gui_set_size(PlugInst *pi, int *w, int *h) { (void)pi; (void)w; (void)h; }
 static int prot_has_gui(PlugInst *pi)
 {
-#ifdef _WIN32
-    (void)pi;
-    return 0;                   /* no GUI in the Windows child */
-#else
     Prot *p = pi->impl;
     if (!p || !atomic_load_explicit(&p->ready, memory_order_acquire) || !p->shm ||
         atomic_load_explicit(&p->crashed, memory_order_acquire)) return 0;
     return atomic_load(&p->shm->has_gui) ? 2 : 0;   /* 2: a window of its own, in the child */
-#endif
 }
 
 const PlugOps PLUG_PROTECTED_OPS = {.open = prot_open, .close = prot_close, .run = prot_run, .save = prot_save,

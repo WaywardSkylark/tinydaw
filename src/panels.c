@@ -1857,7 +1857,7 @@ int settings_content(int x, int y, int w)
     switch (settings_sub) {
     case 0: {
         if (section_begin(x, &y, w, "THEME")) {
-        static const char *const T[THEME_COUNT] = {"Dark", "Light", "System", "Windows XP", "Frutiger Aero", "Blender", "Y2K Cyber"};
+        static const char *const T[THEME_COUNT] = {"Dark", "Light", "System", "Windows XP", "Frutiger Aero", "Blender", "Y2K", "Technozen", "Classic"};
         int cols = w < 360 ? 2 : 3;
         int tw = (w - (cols - 1) * 4) / cols;
         for (int i = 0; i < THEME_COUNT; i++) {
@@ -1875,7 +1875,9 @@ int settings_content(int x, int y, int w)
             theme_light ? "Following your desktop: light right now." : "Following your desktop: dark right now.",
             "Windows XP: blue title bar, beige windows, green for on.",
             "Frutiger Aero: glossy glass, sky and aqua, bubbles.", "Blender: rounded grey widgets, blue and orange.",
-            "Y2K Cyber: near-black blue, cyan glass, chrome, a magenta playhead."};
+            "Y2K: icy blue and silver, chrome bars, gel buttons, lime for on.",
+            "Technozen: white and warm grey, matcha green for on, pale wood bars.",
+            "Classic: grey 3D buttons, white fields, a navy title bar."};
         y = wrapped(x, y, w, ABOUT[theme_choice], DIM) + 8;
         section_end(&y);
         }

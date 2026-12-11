@@ -36,7 +36,7 @@ int theme_light;
  * with gradients, gloss and rounded corners, in the spirit of their namesakes. */
 T_ST ST;
 
-int theme_kind;                  /* the look in use: THEME_DARK .. THEME_Y2K (never SYSTEM) */
+int theme_kind;                  /* the look in use: THEME_DARK .. THEME_CLASSIC (never SYSTEM) */
 
 Col rgb(int r, int g, int b) { return (Col){(Uint8)r, (Uint8)g, (Uint8)b, 255}; }
 
@@ -46,7 +46,8 @@ void theme_apply(int kind)       /* THEME_DARK, THEME_LIGHT (1 also means light)
 {
     if (kind == 1) kind = THEME_LIGHT;
     theme_kind = kind;
-    theme_light = kind == THEME_LIGHT || kind == THEME_XP || kind == THEME_AERO;
+    theme_light = kind == THEME_LIGHT || kind == THEME_XP || kind == THEME_AERO || kind == THEME_Y2K ||
+                  kind == THEME_TECHNOZEN || kind == THEME_CLASSIC;
     DARK = rgb(20, 20, 22);
     memset(&ST, 0, sizeof ST);
     switch (kind) {
@@ -100,20 +101,50 @@ void theme_apply(int kind)       /* THEME_DARK, THEME_LIGHT (1 also means light)
         ST.rail_top = rgb(40, 40, 40), ST.rail_bot = rgb(40, 40, 40);
         ST.rail_text = rgb(230, 230, 230), ST.rail_dim = rgb(160, 160, 160), ST.rail_on = rgb(71, 114, 179);
         break;
-    case THEME_Y2K:                     /* Y2K cyber: near-black blue, cyan glass, a magenta playhead, chrome */
-        BG = rgb(3, 5, 13); PANEL = rgb(6, 16, 30); PANEL2 = rgb(10, 27, 46); PANEL3 = rgb(16, 40, 64);
-        LINE = rgb(29, 63, 80); TEXT = rgb(223, 251, 255); DIM = rgb(125, 159, 176);
-        ACCENT = rgb(110, 247, 255); HEAD = rgb(255, 69, 216);
-        ST.shaped = 1, ST.radius = 6, ST.gloss = 2, ST.bar_gloss = 1;
-        ST.btn_top = rgb(16, 40, 64), ST.btn_bot = rgb(6, 16, 30), ST.btn_border = rgb(32, 120, 150);
-        ST.hover_top = rgb(20, 56, 84), ST.hover_bot = rgb(8, 24, 42), ST.hover_border = rgb(110, 247, 255);
-        ST.on_top = rgb(220, 251, 255), ST.on_bot = rgb(61, 138, 168), ST.on_border = rgb(110, 247, 255);   /* chrome */
-        ST.on_text = rgb(3, 5, 13), ST.btn_text = rgb(223, 251, 255);
-        ST.field_bg = rgb(2, 8, 18), ST.field_border = rgb(32, 120, 150), ST.field_radius = 4;
-        ST.bar_top = rgb(220, 251, 255), ST.bar_bot = rgb(61, 138, 168), ST.bar_hi = rgb(255, 255, 255);   /* chrome */
-        ST.bar_text = rgb(3, 5, 13), ST.bar_dim = rgb(16, 40, 64);
-        ST.rail_top = rgb(10, 27, 46), ST.rail_bot = rgb(6, 16, 30);
-        ST.rail_text = rgb(223, 251, 255), ST.rail_dim = rgb(125, 159, 176), ST.rail_on = rgb(16, 52, 74);
+    case THEME_Y2K:                     /* Y2K: icy blue and silver, chrome bars, gel pill buttons, lime for on */
+        BG = rgb(236, 243, 250); PANEL = rgb(214, 224, 237); PANEL2 = rgb(226, 234, 245); PANEL3 = rgb(196, 211, 230);
+        LINE = rgb(150, 170, 198); TEXT = rgb(14, 30, 62); DIM = rgb(72, 94, 130);
+        ACCENT = rgb(0, 112, 224); HEAD = rgb(255, 110, 0);
+        ST.shaped = 1, ST.radius = 12, ST.gloss = 2, ST.bar_gloss = 1;
+        ST.btn_top = rgb(250, 253, 255), ST.btn_bot = rgb(172, 194, 222), ST.btn_border = rgb(104, 130, 168);
+        ST.hover_top = rgb(255, 255, 255), ST.hover_bot = rgb(196, 222, 250), ST.hover_border = rgb(0, 112, 224);
+        ST.on_top = rgb(212, 255, 110), ST.on_bot = rgb(124, 212, 0), ST.on_border = rgb(72, 140, 0);
+        ST.on_text = rgb(14, 30, 62), ST.btn_text = rgb(14, 30, 62);
+        ST.field_bg = rgb(248, 252, 255), ST.field_border = rgb(120, 146, 184), ST.field_radius = 8;
+        ST.bar_top = rgb(244, 249, 254), ST.bar_bot = rgb(142, 160, 190), ST.bar_hi = rgb(255, 255, 255);   /* chrome */
+        ST.bar_text = rgb(14, 30, 62), ST.bar_dim = rgb(60, 80, 116);
+        ST.rail_top = rgb(196, 210, 230), ST.rail_bot = rgb(160, 178, 206);
+        ST.rail_text = rgb(14, 30, 62), ST.rail_dim = rgb(60, 80, 116), ST.rail_on = rgb(248, 252, 255);
+        break;
+    case THEME_TECHNOZEN:               /* mid-2000s Japanese tech: white and warm grey, matcha for on, pale wood bars */
+        BG = rgb(252, 251, 247); PANEL = rgb(244, 242, 236); PANEL2 = rgb(235, 233, 225); PANEL3 = rgb(222, 220, 210);
+        LINE = rgb(206, 203, 191); TEXT = rgb(50, 52, 48); DIM = rgb(116, 118, 108);
+        ACCENT = rgb(112, 150, 84); HEAD = rgb(208, 112, 64);
+        ST.shaped = 1, ST.radius = 6, ST.gloss = 1;
+        ST.btn_top = rgb(255, 255, 255), ST.btn_bot = rgb(240, 238, 231), ST.btn_border = rgb(200, 197, 185);
+        ST.hover_top = rgb(255, 255, 255), ST.hover_bot = rgb(232, 240, 222), ST.hover_border = rgb(140, 172, 112);
+        ST.on_top = rgb(150, 186, 120), ST.on_bot = rgb(116, 154, 88), ST.on_border = rgb(92, 128, 68);
+        ST.on_text = rgb(255, 255, 255), ST.btn_text = rgb(50, 52, 48);
+        ST.field_bg = rgb(255, 255, 255), ST.field_border = rgb(200, 197, 185), ST.field_radius = 5;
+        ST.bar_top = rgb(232, 214, 184), ST.bar_bot = rgb(218, 196, 160), ST.bar_hi = rgb(240, 226, 200);   /* pale wood */
+        ST.bar_text = rgb(58, 46, 32), ST.bar_dim = rgb(112, 94, 70);
+        ST.rail_top = rgb(248, 247, 242), ST.rail_bot = rgb(238, 236, 229);
+        ST.rail_text = rgb(50, 52, 48), ST.rail_dim = rgb(128, 130, 120), ST.rail_on = rgb(224, 236, 210);
+        break;
+    case THEME_CLASSIC:                 /* 90s desktop: grey 3D bevels, white fields, a navy title bar */
+        BG = rgb(255, 255, 255); PANEL = rgb(192, 192, 192); PANEL2 = rgb(212, 208, 200); PANEL3 = rgb(224, 224, 224);
+        LINE = rgb(128, 128, 128); TEXT = rgb(0, 0, 0); DIM = rgb(64, 64, 64);
+        ACCENT = rgb(0, 0, 128); HEAD = rgb(255, 0, 0);
+        ST.shaped = 1, ST.bevel = 1;
+        ST.btn_top = ST.btn_bot = rgb(192, 192, 192), ST.btn_border = rgb(0, 0, 0);
+        ST.hover_top = ST.hover_bot = rgb(192, 192, 192), ST.hover_border = rgb(0, 0, 0);
+        ST.on_top = ST.on_bot = rgb(224, 224, 224), ST.on_border = rgb(0, 0, 0);
+        ST.on_text = rgb(0, 0, 0), ST.btn_text = rgb(0, 0, 0);
+        ST.field_bg = rgb(255, 255, 255), ST.field_border = rgb(128, 128, 128);
+        ST.bar_top = rgb(0, 0, 128), ST.bar_bot = rgb(16, 132, 208), ST.bar_hi = rgb(16, 132, 208);
+        ST.bar_text = rgb(255, 255, 255), ST.bar_dim = rgb(192, 192, 192);
+        ST.rail_top = ST.rail_bot = rgb(192, 192, 192);
+        ST.rail_text = rgb(0, 0, 0), ST.rail_dim = rgb(64, 64, 64), ST.rail_on = rgb(224, 224, 224);
         break;
     default:
         BG = rgb(22, 23, 27); PANEL = rgb(31, 33, 39); PANEL2 = rgb(41, 44, 52); PANEL3 = rgb(54, 58, 68);
@@ -223,6 +254,18 @@ void shape_outline(SDL_Rect r, Col c, int radius)
     }
 }
 
+/* Classic's 3D edge: light top-left and dark bottom-right when raised, the other way round when sunken */
+static void bevel(SDL_Rect r, int raised)
+{
+    Col o1 = raised ? rgb(255, 255, 255) : rgb(128, 128, 128), o2 = raised ? rgb(0, 0, 0) : rgb(255, 255, 255);
+    Col i1 = raised ? rgb(223, 223, 223) : rgb(0, 0, 0), i2 = raised ? rgb(128, 128, 128) : rgb(223, 223, 223);
+    int x0 = r.x, y0 = r.y, x1 = r.x + r.w - 1, y1 = r.y + r.h - 1;
+    line(x0, y0, x1 - 1, y0, o1), line(x0, y0, x0, y1 - 1, o1);
+    line(x0, y1, x1, y1, o2), line(x1, y0, x1, y1, o2);
+    line(x0 + 1, y0 + 1, x1 - 2, y0 + 1, i1), line(x0 + 1, y0 + 1, x0 + 1, y1 - 2, i1);
+    line(x0 + 1, y1 - 1, x1 - 1, y1 - 1, i2), line(x1 - 1, y0 + 1, x1 - 1, y1 - 1, i2);
+}
+
 /* the theme's button: 0 normal, 1 hover, 2 on, 3 disabled */
 void style_box(SDL_Rect r, int state)
 {
@@ -244,6 +287,11 @@ void style_box(SDL_Rect r, int state)
         bot = mix_col(ST.btn_bot, PANEL, 0.6f);
         bd = mix_col(ST.btn_border, PANEL, 0.6f);
     }
+    if (ST.bevel) {                              /* raised, or sunken when on */
+        fill(r, state == 3 ? PANEL : top);
+        bevel(r, state != 2);
+        return;
+    }
     shape_fill(r, top, bot, ST.radius, ST.gloss == 2);
     shape_outline(r, bd, ST.radius);
     if (state == 1 && theme_kind == THEME_XP)    /* Luna's orange hover glow, inside the border */
@@ -258,6 +306,11 @@ void field_box(SDL_Rect r, int hov, int active)
     if (!ST.shaped) {
         fill(r, active || hov ? PANEL3 : PANEL2);
         outline(r, active ? ACCENT : LINE);
+        return;
+    }
+    if (ST.bevel) {
+        fill(r, ST.field_bg);
+        bevel(r, 0);
         return;
     }
     shape_fill(r, ST.field_bg, ST.field_bg, ST.field_radius, 0);

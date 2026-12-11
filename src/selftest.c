@@ -3254,8 +3254,8 @@ int selftest(void)
         SDL_Rect fbtn = gx_filter_btn;         /* the filter grids are after the list: jump to them */
         sim(fbtn.x + fbtn.w / 2, fbtn.y + fbtn.h / 2, 1, 1, 0, 0);
         frame();
-        int filter_visible = gx_genre_r[dub + 1].y >= L.top && gx_genre_r[dub + 1].y + gx_genre_r[dub + 1].h <= L.status &&
-                             gx_kind_r[bassk + 1].y >= L.top && gx_kind_r[bassk + 1].y + gx_kind_r[bassk + 1].h <= L.status;
+        int filter_visible = gx_genre_r[dub + 1].y >= L.top && gx_genre_r[dub + 1].y + gx_genre_r[dub + 1].h <= H - L.status &&
+                             gx_kind_r[bassk + 1].y >= L.top && gx_kind_r[bassk + 1].y + gx_kind_r[bassk + 1].h <= H - L.status;
         check(filter_visible, "the Filters button beside the list brings the filters into view");
         SDL_Rect r = gx_genre_r[dub + 1];
         sim(r.x + 5, r.y + 5, 1, 1, 0, 0);

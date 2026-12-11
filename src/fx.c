@@ -102,13 +102,6 @@ Mixer *mixer_new(void)
     if (!m) return NULL;
     m->rate = SR;
     m->block = BLOCK;
-    {   /* a test hook: render the same song with 128/256/512/1024-frame DSP blocks. The default is 256. */
-        const char *bf = getenv("TINYDAW_MIX_BLOCK");
-        if (bf) {
-            int v = atoi(bf);
-            if (v >= 64 && v <= BLOCK_MAX) m->block = v;
-        }
-    }
     m->next_song = m->next_start = -1;          /* (not playing yet: the first block is a start) */
     m->dlen = (long)DELAY_SECONDS * SR;
     int ok = 1;

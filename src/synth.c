@@ -1191,8 +1191,9 @@ float *render_synth(const SynthSound *s, long *frames)
     synth_voice_render(&v, d, (int)n, 0);
 
     double peak = v.peak;
-    if (peak > 1e-9) {                           /* the same loudness, then the preset's trim */
-        float g = (float)(0.8 * clampd(s->volume, 0, 1) * synth_output_trim(&q) / peak);
+    if (peak > 1e-9) {                           /* the same loudness for every preset: the trim is for
+                                                  * the live path, which has no peak to normalise to */
+        float g = (float)(0.8 * clampd(s->volume, 0, 1) / peak);
         for (long i = 0; i < 2 * n; i++) d[i] *= g;
     }
     *frames = n;

@@ -21,8 +21,8 @@ function Project([string]$id, [bool]$protected, [string]$state, [string]$file) {
       "clip 0 1 0 0 24000 0 0 0 0 60`n"
     [IO.File]::WriteAllText($file, $text)
 }
-function Run([string]$args) {
-    $p = Start-Process -FilePath $exe -ArgumentList $args -NoNewWindow -PassThru -Wait
+function Run([string]$cmdline) {   # ($args is PowerShell's own variable)
+    $p = Start-Process -FilePath $exe -ArgumentList $cmdline -NoNewWindow -PassThru -Wait
     return $p.ExitCode
 }
 try {
@@ -39,6 +39,7 @@ try {
     Project 'org.tinydaw.protected-crash-process' $true '' $crash
     $log = Join-Path $tmp 'crash.log'
     $p = Start-Process -FilePath $exe -ArgumentList "`"$crash`" --export `"$cw`"" -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+    $null = $p.Handle    # without this PowerShell forgets the exit code of a process it did not -Wait for
     $p.WaitForExit(15000) | Out-Null
     if (!$p.HasExited) { $p.Kill(); throw 'crash export hung' }
     if ($p.ExitCode -ne 0) { throw 'tinydaw died on a plugin crash' }
@@ -49,6 +50,7 @@ try {
     $hang = Join-Path $tmp 'hang.tdaw'; $hw = Join-Path $tmp 'hang.wav'
     Project 'org.tinydaw.protected-hang-process' $true '' $hang
     $p = Start-Process -FilePath $exe -ArgumentList "`"$hang`" --export `"$hw`"" -NoNewWindow -PassThru
+    $null = $p.Handle
     if (!$p.WaitForExit(15000)) { $p.Kill(); throw 'hang export did not finish' }
     if ($p.ExitCode -ne 0 -or !(Test-Path $hw)) { throw 'tinydaw did not survive a plugin hang' }
     Write-Output '  ok (parent survived a hang)'

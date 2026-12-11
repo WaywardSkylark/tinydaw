@@ -104,6 +104,7 @@ typedef struct {
     int vowel, vowel2;      /* a voice: formants of vowel 1..5 (a e i o u), 0 = none; vowel2 to move to */
     double vmorph;          /* vowel movement: Hz back and forth, or 0 = one glide over the sound */
     double fshift;          /* formants moved this many semitones (- = deeper voice, + = higher) */
+    double trim;            /* output trim (1 = as designed; 0 in older files = 1) */
     SynthLfo lfo[2];        /* LFO 1 and 2: new, off by default */
     SynthModEnv modenv;     /* Mod envelope: new, off by default */
 } SynthPatch;
@@ -150,7 +151,9 @@ typedef struct {
     int fade_out;           /* frames left of a stolen voice's fade-out (its tail plays on) */
     SynthPatch p;           /* the patch while it sounds: some fields follow the knobs, others wait */
     double base, secs, bend;
-    double gain0, gain1;    /* output level, ramped over the block */
+    double gain0, gain1;    /* output level: current, target */
+    double gain_step;       /* per-sample step of a level change */
+    int gain_left;          /* frames left of that change (a fixed ramp, not the block's length) */
     long pos;               /* frames since note-on */
     long total, att, rel, gate, rel_pos;   /* the offline envelope, or the live release */
     double decay_coef;      /* live: the per-sample step of the decay to sustain */
@@ -179,6 +182,7 @@ typedef struct {
 } SynthVoice;
 
 float *render_synth(const SynthSound *s, long *frames);   /* stereo at the project rate */
+double synth_output_trim(const SynthPatch *p);              /* 1 unless the patch sets a trim */
 /* The patch a SynthSound actually plays: its preset patch bent by the five friendly controls. */
 void synth_init(void);                                     /* the live sine table (call once, not in the callback) */
 void synth_sound_patch(const SynthSound *s, SynthPatch *q);

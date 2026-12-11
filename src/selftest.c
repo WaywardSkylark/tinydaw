@@ -2450,102 +2450,124 @@ int selftest(void)
         check(lit == SCENE_COUNT, "every geometry and shader scene draws something, with no bad values");
     }
 
-    /* ---- the shared synth voice: 0.11's render, bit for bit ---- */
+    /* ---- the synth DSP: every preset's render, bit for bit ---- */
     {
-        /* Hashes of render_synth()'s output for every preset as 0.11.0 made it, taken before the
-         * per-sample code moved into SynthVoice. A change here is a change of sound. */
-        static const struct { unsigned long long h; long n; const char *name; } RENDER_HASH[] = {
-    {0x2be57cca6287f51bULL, 28800, "Deep bass"},
-    {0x094a834d482ca8c7ULL, 67200, "Piano stab"},
-    {0xac3e7291f723b263ULL, 24000, "Chord stab"},
-    {0x2aa6c255d214ea1bULL, 21600, "Floor kick"},
-    {0xd85f695a0b7607f7ULL, 16800, "Open hat"},
-    {0x8fbef665022c40b7ULL, 21600, "Acid line"},
-    {0x600805a49f2b2de7ULL, 38400, "Rumble"},
-    {0x72059d2b642b3f23ULL, 16800, "Hypnotic stab"},
-    {0x3128ed57635d9c3bULL, 24000, "Industrial kick"},
-    {0x2085d3946b7e8228ULL, 96000, "Laser sweep"},
-    {0xf813395af5e49197ULL, 19200, "Boom bap kick"},
-    {0x95e42f0e316ccfe3ULL, 14400, "Dusty snare"},
-    {0x126ecff19355df4bULL, 96000, "Soul keys"},
-    {0x5a54658a3bccc01bULL, 38400, "Upright bass"},
-    {0x429045b3cdb90cf7ULL, 86400, "808"},
-    {0xa34d62c5f838eb43ULL, 5760, "Trap hat"},
-    {0xb06595080169be4bULL, 21600, "Clap"},
-    {0x18b244d7dc235d7bULL, 76800, "Dark bell"},
-    {0xa0a77b7baf9bf9a3ULL, 57600, "Flute lead"},
-    {0xabf05db49975ba03ULL, 96000, "Lo-fi keys"},
-    {0x9e8fba2d0e9a8991ULL, 192000, "Tape pad"},
-    {0x1f3889fb87ed169fULL, 16800, "Lo-fi kick"},
-    {0x42f0c93a09b6539fULL, 192000, "Vinyl crackle"},
-    {0x734ca83e1105a27eULL, 96000, "Reese"},
-    {0x38608aeafb4e5d8fULL, 48000, "Rolling sub"},
-    {0xebc99e93a1c7bf7fULL, 57600, "Neuro growl"},
-    {0xa49185a9ddd3deefULL, 12000, "Break snare"},
-    {0x027c142ff8ef2635ULL, 96000, "Wobble bass"},
-    {0x3f37657f5a4bc247ULL, 48000, "Screech"},
-    {0x76840a0d09bd2b73ULL, 120000, "Sub drop"},
-    {0xa28676c91bdc7b9eULL, 67200, "Retro lead"},
-    {0xe5604fa116550081ULL, 192000, "Analog pad"},
-    {0xf49feab6e3b345cfULL, 21600, "Arp pluck"},
-    {0x03d75a03580f081bULL, 28800, "Drum machine tom"},
-    {0xa7e26f47eaa2341bULL, 16800, "Synth bass"},
-    {0xe226c0623e384c18ULL, 72000, "Supersaw"},
-    {0x4fc56f5bdfe6158bULL, 28800, "Pop pluck"},
-    {0x52d1324804a82c13ULL, 96000, "Bright piano"},
-    {0x472657aa27c66bffULL, 9600, "Snap"},
-    {0x4d865d4fad0a42f3ULL, 120000, "Smooth keys"},
-    {0x3317e8d77b8f206fULL, 38400, "Round bass"},
-    {0x55f37c548f7cde25ULL, 192000, "Silk pad"},
-    {0xe888b1ea1d111d13ULL, 7200, "Rimshot"},
-    {0x597aa9eef420de97ULL, 288000, "Shimmer pad"},
-    {0x99c8b7f0eeb15023ULL, 192000, "Glass bell"},
-    {0xd132bd243bf0923bULL, 240000, "Wind"},
-    {0xc30338f169a5f750ULL, 384000, "Drone"},
-    {0xcec3b36c5a7a5bc7ULL, 38400, "Square lead"},
-    {0x8f9b42685ce258e7ULL, 24000, "Pulse bass"},
-    {0x503641f2c44c00ebULL, 9600, "Noise drum"},
-    {0x34973d99da40c0fbULL, 19200, "Coin"},
-    {0x8c4661d0a56c250fULL, 16800, "Laser zap"},
-    {0x4a8ac7c5e01598a1ULL, 144000, "Choir aah"},
-    {0xa29ae0db0c477b7dULL, 192000, "Deep choir"},
-    {0x2cbaa2e95b6fdd51ULL, 192000, "Ooh pad"},
-    {0x5800c76616f753d4ULL, 19200, "Vocal chop"},
-    {0xf0bf9f8e2ada01f3ULL, 72000, "Talkbox lead"},
-    {0x98c2430fa43eb9afULL, 72000, "Robot vowels"},
-    {0x29a981ed2906aab7ULL, 96000, "Breathy ah"},
-    {0x22e3abbe4c44fe75ULL, 57600, "Ee lead"},
-    {0x2070b7844e3fd236ULL, 192000, "Riser"},
-    {0x538fc657d414861bULL, 144000, "Impact"},
+        static const struct { unsigned long long h; long n; const char *name; } HASHES[] = {
+        {0x9c8c87e0fdcef551ULL, 28800, "Deep bass"},
+        {0xdf29b6f1c2d62595ULL, 67200, "Piano stab"},
+        {0xb809f00f571b5719ULL, 24000, "Chord stab"},
+        {0x8cd5cbe97066e22bULL, 21600, "Floor kick"},
+        {0xa11acf4a63d23137ULL, 16800, "Open hat"},
+        {0x8d4ba05fe90340cbULL, 21600, "Acid line"},
+        {0xba6e9595052bd617ULL, 38400, "Rumble"},
+        {0x1127e023cb2a7175ULL, 16800, "Hypnotic stab"},
+        {0xfd334c7561c8d2efULL, 24000, "Industrial kick"},
+        {0xb949a7aff7cbecffULL, 96000, "Laser sweep"},
+        {0x9e451844c5f50afbULL, 19200, "Boom bap kick"},
+        {0xc6c26eb5d5ece86bULL, 14400, "Dusty snare"},
+        {0xdf6725763096c9bcULL, 96000, "Soul keys"},
+        {0xfda3db7714308177ULL, 38400, "Upright bass"},
+        {0x31b0808752e30bfbULL, 86400, "808"},
+        {0x1632c432870c8fa3ULL, 5760, "Trap hat"},
+        {0x7ce1382ceff2f37fULL, 21600, "Clap"},
+        {0xb8fe4b838354fa19ULL, 76800, "Dark bell"},
+        {0x8e30432400c155e8ULL, 57600, "Flute lead"},
+        {0x3b2f62eb4cc8b10bULL, 96000, "Lo-fi keys"},
+        {0xef49b0235ac52ff7ULL, 192000, "Tape pad"},
+        {0xa00b075c16dfeaf7ULL, 16800, "Lo-fi kick"},
+        {0xea7f2a9c8848b075ULL, 192000, "Vinyl crackle"},
+        {0xd3c3a5fd8d1bf58fULL, 96000, "Reese"},
+        {0xaadb5f768471288bULL, 48000, "Rolling sub"},
+        {0xef2b60ef1ab02c63ULL, 57600, "Neuro growl"},
+        {0x28ff3af0d64a3eafULL, 12000, "Break snare"},
+        {0x7a45aa91ef47bf6bULL, 96000, "Wobble bass"},
+        {0x2c3d1c9c9b78703cULL, 48000, "Screech"},
+        {0xdb3976d1bbe0321fULL, 120000, "Sub drop"},
+        {0x5696a0f8add5a533ULL, 67200, "Retro lead"},
+        {0x02de1aa6783c991cULL, 192000, "Analog pad"},
+        {0xbe2fd0eb839b7ae8ULL, 21600, "Arp pluck"},
+        {0x5783ca1121fb9d87ULL, 28800, "Drum machine tom"},
+        {0xa96ee7e7d6ed98ffULL, 16800, "Synth bass"},
+        {0x588c3f0045e46bd6ULL, 72000, "Supersaw"},
+        {0x5b1245ba76cbb86fULL, 28800, "Pop pluck"},
+        {0xd1e7149ae3d67777ULL, 96000, "Bright piano"},
+        {0x11531023caa69417ULL, 9600, "Snap"},
+        {0x85484262b0c19724ULL, 120000, "Smooth keys"},
+        {0x551d217636d379efULL, 38400, "Round bass"},
+        {0x06e3db851ce43c1dULL, 192000, "Silk pad"},
+        {0xf27b3fd379582ce7ULL, 7200, "Rimshot"},
+        {0x3d78c7be806ca52dULL, 288000, "Shimmer pad"},
+        {0xd0c02da73a9b9ffdULL, 192000, "Glass bell"},
+        {0x1b1b0d0fe31badc3ULL, 240000, "Wind"},
+        {0x03cf38bf303d498cULL, 384000, "Drone"},
+        {0x58fa6975512e956cULL, 38400, "Square lead"},
+        {0x6ecb5d05f99f9e47ULL, 24000, "Pulse bass"},
+        {0x0314c9cd5b7893fbULL, 9600, "Noise drum"},
+        {0x4d84ff38749536c7ULL, 19200, "Coin"},
+        {0x98e00e9b905e1663ULL, 16800, "Laser zap"},
+        {0xf893ea70251ddf80ULL, 144000, "Choir aah"},
+        {0xe970419d62ba1cc4ULL, 192000, "Deep choir"},
+        {0x112c8ad8b5d5ec1fULL, 192000, "Ooh pad"},
+        {0x0d6557ab2e69e953ULL, 19200, "Vocal chop"},
+        {0x42da7fec0d796142ULL, 72000, "Talkbox lead"},
+        {0x3793d48919633a36ULL, 72000, "Robot vowels"},
+        {0x44585edad100a60fULL, 96000, "Breathy ah"},
+        {0x887ffc7e4c8a5c74ULL, 57600, "Ee lead"},
+        {0x761e4c87e419721eULL, 192000, "Riser"},
+        {0x68cb381cdc48d281ULL, 144000, "Impact"},
         };
-        int rate0 = g_rate, bad = (int)(sizeof RENDER_HASH / sizeof RENDER_HASH[0]) != NSYNTH_PRESETS;
+        int rate0 = g_rate, bad = (int)(sizeof HASHES / sizeof HASHES[0]) != NSYNTH_PRESETS;
         g_rate = 48000;
-        for (int i = 0; i < NSYNTH_PRESETS && i < (int)(sizeof RENDER_HASH / sizeof RENDER_HASH[0]); i++) {
-            SynthSound y;
-            synth_from_preset(&y, i);
-            long n = 0;
-            float *d = render_synth(&y, &n);
+        for (int i = 0; i < NSYNTH_PRESETS && i < (int)(sizeof HASHES / sizeof HASHES[0]); i++) {
+            SynthSound y; synth_from_preset(&y, i); long n = 0; float *d = render_synth(&y, &n);
             unsigned long long h = 1469598103934665603ULL;
             for (long k = 0; d && k < 2 * n; k++) {
-                unsigned char b[4];
-                memcpy(b, &d[k], 4);
-                for (int j = 0; j < 4; j++) {
-                    h ^= b[j];
-                    h *= 1099511628211ULL;
-                }
+                unsigned char b[4]; memcpy(b, &d[k], 4);
+                for (int j = 0; j < 4; j++) { h ^= b[j]; h *= 1099511628211ULL; }
             }
-            if (!d || n != RENDER_HASH[i].n || h != RENDER_HASH[i].h) {
-                fprintf(stderr, "  (preset %d \"%s\": %ld frames, hash %016llx; 0.11 had %ld, %016llx)\n", i,
-                        SYNTH_PRESETS[i].name, n, h, RENDER_HASH[i].n, RENDER_HASH[i].h);
+            if (!d || n != HASHES[i].n || h != HASHES[i].h || strcmp(SYNTH_PRESETS[i].name, HASHES[i].name)) {
+                fprintf(stderr, "  (hash %s: %ld/%016llx, expected %ld/%016llx)\n", SYNTH_PRESETS[i].name,
+                        n, h, HASHES[i].n, HASHES[i].h);
                 bad++;
             }
             free(d);
         }
         g_rate = rate0;
-#ifdef _WIN32
-        bad = 0;        /* the hashes were taken with Linux's maths library: Windows' sin and pow round differently */
-#endif
-        check(!bad, "the shared voice engine renders all 62 Generator presets bit for bit as 0.11 did");
+        check(!bad, "every Generator preset's rendered sound is unchanged, bit for bit");
+    }
+
+    /* ---- every Generator preset: the voice ends after note-off ---- */
+    {
+        int rate0 = g_rate;
+        g_rate = 48000;
+        int bad = 0;
+        for (int i = 0; i < NSYNTH_PRESETS; i++) {
+            SynthSound y;
+            synth_from_preset(&y, i);
+            SynthPatch q;
+            synth_sound_patch(&y, &q);
+            double freq = tuning_hz_current(y.a4, y.note);
+            long note = (long)(y.seconds * SR);
+            long tail = (!strcmp(SYNTH_PRESETS[i].kind, "Pad") || strstr(SYNTH_PRESETS[i].name, "pad") ||
+                         strstr(SYNTH_PRESETS[i].name, "choir")) ? 6 * SR : 2 * SR;
+            float *d = calloc((size_t)(note + tail) * 2, sizeof(float));
+            SynthVoice v;
+            synth_voice_init(&v, &q, freq, y.seconds, y.note, 1, 1);
+            synth_voice_render(&v, d, (int)note, 0);
+            synth_voice_note_off(&v);
+            synth_voice_render(&v, d + 2 * note, (int)tail, 0);
+            int ok = d != NULL;
+            long last = note + tail - SR / 10;
+            for (long k = 2 * last; ok && k < 2 * (note + tail); k++)
+                if (!isfinite(d[k]) || fabsf(d[k]) >= 1e-3f) ok = 0;
+            if (!ok) {
+                fprintf(stderr, "  (preset %d \"%s\": tail still above -60 dB)\n", i, SYNTH_PRESETS[i].name);
+                bad++;
+            }
+            free(d);
+        }
+        g_rate = rate0;
+        check(!bad, "every Generator preset ends within 2 s of note-off (6 s for pads)");
     }
 
     /* ---- Synth modulation: LFOs and the mod envelope */
@@ -2726,13 +2748,15 @@ int selftest(void)
         z.patch.modenv.target = LFO_TARGET_PITCH;
         z.patch.modenv.amount = 2;
         z.patch.modenv.bipolar = 1;
+        z.patch.trim = 1.25;                     /* the preset's output trim is part of the patch */
         synth_patch_text(&z.patch, t1, sizeof t1);
         SynthPatch back;
         synth_patch_parse(t1, &back);
         synth_patch_text(&back, t2, sizeof t2);
         check(strcmp(t1, t2) == 0 && strstr(t1, "lfo1_target") == NULL &&
-                  strstr(t1, "lfo2_target") != NULL && strstr(t1, "mod_target") != NULL,
-              "new modulation saves and loads as its own tokens");
+                  strstr(t1, "lfo2_target") != NULL && strstr(t1, "mod_target") != NULL &&
+                  fabs(back.trim - 1.25) < 1e-6,
+              "new modulation and the output trim save and load as their own tokens");
         SynthSound plain;
         synth_plain(&plain);
         synth_patch_text(&plain.patch, t2, sizeof t2);
@@ -2755,7 +2779,8 @@ int selftest(void)
         int mod_saved = ml && mu->tracks[0].synth_sound.patch.lfo[1].target == LFO_TARGET_CUTOFF &&
                         fabs(mu->tracks[0].synth_sound.patch.lfo[1].depth - 3) < 1e-6 &&
                         mu->tracks[0].synth_sound.patch.modenv.target == LFO_TARGET_PITCH &&
-                        mu->tracks[0].synth_sound.patch.modenv.bipolar;
+                        mu->tracks[0].synth_sound.patch.modenv.bipolar &&
+                        fabs(mu->tracks[0].synth_sound.patch.trim - 1.25) < 1e-6;
         check(ms && mod_saved, "a Synth patch with modulation saves and loads with the project");
         if (ml) project_free(mu);
         free(mu);
@@ -2790,7 +2815,7 @@ int selftest(void)
             dc += fabs(mean / (2 * n)) > 0.03;
             free(d);
         }
-        check(!bad && !quiet && !dc, "every Generator preset renders clean, audible, level-matched audio with no DC");
+        check(!bad && !quiet && !dc, "every Generator preset renders clean, audible audio at one level, with no DC");
 
         int bass = 0;
         for (int i = 0; i < NSYNTH_PRESETS; i++)

@@ -49,10 +49,12 @@ typedef struct {
     float out[PH_BUFS][2][PH_MAX_FRAMES];
 } PhShm;
 
-/* Control messages: a 8-byte header followed by `len` bytes. */
+/* Control messages: a 8-byte header followed by `len` bytes.  PHM_GUI_CLOSED is unsolicited: the
+ * child's window was closed from its title bar, so it is not part of the ordered reply queue. */
 enum {
     PHM_OPEN = 1, PHM_OPEN_REPLY, PHM_CLOSE, PHM_STATE_GET, PHM_STATE_REPLY,
-    PHM_STATE_SET, PHM_GUI_OPEN, PHM_GUI_REPLY, PHM_GUI_CLOSE, PHM_PING, PHM_PONG
+    PHM_STATE_SET, PHM_GUI_OPEN, PHM_GUI_REPLY, PHM_GUI_CLOSE, PHM_PING, PHM_PONG,
+    PHM_GUI_CLOSED
 };
 typedef struct { uint32_t type, len; } PhMsg;
 

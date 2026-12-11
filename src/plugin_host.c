@@ -14,8 +14,9 @@
  *     PhOpen, the id, the file path and the state (each length-prefixed).  OPEN_REPLY is a
  *     PhOpenReply followed by nparams PhParamWire records.  STATE_GET/STATE_SET use a PhStateReply
  *     header; STATE_REPLY is that header followed by its n state bytes.  GUI_REPLY is a PhGuiReply
- *     (status != 0 means the window opened).  PING is answered with PONG.  CLOSE closes the plugin,
- *     marks the shm closed and exits 0.
+ *     (status != 0 means the window opened).  GUI_CLOSED is unsolicited: the user closed the child's
+ *     own window from its title bar, so the parent must not treat it as an ordered reply.  PING is
+ *     answered with PONG.  CLOSE closes the plugin, marks the shm closed and exits 0.
  *   - PH_EV_NOTE has key, vel, on and frame.  PH_EV_PARAM carries the plugin parameter index in
  *     param and the value in val.  Parameter changes the plugin makes itself are fed back with param
  *     set to the plugin's own parameter id, which is what protected.c maps back to its index.
@@ -56,6 +57,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <wchar.h>
 #else
 #include <fcntl.h>
 #include <poll.h>
@@ -138,10 +140,9 @@ static int host_attach_shm(const char *shm_name, PhShm **sp)
 
 static int host_has_gui(PlugInst *pi)
 {
-    (void)pi;
-    /* the child has no window/message pump of its own on Windows: claim no GUI, and GUI_OPEN
-     * answers "not available" cleanly instead of creating an unpumped window */
-    return 0;
+    /* This child owns a top-level Win32 window and pumps its messages on the control thread, so it
+     * can host the plugin's own editor exactly like the POSIX child hosts a floating X11 one. */
+    return plug_has_gui(pi);
 }
 
 static void host_audio_thread_setup(void)
@@ -339,6 +340,214 @@ static void outq_flush_wait(pp_fd fd, OutQ *q, PhShm *s, int ms)
         host_beat_main(s);
     }
 }
+
+/* ---- the plugin's window on Windows: a top-level window this child owns and pumps ---- */
+
+#ifdef _WIN32
+
+#define HOST_GUI_CLASS L"tinydaw-plugin-host-gui"
+
+/* One host process has one plugin, so one window.  out is the control queue the title-bar close
+ * announces itself on; it lives in plug_host_run for as long as the window can. */
+typedef struct {
+    HWND hwnd;
+    PlugInst *pi;
+    OutQ *out;
+    int destroying;
+    int sizing;                 /* inside our own SetWindowPos: do not re-enter the plugin's size path */
+} HostGui;
+
+static HostGui host_gui;
+static int host_gui_class_registered;
+
+static LRESULT CALLBACK host_gui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+
+static int host_gui_register_class(void)
+{
+    if (host_gui_class_registered) return 1;
+    WNDCLASSEXW wc;
+    memset(&wc, 0, sizeof wc);
+    wc.cbSize = sizeof wc;
+    wc.lpfnWndProc = host_gui_wndproc;
+    wc.hInstance = GetModuleHandleW(NULL);
+    wc.hIcon = LoadIconW(NULL, (LPCWSTR)IDI_APPLICATION);
+    wc.hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+    wc.lpszClassName = HOST_GUI_CLASS;
+    ATOM a = RegisterClassExW(&wc);
+    if (!a && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return 0;
+    host_gui_class_registered = 1;
+    return 1;
+}
+
+/* Destroy the plugin's view first (it may still use the HWND), then the window.  A title-bar close
+ * queues an unsolicited GUI_CLOSED so the parent clears gui_was and does not reopen it on restart;
+ * a close the parent asked for must not send one back. */
+static void host_gui_destroy(int notify)
+{
+    if (host_gui.destroying) return;
+    HWND hwnd = host_gui.hwnd;
+    PlugInst *pi = host_gui.pi;
+    OutQ *out = host_gui.out;
+    if (!hwnd) {
+        if (pi && plug_gui_is_open(pi)) plug_gui_close(pi);
+        return;
+    }
+    host_gui.destroying = 1;
+    host_gui.hwnd = NULL;
+    host_gui.pi = NULL;
+    host_gui.out = NULL;
+    if (pi) plug_gui_close(pi);
+    DestroyWindow(hwnd);
+    host_gui.destroying = 0;
+    if (notify && out) (void)outq_push(out, PHM_GUI_CLOSED, NULL, 0);
+}
+
+/* Make the client area w x h: the plugin draws in the client, the frame is ours. */
+static void host_gui_resize_client(int w, int h)
+{
+    if (!host_gui.hwnd || w <= 0 || h <= 0) return;
+    RECT r = {0, 0, w, h};
+    DWORD style = (DWORD)GetWindowLongPtrW(host_gui.hwnd, GWL_STYLE);
+    DWORD ex = (DWORD)GetWindowLongPtrW(host_gui.hwnd, GWL_EXSTYLE);
+    AdjustWindowRectEx(&r, style, FALSE, ex);
+    SetWindowPos(host_gui.hwnd, NULL, 0, 0, r.right - r.left, r.bottom - r.top,
+                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+static LRESULT CALLBACK host_gui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case WM_CLOSE:
+        host_gui_destroy(1);        /* the title bar (or the plugin asking us to close) */
+        return 0;
+    case WM_SIZE:
+        /* The user resized our frame: let the plugin fit its editor to the new client area. */
+        if (wp != SIZE_MINIMIZED && !host_gui.sizing && host_gui.pi) {
+            int w = LOWORD(lp), h = HIWORD(lp), w0 = w, h0 = h;
+            host_gui.sizing = 1;
+            plug_gui_set_size(host_gui.pi, &w, &h);
+            if (w > 0 && h > 0 && (w != w0 || h != h0)) host_gui_resize_client(w, h);
+            host_gui.sizing = 0;
+        }
+        return DefWindowProcW(hwnd, msg, wp, lp);
+    default:
+        return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+}
+
+static int host_gui_show(PlugInst *pi, OutQ *out, int *w, int *h)
+{
+    *w = *h = 0;
+    if (!pi) return 0;
+    if (host_gui.hwnd) {
+        /* An open request for the already-open window: answer with its size instead of making a
+         * second window or tearing the first one down. */
+        if (host_gui.pi != pi) return 0;
+        RECT r;
+        if (!GetClientRect(host_gui.hwnd, &r)) return 0;
+        *w = r.right;
+        *h = r.bottom;
+        return 1;
+    }
+    if (!host_gui_register_class()) return 0;
+
+    DWORD style = WS_OVERLAPPEDWINDOW;
+    RECT frame = {0, 0, 400, 300};
+    AdjustWindowRectEx(&frame, style, FALSE, 0);
+
+    /* The manifest makes the ANSI APIs UTF-8, but the title still goes through the wide API so a
+     * non-ASCII plugin id never depends on the code page. */
+    wchar_t title[192];
+    if (!MultiByteToWideChar(CP_UTF8, 0, pi->id, -1, title, (int)(sizeof title / sizeof title[0])) || !title[0])
+        wcscpy(title, L"tinydaw plugin");
+
+    HWND hwnd = CreateWindowExW(0, HOST_GUI_CLASS, title, style, CW_USEDEFAULT, CW_USEDEFAULT,
+                                frame.right - frame.left, frame.bottom - frame.top,
+                                NULL, NULL, GetModuleHandleW(NULL), NULL);
+    if (!hwnd) return 0;
+
+    host_gui.hwnd = hwnd;
+    host_gui.pi = pi;
+    host_gui.out = out;
+    host_gui.destroying = 0;
+
+    if (!plug_gui_open(pi, (uintptr_t)hwnd, w, h)) {
+        host_gui.hwnd = NULL;
+        host_gui.pi = NULL;
+        host_gui.out = NULL;
+        DestroyWindow(hwnd);
+        return 0;
+    }
+
+    /* Only give the frame a sizing border when the plugin can follow a resize. */
+    DWORD style2 = (DWORD)GetWindowLongPtrW(hwnd, GWL_STYLE);
+    if (!plug_gui_resizable(pi)) style2 &= ~(DWORD)(WS_THICKFRAME | WS_MAXIMIZEBOX);
+    SetWindowLongPtrW(hwnd, GWL_STYLE, (LONG_PTR)style2);
+
+    RECT client = {0, 0, *w > 0 ? *w : 400, *h > 0 ? *h : 300};
+    DWORD ex = (DWORD)GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    AdjustWindowRectEx(&client, style2, FALSE, ex);
+    SetWindowPos(hwnd, NULL, 0, 0, client.right - client.left, client.bottom - client.top,
+                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    ShowWindow(hwnd, SW_SHOWNORMAL);
+    UpdateWindow(hwnd);
+    if (*w <= 0) *w = 400;
+    if (*h <= 0) *h = 300;
+    return 1;
+}
+
+static void host_gui_hide(PlugInst *pi, int notify, OutQ *out)
+{
+    (void)out;                      /* the open window already remembers its control queue */
+    if (host_gui.hwnd) host_gui_destroy(notify);
+    else if (pi && plug_gui_is_open(pi)) plug_gui_close(pi);
+}
+
+/* Never blocks: one PeekMessage pass for every window this child's control thread owns.  Called from
+ * the host loop only, never from the audio thread. */
+static void host_gui_pump(void)
+{
+    if (!host_gui.hwnd) return;
+    MSG msg;
+    while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
+        if (msg.message == WM_QUIT) continue;
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+}
+
+/* The control wait must stay short enough that an open window still feels live; with no window the
+ * old 50 ms idle cadence is enough. */
+static int host_gui_wait_ms(void) { return host_gui.hwnd ? 10 : 50; }
+
+/* A plugin asked for a new editor size (e.g. a scale change): apply it and let WM_SIZE tell it. */
+static void host_gui_apply_resize(PlugInst *pi)
+{
+    int w = 0, h = 0;
+    if (host_gui.hwnd && pi && plug_gui_take_resize(pi, &w, &h)) host_gui_resize_client(w, h);
+}
+
+#else
+
+static int host_gui_show(PlugInst *pi, OutQ *out, int *w, int *h)
+{
+    (void)out;
+    return plug_gui_open(pi, 0, w, h);
+}
+
+static void host_gui_hide(PlugInst *pi, int notify, OutQ *out)
+{
+    (void)notify;
+    (void)out;
+    plug_gui_close(pi);
+}
+
+static void host_gui_pump(void) {}
+static int host_gui_wait_ms(void) { return 50; }
+static void host_gui_apply_resize(PlugInst *pi) { (void)pi; }
+
+#endif /* _WIN32 */
 
 /* ---- incoming control messages ---- */
 
@@ -569,7 +778,7 @@ static int handle_gui_open(PlugInst *pi, OutQ *out)
     memset(&r, 0, sizeof r);
     if (pi && host_has_gui(pi)) {
         int w = 0, h = 0;
-        if (plug_gui_open(pi, 0, &w, &h)) {
+        if (host_gui_show(pi, out, &w, &h)) {
             r.status = 1;                    /* protected.c treats nonzero as success */
             r.w = (uint32_t)(w < 0 ? 0 : w);
             r.h = (uint32_t)(h < 0 ? 0 : h);
@@ -615,7 +824,8 @@ static int handle_control(PhShm *s, PlugInst **pip, OutQ *out, uint32_t type, co
         return r;
     }
     case PHM_GUI_CLOSE:
-        if (*pip) plug_gui_close(*pip);
+        /* The parent asked: tear down the same window, but do not answer with GUI_CLOSED. */
+        if (*pip) host_gui_hide(*pip, 0, out);
         return CTRL_CONTINUE;
     case PHM_PING:
         return outq_push(out, PHM_PONG, NULL, 0) == 0 ? CTRL_CONTINUE : CTRL_FATAL;
@@ -624,6 +834,7 @@ static int handle_control(PhShm *s, PlugInst **pip, OutQ *out, uint32_t type, co
     case PHM_OPEN_REPLY:
     case PHM_STATE_REPLY:
     case PHM_GUI_REPLY:
+    case PHM_GUI_CLOSED:
         return CTRL_CONTINUE;                /* reply types are ours to send, not to receive */
     default:
         return CTRL_CONTINUE;
@@ -939,10 +1150,13 @@ int plug_host_run(const char *shm_name, intptr_t ctrl_fd, intptr_t wake_fd, pid_
         host_beat_main(s);
         if (host_parent_gone()) { rc = 0; break; }
 
-        /* Main only waits on control; the audio thread owns wake_fd.  A 50 ms timeout is the idle
-         * cadence (there is no 500 Hz poll anywhere). */
+        /* Dispatch anything the plugin's window posted (including a title-bar close).  The wait
+         * below is shorter while one is open so the window stays responsive; with no window the old
+         * 50 ms idle cadence is enough (there is no 500 Hz poll anywhere). */
+        host_gui_pump();
+        host_gui_apply_resize(pi);
         uint32_t open_seq = 0;
-        int cr = ctrl_service(cfd, &in, s, &pi, &out, &closed, 50, &open_seq);
+        int cr = ctrl_service(cfd, &in, s, &pi, &out, &closed, host_gui_wait_ms(), &open_seq);
         if (cr == CTRL_FATAL || cr == CTRL_OPEN_FAILED) { fatal = 1; rc = -1; break; }
         if (cr == CTRL_CLOSE || closed) { rc = 0; break; }
         if (cr == CTRL_EOF) { rc = 0; break; }
@@ -953,6 +1167,7 @@ int plug_host_run(const char *shm_name, intptr_t ctrl_fd, intptr_t wake_fd, pid_
                 /* Replace the success reply that is still queued with a clean open failure. */
                 outq_free(&out);
                 queue_open_reply(&out, NULL, "the plugin host could not start its audio thread", NULL);
+                host_gui_hide(pi, 0, &out);
                 plug_close(pi);
                 pi = NULL;
                 fatal = 1;
@@ -961,6 +1176,11 @@ int plug_host_run(const char *shm_name, intptr_t ctrl_fd, intptr_t wake_fd, pid_
             }
             audio_live = 1;
         }
+
+        /* A GUI_OPEN handled above may have just created the window; pump its first paint, and pick
+         * up a close that happened while control was being read, before sending replies. */
+        host_gui_pump();
+        host_gui_apply_resize(pi);
 
         /* Send what control asked for (an OPEN_REPLY, a state reply, ...) before idling. */
         if (outq_flush(cfd, &out) < 0) {
@@ -982,6 +1202,7 @@ int plug_host_run(const char *shm_name, intptr_t ctrl_fd, intptr_t wake_fd, pid_
     /* Always stop the audio thread before plug_close: it stops processing from its own thread and
      * pi->processing becomes 0, so main's close only deactivates and destroys. */
     audio_stop(&audio, &audio_live);
+    host_gui_hide(pi, 0, &out);          /* no GUI_CLOSED: this is our own shutdown, not the user */
     if (fatal) outq_flush_wait(cfd, &out, s, 1000);
     else outq_flush(cfd, &out);
     if (pi) plug_close(pi);

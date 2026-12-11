@@ -9908,6 +9908,22 @@ int selftest(void)
             sf_track_note(&t, s2, 48, 0, 0);
             sf_track_render(&t, a, 4096, 1);
             check(!sf_track_active(&t), "an SF2 release ends the note");
+            {                                    /* a clip's queued note plays once, not again every block */
+                SfTrack q; sf_track_init(&q);
+                q.inst = s2;
+                sf_track_event(&q, 10, 48, 100, 1);
+                sf_track_event(&q, 100, 48, 0, 0);
+                float qb[256 * 2];
+                int sounding = 0;
+                for (int blk = 0; blk < 400; blk++) {      /* over two seconds: far past the release */
+                    memset(qb, 0, sizeof qb);
+                    sf_track_render(&q, qb, 256, 1);
+                    sounding = sf_track_active(&q);
+                }
+                float qpk = 0;
+                for (int i = 0; i < 512; i++) qpk = fmaxf(qpk, fabsf(qb[i]));
+                check(q.nev == 0 && !sounding && qpk == 0, "an SF2 note queued for one block doesn't retrigger in later blocks");
+            }
             sf_track_note(&t, s2, 48, 100, 1);
             sf_track_note(&t, s2, 48, 100, 1);
             check(sf_track_active(&t), "an SF2 choke group starts the new hit");

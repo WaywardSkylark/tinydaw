@@ -48,7 +48,7 @@ typedef struct {
 /* A running copy of plugin `id`, restored from `state` (n bytes, may be NULL), ready to process at `rate`.
  * NULL when it isn't installed or won't start; err says why. */
 PlugInst *plug_open(const char *id, double rate, const void *state, size_t n, int offline, char *err, size_t errlen);
-/* `protected`: run a CLAP plugin in its own host process (Linux phase 3); ignored on Windows. */
+/* `protected`: run a CLAP plugin in its own host process (Linux, and Windows since crash4b step 2). */
 PlugInst *plug_open_ex(const char *id, double rate, const void *state, size_t n, int offline, int protected,
                        char *err, size_t errlen);
 PlugInst *plug_open_at(const char *path, int format, int index, const char *id, double rate, const void *state,

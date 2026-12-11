@@ -14,13 +14,14 @@ name=tinydaw-$version-windows-x64
 
 python3 -I win/package.py > /dev/null
 plugins=$(mktemp -d)
-cp -r win/build/tinydaw-test.clap win/build/tinydaw-crash.clap win/build/tinydaw-hang.clap win/build/tinydaw-test.vst3 "$plugins/"
+cp -r win/build/tinydaw-test.clap win/build/tinydaw-crash.clap win/build/tinydaw-hang.clap win/build/tinydaw-protected.clap win/build/tinydaw-test.vst3 "$plugins/"
 
 echo "windows-test: copying $name to $host:$dir"
 ssh -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "$host" "if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }; New-Item -ItemType Directory $dir | Out-Null" 2>/dev/null
 scp -q -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "win/dist/$name.zip" "$host:$dir/"
 ssh -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "$host" "Expand-Archive -Force $dir\\$name.zip $dir; New-Item -ItemType Directory $dir\\$name\\build | Out-Null" 2>/dev/null
 scp -q -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -r "$plugins"/* "$host:$dir/$name/build/"
+scp -q -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 win/test-protected.ps1 "$host:$dir/$name/"
 rm -rf "$plugins"
 
 echo "windows-test: running the self-test on $host"
@@ -34,3 +35,15 @@ cp "$log" win/selftest-windows.log
 rm -f "$log"
 echo "windows-test: full log in win/selftest-windows.log"
 [ "$summary" = "0 failed" ]
+
+echo "windows-test: protected plugin smoke test"
+pslog=$(mktemp)
+psraw=$(mktemp)
+ssh -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "$host" \
+    "cd $dir\\$name; powershell -NoProfile -ExecutionPolicy Bypass -File test-protected.ps1" 2>/dev/null > "$psraw"
+psrc=$?
+tr -d '\r' < "$psraw" > "$pslog"
+cat "$pslog"
+rm -f "$pslog" "$psraw"
+[ "$psrc" -eq 0 ] || { echo "windows-test: protected smoke test failed"; exit 1; }
+

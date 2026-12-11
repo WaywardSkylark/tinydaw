@@ -85,6 +85,6 @@ typedef struct { uint32_t status, w, h; } PhGuiReply;
 int plug_protected_supported(void);
 
 /* child entry point (plugin_host.c): called from main before SDL starts */
-int plug_host_run(const char *shm_name, int ctrl_fd, int wake_fd, pid_t parent_pid);
+int plug_host_run(const char *shm_name, intptr_t ctrl_fd, intptr_t wake_fd, pid_t parent_pid);
 
 #endif

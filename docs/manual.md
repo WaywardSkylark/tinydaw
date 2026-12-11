@@ -544,20 +544,24 @@ installed: `~/.clap`, `~/.vst3`, `/usr/lib/clap` and `/usr/lib/vst3` on Linux; `
   files in Music/tinydaw/Sets; the Synth's are kept as recipes. Old builds open the first note (the
   set line is unknown to them). The same **Keep as sounds** button is on the Synth-compatible Track
   page for a track playing the built-in Synth.
-- **Protected (Linux, CLAP):** a plugin's panel has a **Protected** switch. Off (the default) is the
-  fast native path; on runs that instance in a child process of its own. The child owns the plugin and
-  its window (a separate top-level window), while tinydaw keeps the parameter list and the saved
-  state. Protected audio runs one scheduling lookahead behind: 2 blocks (512 frames, 10.7 ms) for
-  a 256-frame device buffer, 3 for 512, 5 for 1024. That latency is reported to delay
-  compensation like the plugin's own latency. If the child crashes or stops
-  answering for about two seconds, tinydaw fades that track out, keeps the rest of the song and the
-  window running, and the plugin shows **Plugin crashed** with **Restart plugin**. Restarting
-  reopens the child, restores the last good state and parameters, and sends all-notes-off. The
-  switch is saved with the plugin, so a live set reopens protected. Export and bounce wait for the
-  child instead of adding the block, and a protected export matches the native one. If a protected
-  plugin crashes during an export, the export finishes with that track silent but the status line
-  and the command line say which plugin crashed and from which m:ss it is silent. Windows hides
-  this switch until the next phase; VST3 is not protected yet.
+- **Protected (Linux, CLAP and VST3):** a plugin's panel has a **Protected** switch. Off (the default)
+  is the fast native path; on runs that instance in a child process of its own. The child has an
+  audio thread that does only `process()` and a main thread for state, GUI, timers and idle work,
+  so a slow state save or a busy window does not stop the sound. The main thread shows **Starting…**
+  while the child opens or restarts, and the interface keeps running. Protected audio runs one
+  scheduling lookahead behind: 2 blocks (512 frames, 10.7 ms) for a 256-frame device buffer, 3 for
+  512, 5 for 1024; that latency is reported to delay compensation. If the audio thread stops for
+  two seconds, or the main thread stops without a declared state/GUI call, tinydaw fades that
+  track out, keeps the rest running, and shows **Plugin crashed** with **Restart plugin**. State
+  save/load and GUI creation get 30 seconds before they count as a hang. The switch is saved with
+  the plugin. Saving a protected plugin's state asks the child and uses the last good state at once,
+  so a slow save does not hold up the interface; opening its window is queued the same way. Export
+  and bounce wait for the child instead of adding the block, and a protected export matches the
+  native one. If a protected plugin crashes during an export, the export
+  finishes with that track silent but the status line and command line say which plugin crashed
+  and from which m:ss. Windows hides this switch until the next phase. A protected VST3 has no
+  plugin-created child window yet (the native VST3 window needs an embedding parent); CLAP child
+  windows are separate top-level windows.
 - **Their own windows:** **Window** opens the plugin's own window, with all its controls. A protected
   plugin's window is a separate top-level window owned by its child process. Its settings
   also show as sliders in tinydaw (up to 64 of them).

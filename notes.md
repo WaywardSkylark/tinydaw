@@ -20,6 +20,20 @@ way they are.
 
 ### 2026-12-10: Protected plugins, crash phase 3 (Linux, CLAP MVP)
 
+- **Phase 4a (threads, async open, VST3).** The child now has an audio pthread that owns
+  `process()`/events/feedback and a main thread for control, state, GUI, timers and `plug_idle`.
+  `audio_beat` covers the audio thread; `main_beat` plus `main_busy` covers the main thread. A
+  stopped audio thread is caught after 2 s even while the main thread answers; a main thread in a
+  declared state/GUI call has 30 s, otherwise 2 s. Protected open/restart spawns/opens the child on a
+  worker thread (`plug_starting`, "Starting…"); export opens synchronously because it has no UI
+  frames. VST3 is selectable as Protected on Linux; protected VST3 export is byte-identical to
+  native and VST3 has no child-owned window. State saves and GUI opens send their request and return
+  immediately; `prot_idle` collects the ordered replies without blocking, so autosave never sleeps
+  on a slow/hung state save and the 30 s long-call limit stays only in the hang check. In the child
+  audio thread, `SDL_SetThreadPriority(TIME_CRITICAL)` (falling back to `setpriority(-15)`) gives the
+  same `nice -15`/TS class as SDL's `SDLAudioP15`; `ps -L` showed both at -15. `plug_idle_main`
+  shares the timer/fd work between the UI and the child's main thread. Publish is under the mixer's
+  audio lock; restart/automation has a 200-restart ASan/UBSan hammer check.
 - **User model.** A per-instance **Protected** switch (default off) is saved as
   `plugprotected <ref> 1` beside the plugin. Native stays the fast path. Protected starts one child
   process per plugin instance, the same tinydaw executable in a new `--plugin-host` mode.
@@ -38,21 +52,24 @@ way they are.
   all-notes-off. Offline waits for each block synchronously, so protected export is sample-exact
   with native (verified).
 - **Crash/hang.** The host disables core dumps at startup (`RLIMIT_CORE=0`). `plug_idle` reaps
-  the child and watches a heartbeat; after two seconds it kills and marks the instance. The track
+  the child and watches separate audio/main heartbeats; a stopped audio thread is killed after two
+  seconds, and a stopped main thread after two unless it is in a declared state/GUI call (30 s). The track
   fades the last good block once over 256 frames and then outputs zeros (no repeated stale block);
   the plugin keeps its last state and the project keeps the reference; **Restart plugin** respawns,
   restores state/params and resumes. Messages appear in the plugin panel and the status line;
   saving a crashed plugin saves its last good state. Only an offline/export instance notes a crash
   for the export warning (an atomic flag), so a live crash during an export is not misreported; the
   warning names the plugin and the m:ss from which its track is silent.
-- **Window.** The child opens the plugin's own top-level window; Phase 3 uses X11/XWayland (the
-  existing CLAP GUI path), with pure Wayland and embedding left for phase 4.
+- **Window.** A protected CLAP child opens the plugin's own top-level window (X11/XWayland); a
+  protected VST3 has no child-owned window yet because the VST3 view needs an embedding parent.
+  Pure Wayland and embedding are left for later.
 - **Windows.** The switch is hidden and `plug_protected_supported()` is false; the rest compiles and
   the native self-test passes. VST3 protection is phase 4.
-- **Tests.** `tests/test-protected.c` has six CLAP fixtures (normal gain, crash/hang in process,
-  crash in state load, crash in GUI create, slow process). The self-test covers native vs protected
-  offline equality, realtime PDC latency, crash/hang/state/GUI detection, restart, persistence and
-  the protected switch. `tests/test-protected.sh` / `make test-protected` adds native-vs-protected
+- **Tests.** `tests/test-protected.c` has ten CLAP fixtures (normal gain, crash/hang in process,
+  crash in state load, crash in GUI create, slow process, 500 ms and 5 s state saves, 3 s open and
+  3 s GUI). The self-test covers native vs protected offline equality, realtime PDC latency,
+  crash/hang/state/GUI detection, loop wraps, async open/restart frames, a 500 ms save with zero
+  missed blocks, a 5 s save and a busy window that stay alive, restart, persistence and the switch. `tests/test-protected.sh` / `make test-protected` adds native-vs-protected
   byte equality, a crash with another track still playing, and a hang; both stay up.
 - **Measured.** 512 frames (10.7 ms) of added scheduling lookahead at a 256-frame device buffer;
   768 at 512 and 1280 at 1024. A real CLAP stress run with Dragonfly
@@ -61,16 +78,14 @@ way they are.
   a hang is killed after the 2 s heartbeat (2.1 s); restart is 9-19 ms; a hung save returns in
   ~2.06 s. A realtime crash test keeps the audio-path call under 0.1 ms and detects the crash in
   ~0.12 s. Four protected instances over 60 s had **0 missed blocks** at dummy device buffers 256,
-  512 and 1024, and with the real device at 512; the same 512 run without periodic state saves also
-  had 0, so the small fixture's saves did not stall the child. The full state is 16 ring slots; a
-  slow real plugin's state save/load still blocks the single-threaded child and can look like a
-  hang if it takes over 2 s (phase 4 can beat from a second thread). One idle protected host used
-  0.000% CPU over 2 s (one wake a second), and no audio callback was slow or stalled. Known limit:
-  the child heartbeats only between plugin calls, so a plugin whose own state save/load blocks for
-  more than 2 s looks hung; phase 4 can beat from a second thread. Protected offline export and
-  native export are byte-identical. Phase 4:
-  VST3, grouped hosts, native Wayland/embedding, off-main-thread host open, per-instance memory and
-  startup, and a real-plugin crash fixture.
+  512 and 1024, and with the default backend at 512; the same 512 run without periodic state saves
+  also had 0. Phase 4a: 500 ms state save kept **0 missed blocks**; a 5 s save and a 3 s GUI stayed
+  alive; a 3 s open and restart each ran ~85 main-loop frames; 4 protected VST3 instances at 512
+  had 0 missed blocks, 0 re-arms, slowest 1.68 ms, and VST3 protected export was byte-identical to
+  native. One idle protected host used 0.000% CPU over 2 s. A plugin whose declared state/GUI call
+  exceeds 30 s is still treated as hung (phase 4b can add a separate heartbeat if needed). Phase 4:
+  grouped hosts, native Wayland/embedding, Windows, per-instance memory and startup, and a
+  real-plugin crash fixture.
 
 ### 2026-12-07: one Put on timeline, a console that fits, and the review leftovers
 

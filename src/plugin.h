@@ -55,6 +55,9 @@ PlugInst *plug_open_at(const char *path, int format, int index, const char *id, 
                        size_t n, int offline, char *err, size_t errlen);
 int plug_protected_supported(void);
 int plug_is_protected(const PlugInst *pi);
+int plug_starting(const PlugInst *pi);    /* protected: 1 while its host is opening/restarting (output is silence) */
+int plug_protected_start_ready(const PlugInst *pi); /* worker finished; caller holds the audio lock */
+void plug_protected_publish(PlugInst *pi);          /* publish the staged result; caller removed it from audio */
 int plug_crashed(const PlugInst *pi);
 const char *plug_crash_text(const PlugInst *pi);
 int plug_underruns(const PlugInst *pi);
@@ -122,6 +125,9 @@ int plug_gui_take_closed(PlugInst *pi);                  /* the plugin closed it
 /* The main thread, each frame: values plugins reported, and the timers, file descriptors and callbacks
  * they asked for. */
 void plug_idle(void);
+/* One instance's main-thread idle work: its on_main_thread callback, timers and file descriptors, but
+ * no to_ui drain (the thread that owns that queue drains it). */
+void plug_idle_main(PlugInst *pi);
 
 /* The audio role (docs/plugin-contract.md): a thread holds it while it runs a mixer, whichever OS thread
  * that is. Calls nest. */

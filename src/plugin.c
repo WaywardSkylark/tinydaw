@@ -526,7 +526,7 @@ static PlugInst *plug_open_info(const PlugInfo *info, const char *id, double rat
         snprintf(err, errlen, "out of memory");
         return NULL;
     }
-    pi->ops = protected && info->format == PLUG_CLAP && plug_protected_supported() ? &PLUG_PROTECTED_OPS : OPS[info->format];
+    pi->ops = protected && plug_protected_supported() ? &PLUG_PROTECTED_OPS : OPS[info->format];
     pi->rate = rate;
     pi->offline = offline;
     pi->in_ch = pi->out_ch = 2;
@@ -695,7 +695,7 @@ void plug_note_ui(PlugInst *pi, int key, float vel, int on)
 /* the audio thread's side */
 void plug_set_audio_at(PlugInst *pi, int i, double v, int frame)
 {
-    if (!pi || i < 0 || i >= pi->np) return;
+    if (!pi || plug_starting(pi) || i < 0 || i >= pi->np) return;
     pi->aval[i] = v;
     frame = frame < 0 ? 0 : frame;
     for (int k = 0; k < pi->npend; k++)
@@ -766,7 +766,7 @@ void plug_param_reported(PlugInst *pi, uint32_t id, double v)   /* the plugin mo
 void plug_process(PlugInst *pi, float *b, int n, long frame, double beats, double bpm, int playing)
 {
     if (!pi) return;
-    if (!pi->active) {
+    if (!pi->active || plug_starting(pi)) {
         pi->nnotes = 0;
         return;
     }
@@ -982,28 +982,35 @@ void plug_fd_remove(PlugInst *pi, int fd)
         if (pi->fds[i].fd == fd) pi->fds[i--] = pi->fds[--pi->nfds];
 }
 
-void plug_idle(void)
+/* One instance's main-thread idle work: its on_main_thread callback, timers and file descriptors.
+ * It never drains to_ui: whichever thread consumes that queue does so itself. */
+void plug_idle_main(PlugInst *pi)
 {
     double t = now_ms();
+    pi->ops->idle(pi);
+    for (int k = 0; k < pi->ntimers; k++)
+        if (t >= pi->timers[k].next) {
+            pi->timers[k].next = t + pi->timers[k].period_ms;
+            pi->timers[k].fn(pi, pi->timers[k].ctx, pi->timers[k].id);
+        }
+#ifndef _WIN32
+    for (int k = 0; k < pi->nfds; k++) {
+        struct pollfd p = {pi->fds[k].fd, (short)(((pi->fds[k].flags & 1) ? POLLIN : 0) | ((pi->fds[k].flags & 2) ? POLLOUT : 0)), 0};
+        if (poll(&p, 1, 0) > 0 && p.revents) {
+            int fl = ((p.revents & POLLIN) ? 1 : 0) | ((p.revents & POLLOUT) ? 2 : 0) | ((p.revents & (POLLERR | POLLHUP)) ? 4 : 0);
+            pi->fds[k].fn(pi, pi->fds[k].ctx, pi->fds[k].fd, fl);
+        }
+    }
+#endif
+}
+
+void plug_idle(void)
+{
     for (int i = 0; i < nopen; i++) {
         PlugInst *pi = open_insts[i];
         PlugMsg m;
         while (q_pop(pi->to_ui, &m))            /* what it reported while processing: the interface's copy */
             if (m.kind == PM_PARAM && m.i >= 0 && m.i < pi->np) pi->val[m.i] = m.v;
-        pi->ops->idle(pi);
-        for (int k = 0; k < pi->ntimers; k++)
-            if (t >= pi->timers[k].next) {
-                pi->timers[k].next = t + pi->timers[k].period_ms;
-                pi->timers[k].fn(pi, pi->timers[k].ctx, pi->timers[k].id);
-            }
-#ifndef _WIN32
-        for (int k = 0; k < pi->nfds; k++) {
-            struct pollfd p = {pi->fds[k].fd, (short)(((pi->fds[k].flags & 1) ? POLLIN : 0) | ((pi->fds[k].flags & 2) ? POLLOUT : 0)), 0};
-            if (poll(&p, 1, 0) > 0 && p.revents) {
-                int fl = ((p.revents & POLLIN) ? 1 : 0) | ((p.revents & POLLOUT) ? 2 : 0) | ((p.revents & (POLLERR | POLLHUP)) ? 4 : 0);
-                pi->fds[k].fn(pi, pi->fds[k].ctx, pi->fds[k].fd, fl);
-            }
-        }
-#endif
+        plug_idle_main(pi);
     }
 }

@@ -1348,6 +1348,8 @@ void open_audio(void);
 void audio_output_lost(void);
 void audio_output_added(void);
 void audio_watchdog(void);
+void audio_input_lost(void);
+void audio_input_added(void);
 extern int audio_reopen_attempts;
 int armed_track(void);
 void cap_cb(void *ud, Uint8 *stream, int len);

@@ -16,6 +16,7 @@ static Uint32 audio_cb_count;
 static Uint32 audio_watchdog_seen;
 static Uint32 audio_watchdog_cb_time;
 static Uint32 audio_watchdog_last;
+static int input_waiting;            /* a lost microphone waits for the next add/settings action */
 
 
 /* --null-tests: the callback's output while playing, from the first block that plays (set under the lock). */
@@ -303,6 +304,7 @@ void close_input(void)
 
 int open_input(void)
 {
+    input_waiting = 0;
     close_input();
     SDL_AudioSpec want, have;
     SDL_zero(want);
@@ -338,6 +340,31 @@ int open_input(void)
     return 1;
 }
 
+static int input_wanted(void);
+
+/* The interface went away.  Close it, keep every buffered take, and save the part recorded so far:
+ * a USB microphone unplugged mid-take must not discard it.  input_update stays out of the way until
+ * a device-added event (or Settings) makes one new attempt. */
+void audio_input_lost(void)
+{
+    if (cap_dev) close_input();
+    input_waiting = 1;
+    if (any_mic_on()) {
+        int saved = mic_take_end();
+        status(saved >= 0 ? "Microphone lost: the part recorded so far was saved"
+                          : "Microphone lost: the part recorded so far is kept in memory");
+    } else {
+        status("Microphone lost: reconnect it or choose an input in Settings > Audio");
+    }
+}
+
+void audio_input_added(void)
+{
+    if (!input_wanted()) { input_waiting = 0; return; }
+    input_waiting = 0;
+    if (!cap_dev && !cap_fake && !open_input()) input_waiting = 1;
+}
+
 /* the automatic offset: one input buffer and one output buffer, in ms */
 double rec_offset_auto(void) { return (double)(cap_buffer + out_buffer) * 1000.0 / SR; }
 
@@ -348,11 +375,17 @@ static int any_armed(void) { return armed_count() > 0; }
 static long take_start;
 static int take_start_known;
 
-/* Each frame: the input open while it's wanted, meters, and anything new into every take. */
+static int input_wanted(void)
+{
+    return any_armed() || (panel_shown(RI_SETTINGS) && settings_sub == 1) || any_mic_on();
+}
+
+/* Every frame: open the input while it is wanted (but never retry a lost one until an add event or
+ * the user acts), then meters and any new frames into the takes. */
 void input_update(void)
 {
-    int want = any_armed() || (panel_shown(RI_SETTINGS) && settings_sub == 1) || any_mic_on();
-    if (want && !cap_dev && !cap_fake) {
+    int want = input_wanted();
+    if (want && !cap_dev && !cap_fake && !input_waiting) {
         static Uint32 tried;
         if (!tried || SDL_GetTicks() - tried > 3000) {
             tried = SDL_GetTicks();

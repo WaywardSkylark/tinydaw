@@ -1060,10 +1060,13 @@ int main(int argc, char **argv)
                 if (!e.adevice.iscapture) {
                     /* A removed unrelated device leaves ours playing; only act when ours stopped. */
                     if (!dev || SDL_GetAudioDeviceStatus(dev) == SDL_AUDIO_STOPPED) audio_output_lost();
+                } else if (cap_dev && SDL_GetAudioDeviceStatus(cap_dev) == SDL_AUDIO_STOPPED) {
+                    audio_input_lost();
                 }
                 break;
             case SDL_AUDIODEVICEADDED:
                 if (!e.adevice.iscapture) audio_output_added();
+                else audio_input_added();
                 break;
             case SDL_JOYDEVICEADDED: joy_added(e.jdevice.which); break;
             case SDL_JOYDEVICEREMOVED: joy_removed(e.jdevice.which); break;

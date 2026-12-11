@@ -4987,6 +4987,7 @@ int selftest(void)
         undo_redo(0);
         check(P.nclips == nc, "and undo takes it away");
         remove(path);
+
         memset(track_arm, 0, sizeof track_arm);   /* nothing armed: Rec doesn't record the microphone */
         frame();
         nc = P.nclips;
@@ -11031,6 +11032,48 @@ int selftest(void)
             cap_fake = kf;
             track_arm[0] = ka;
         }
+        /* A microphone unplugged mid-take keeps and saves what was recorded.  This is isolated at
+         * the end so the fake capture state of the earlier recording tests is not disturbed. */
+        {
+            char mic_home[1100], old_home[1100];
+            snprintf(mic_home, sizeof mic_home, "%s/tinydaw-mic-loss-%u", test_tmp(), (unsigned)SDL_GetTicks());
+            ensure_dir(mic_home);
+            snprintf(old_home, sizeof old_home, "%s", getenv("HOME") ? getenv("HOME") : "");
+            SDL_setenv("HOME", mic_home, 1);
+            new_project();
+            make_demo();
+            close_input();
+            int kf = cap_fake;
+            cap_fake = 1;
+            memset(track_arm, 0, sizeof track_arm);
+            track_arm[0] = 1;
+            mic_take_start();
+            free(mic[0].buf);
+            mic[0].cap = SR / 2;
+            mic[0].buf = calloc((size_t)mic[0].cap * 2, sizeof(float));
+            mic[0].n = SR / 2;
+            mic[0].start = 0;
+            mic[0].start_known = 1;
+            for (long i = 0; i < mic[0].n; i++)
+                mic[0].buf[2 * i] = mic[0].buf[2 * i + 1] = 0.2f * sinf((float)i * 0.05f);
+            int before = P.nclips;
+            audio_input_lost();
+            int clip = P.nclips == before + 1 ? P.nclips - 1 : -1;
+            const Sample *sm = clip >= 0 ? &P.samples[P.clips[clip].sample] : NULL;
+            check(!mic[0].on && clip >= 0 && sm && sm->frames >= SR / 2 - 1,
+                  "a microphone lost mid-take saves the part already recorded");
+            if (sm) { char pth[1024]; snprintf(pth, sizeof pth, "%s", sm->path); remove(pth); }
+            audio_input_added();
+            free(mic[0].buf);
+            mic[0].buf = NULL;
+            mic[0].cap = mic[0].n = 0;
+            memset(track_arm, 0, sizeof track_arm);
+            cap_fake = kf;
+            SDL_setenv("HOME", old_home, 1);
+            new_project();
+            frame();
+        }
+
         /* crash marker: a marker means the previous run did not reach the clean exit */
         const char *cp = tmpf("tinydaw-crash.marker");
         remove(cp);

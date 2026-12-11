@@ -2077,8 +2077,6 @@ int settings_content(int x, int y, int w)
             }
             y += 36;
         }
-        fnumber((SDL_Rect){x, y, w, 26}, "Master volume", &P.master, 0, 1.5, 0.004, "%.2f");
-        y += 36;
         y = wrapped(x, y, w, "The rate is saved with the project; higher rates keep more detail but use more memory "
                              "and processor.", DIM) + 8;
         section_end(&y);
@@ -2225,6 +2223,8 @@ int settings_content(int x, int y, int w)
         section_end(&y);
         }
         if (section_begin(x, &y, w, "PROJECT")) {
+        fnumber((SDL_Rect){x, y, w, 26}, "Master volume", &P.master, 0, 1.5, 0.004, "%.2f");
+        y += 36;
         {
             static int tsel;
             static char tnames[12][96];

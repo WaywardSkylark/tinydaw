@@ -1299,7 +1299,12 @@ void track_headers(void)
         int live = 0;                           /* tracks the session has (playing a slot, or stopped) */
         for (int t = 0; t < P.ntracks; t++) live += P.sess_play[t] != SESS_TIMELINE || P.sess_q[t] != SESS_NONE;
         int busy = live > 0 || P.sess_mode != SESS_BOTH;
+        char vbuf[48];
         const char *vl = session_view ? "View: Session" : "View: Timeline";
+        if (!session_view && live > 0) {
+            snprintf(vbuf, sizeof vbuf, "View: Timeline  %d", live);   /* live session tracks stay visible */
+            vl = vbuf;
+        }
         if (session_view)
             tip(vb, "You are in the session view. Click for the timeline (Tab). + beside it adds a track");
         else if (busy)

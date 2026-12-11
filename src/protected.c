@@ -1544,7 +1544,7 @@ static void prot_crash(Prot *p, const char *why)
     if (p->offline) plug_child_crash_note(p->id, p->last_frame);
     if (p->proc) {
         pp_kill(p->proc);
-        pp_wait(p->proc, 0, NULL);
+        pp_wait(p->proc, -1, NULL);
         pp_close_process(p->proc);
         p->proc = NULL;
         p->pid = 0;
@@ -1557,7 +1557,7 @@ static void prot_cleanup(Prot *p)
     if (!p) return;
     if (p->proc) {
         pp_kill(p->proc);
-        pp_wait(p->proc, 0, NULL);
+        pp_wait(p->proc, -1, NULL);
         pp_close_process(p->proc);
         p->proc = NULL;
         p->pid = 0;
@@ -1943,7 +1943,7 @@ static void prot_close(PlugInst *pi)
         }
         if (p->proc) {
             pp_kill(p->proc);
-            pp_wait(p->proc, 0, NULL);
+            pp_wait(p->proc, -1, NULL);
             pp_close_process(p->proc);
             p->proc = NULL;
         }
@@ -2223,7 +2223,7 @@ static int prot_restart(PlugInst *pi)
     p->restart_np = vals ? np : 0;
     if (p->proc) {
         pp_kill(p->proc);
-        pp_wait(p->proc, 0, NULL);
+        pp_wait(p->proc, -1, NULL);
         pp_close_process(p->proc);
         p->proc = NULL;
         p->pid = 0;

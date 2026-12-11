@@ -30,6 +30,16 @@ static long proc_cpu_ticks(pid_t pid)
         else if (tok == 12) st = atol(q);
     return ut + st;
 }
+
+/* A killed host must be reaped, not left as a zombie.  waitpid returning the pid means it was
+ * still there (zombie); ECHILD means the parent already reaped it. */
+static int pid_reaped(pid_t pid)
+{
+    if (pid <= 0) return 1;
+    int st = 0;
+    pid_t w = waitpid(pid, &st, WNOHANG);
+    return w == -1 && errno == ECHILD;
+}
 #endif
 
 #ifdef _WIN32
@@ -7801,6 +7811,7 @@ int selftest(void)
         plug_child_crash_clear();
         PlugInst *c = cp >= 0 ? plug_open_ex(plug_info(cp)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
         wait_protected_ready(c);
+        pid_t cpid = c ? (pid_t)plug_child_pid(c) : -1;
         check(c && plug_is_protected(c), "a crashing plugin opens protected");
         float z[512] = {0};
         Uint32 crash_ms = SDL_GetTicks();
@@ -7816,6 +7827,9 @@ int selftest(void)
             check(!plug_child_crash_take(cid, sizeof cid, &cf), "a live crash is not reported as an export crash");
         }
         printf("  (protected crash detected in %u ms; process killed)\n", (unsigned)crash_ms);
+#ifndef _WIN32
+        check(pid_reaped(cpid), "the crashed plugin host is reaped, not left as a zombie");
+#endif
         if (c) {
             size_t sn = 0;
             unsigned char *st = plug_save(c, &sn, NULL);
@@ -7824,6 +7838,11 @@ int selftest(void)
             Uint32 rt_ms = SDL_GetTicks();
             check(plug_restart(c), "a crashed plugin can restart");
             printf("  (protected restart took %u ms)\n", (unsigned)(SDL_GetTicks() - rt_ms));
+#ifndef _WIN32
+            pid_t newpid = (pid_t)plug_child_pid(c);
+            check(pid_reaped(cpid) && newpid > 0 && newpid != cpid,
+                  "a restarted plugin host uses a new pid and the old one is reaped");
+#endif
             plug_close(c);
         }
 

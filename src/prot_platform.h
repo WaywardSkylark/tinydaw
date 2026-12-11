@@ -12,11 +12,25 @@
 struct pp_proc;
 typedef struct pp_proc *pp_process;  /* the process and the job object that owns it */
 typedef intptr_t pp_fd;              /* a named-pipe/event HANDLE, or -1 */
+typedef intptr_t pp_thread;          /* a thread HANDLE */
 #else
+#include <pthread.h>
 #include <sys/types.h>
-typedef pid_t pp_process;
+typedef pid_t pp_process;            /* 0 when there is no child */
 typedef int pp_fd;
+typedef pthread_t pp_thread;
 #endif
+
+/* A thread entry point: the worker reports through the Prot's atomics, not a return value. */
+typedef void (*pp_thread_fn)(void *arg);
+int pp_thread_create(pp_thread *t, pp_thread_fn fn, void *arg);
+int pp_thread_join(pp_thread t);
+
+/* Monotonic milliseconds, sleep, this process's id, and the running executable's path. */
+double pp_now_ms(void);
+void pp_sleep_us(int us);
+int pp_getpid(void);
+int pp_executable_path(char *buf, size_t cap);
 
 /* Shared memory for PhShm.  create makes a fresh object and returns a handle suitable for spawn;
  * attach maps a handle the child inherited.  close unmaps (and drops the parent's handle). */
@@ -44,6 +58,7 @@ void pp_close_fd(pp_fd fd);
  * consuming anything, so a partial message never costs framing. */
 long pp_ctrl_read(pp_fd fd, void *buf, size_t n);
 long pp_ctrl_write(pp_fd fd, const void *buf, size_t n);
+int pp_ctrl_send_all(pp_fd fd, const void *buf, size_t n, int timeout_ms);   /* 0 sent, -1 error */
 int pp_ctrl_wait(pp_fd fd, int milliseconds);   /* 1 readable, 0 timed out, -1 closed/error */
 
 /* The one-way wake event: the parent signals, the child waits.  An auto-reset event, so one
@@ -54,6 +69,7 @@ int pp_wake_wait(pp_fd fd, int milliseconds);
 /* The child's OS process id (for diagnostics, not for killing) and the release of its handles.
  * close_process also drops the job (which kills any still-running child). */
 int pp_process_id(pp_process pid);
+int pp_status_crashed(int status);   /* nonzero when the wait status is a crash, not a clean exit */
 void pp_close_process(pp_process pid);
 
 #endif

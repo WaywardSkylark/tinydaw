@@ -43,6 +43,64 @@ static int pp_errno_from_win32(DWORD e)
     }
 }
 
+double pp_now_ms(void) { return (double)GetTickCount64(); }
+
+void pp_sleep_us(int us)
+{
+    if (us <= 0) return;
+    DWORD ms = (DWORD)((us + 999) / 1000);
+    Sleep(ms ? ms : 1);
+}
+
+int pp_getpid(void) { return (int)GetCurrentProcessId(); }
+
+int pp_executable_path(char *buf, size_t cap)
+{
+    if (!buf || cap == 0 || cap > 0xffffffffu) { errno = EINVAL; return -1; }
+    DWORD n = GetModuleFileNameA(NULL, buf, (DWORD)cap);
+    if (!n) { pp_errno_from_win32(GetLastError()); return -1; }
+    if (n >= cap) buf[cap - 1] = 0;   /* truncated, but still a NUL-terminated path */
+    return 0;
+}
+
+typedef struct {
+    pp_thread_fn fn;
+    void *arg;
+} pp_thread_boot;
+
+static DWORD WINAPI pp_thread_trampoline(LPVOID vp)
+{
+    pp_thread_boot b = *(pp_thread_boot *)vp;
+    free(vp);
+    b.fn(b.arg);
+    return 0;
+}
+
+int pp_thread_create(pp_thread *t, pp_thread_fn fn, void *arg)
+{
+    if (!t || !fn) { errno = EINVAL; return -1; }
+    pp_thread_boot *b = malloc(sizeof *b);
+    if (!b) { errno = ENOMEM; return -1; }
+    b->fn = fn;
+    b->arg = arg;
+    HANDLE h = CreateThread(NULL, 0, pp_thread_trampoline, b, 0, NULL);
+    if (!h) {
+        free(b);
+        return pp_errno_from_win32(GetLastError());
+    }
+    *t = (pp_thread)(intptr_t)h;
+    return 0;
+}
+
+int pp_thread_join(pp_thread t)
+{
+    if (!t) return 0;
+    HANDLE h = (HANDLE)(intptr_t)t;
+    DWORD w = WaitForSingleObject(h, INFINITE);
+    CloseHandle(h);
+    return w == WAIT_OBJECT_0 ? 0 : -1;
+}
+
 int pp_shm_create(size_t bytes, void **map, intptr_t *handle)
 {
     HANDLE h = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE,
@@ -384,6 +442,25 @@ long pp_ctrl_write(pp_fd fd, const void *buf, size_t n)
     return (long)wrote;
 }
 
+/* The control pipe is non-blocking, so a full pipe is retried until the timeout rather than
+ * sleeping inside WriteFile.  A partial write is kept. */
+int pp_ctrl_send_all(pp_fd fd, const void *buf, size_t n, int timeout_ms)
+{
+    const unsigned char *b = buf;
+    double start = pp_now_ms();
+    while (n) {
+        long k = pp_ctrl_write(fd, b, n);
+        if (k > 0) { b += k; n -= (size_t)k; continue; }
+        if (k < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+            if (timeout_ms >= 0 && pp_now_ms() - start >= timeout_ms) return -1;
+            pp_sleep_us(1000);
+            continue;
+        }
+        return -1;
+    }
+    return 0;
+}
+
 int pp_ctrl_wait(pp_fd fd, int milliseconds)
 {
     if (fd == -1) return -1;
@@ -416,6 +493,7 @@ int pp_wake_wait(pp_fd fd, int milliseconds)
 }
 
 int pp_process_id(pp_process pid) { return pid ? (int)pid->pid : 0; }
+int pp_status_crashed(int status) { return status != 0; }
 
 void pp_close_process(pp_process pid)
 {
@@ -435,6 +513,7 @@ void pp_close_process(pp_process pid)
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
+#include <stdlib.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/eventfd.h>
@@ -443,6 +522,62 @@ void pp_close_process(pp_process pid)
 #include <unistd.h>
 
 extern char **environ;
+
+double pp_now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000.0 + t.tv_nsec / 1e6;
+}
+
+void pp_sleep_us(int us)
+{
+    if (us <= 0) return;
+    struct timespec t = {us / 1000000, (long)(us % 1000000) * 1000};
+    nanosleep(&t, NULL);
+}
+
+int pp_getpid(void) { return (int)getpid(); }
+
+int pp_executable_path(char *buf, size_t cap)
+{
+    if (!buf || cap == 0) { errno = EINVAL; return -1; }
+    ssize_t k = readlink("/proc/self/exe", buf, cap - 1);
+    if (k < 0) return -1;
+    buf[k] = 0;
+    return 0;
+}
+
+typedef struct {
+    pp_thread_fn fn;
+    void *arg;
+} pp_thread_boot;
+
+static void *pp_thread_trampoline(void *vp)
+{
+    pp_thread_boot b = *(pp_thread_boot *)vp;
+    free(vp);
+    b.fn(b.arg);
+    return NULL;
+}
+
+int pp_thread_create(pp_thread *t, pp_thread_fn fn, void *arg)
+{
+    if (!t || !fn) { errno = EINVAL; return -1; }
+    pp_thread_boot *b = malloc(sizeof *b);
+    if (!b) { errno = ENOMEM; return -1; }
+    b->fn = fn;
+    b->arg = arg;
+    int rc = pthread_create(t, NULL, pp_thread_trampoline, b);
+    if (rc != 0) {
+        free(b);
+        errno = rc;
+        return -1;
+    }
+    return 0;
+}
+
+int pp_thread_join(pp_thread t) { return pthread_join(t, NULL) == 0 ? 0 : -1; }
 
 int pp_shm_create(size_t bytes, void **map, intptr_t *handle)
 {
@@ -556,6 +691,25 @@ long pp_ctrl_write(pp_fd fd, const void *buf, size_t n)
     }
 }
 
+/* The POSIX control socket send is blocking, exactly as the parent has always sent control
+ * messages; timeout_ms is a Windows-pipe concern and is not used here. */
+int pp_ctrl_send_all(pp_fd fd, const void *buf, size_t n, int timeout_ms)
+{
+    (void)timeout_ms;
+    const unsigned char *b = buf;
+    while (n) {
+#ifdef MSG_NOSIGNAL
+        ssize_t k = send(fd, b, n, MSG_NOSIGNAL);
+#else
+        ssize_t k = send(fd, b, n, 0);
+#endif
+        if (k <= 0) return -1;
+        b += k;
+        n -= (size_t)k;
+    }
+    return 0;
+}
+
 int pp_ctrl_wait(pp_fd fd, int milliseconds)
 {
     struct pollfd pf = {fd, POLLIN, 0};
@@ -595,6 +749,7 @@ int pp_wake_wait(pp_fd fd, int milliseconds)
 }
 
 int pp_process_id(pp_process pid) { return pid > 0 ? (int)pid : 0; }
+int pp_status_crashed(int status) { return WIFSIGNALED(status); }
 void pp_close_process(pp_process pid) { (void)pid; }
 
 #endif

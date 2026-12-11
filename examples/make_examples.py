@@ -186,16 +186,12 @@ AIRA, LUMI, KAI, REN = range(4)                  # the Clear singers (Aria, Lumi
 
 
 def load_presets():
-    """The Generator's presets from src/synth.c: name -> (patch fields, note, seconds)."""
-    src = open(os.path.join(ROOT, "src", "synth.c")).read()
-    out = {}
-    for m in re.finditer(r'PRESET\("([^"]+)",\s*"[^"]+",\s*"[^"]+",\s*"(?:[^"\\]|\\.)*",\s*(-?\d+),\s*([\d.]+),(.*?)\),\n', src, re.S):
-        fields = {}
-        for k, v in re.findall(r'\.(\w+)\s*=\s*([-\w.]+)', m.group(4)):
-            fields[k] = SW.get(v, SF.get(v, None)) if v in SW or v in SF else float(v)
-        out[m.group(1)] = (fields, int(m.group(2)), float(m.group(3)))
-    return out
-
+    """The Generator's presets, parsed by the same reader as tools/preset-audit.py."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("preset_audit", os.path.join(ROOT, "tools", "preset-audit.py"))
+    audit = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(audit)
+    return {p["name"]: (p["patch"], p["note"], p["seconds"]) for p in audit.parse_presets()}
 
 PRESETS = load_presets()
 INT_FIELDS = ("wave", "noosc", "wave2", "voices", "bursts", "filter", "vowel", "vowel2")

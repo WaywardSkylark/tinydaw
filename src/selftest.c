@@ -8073,6 +8073,60 @@ int selftest(void)
         }
 #endif
 
+        /* ---- Restart a protected plugin while the transport is running: no automatic restart,
+         * but the explicit one must not stop the other track or freeze the callback. ---- */
+        {
+            new_project();
+            GenParams lg = {WAVE_SAW, 57, 4.0, 0.5, 5, 30, 440};
+            int lsnd = sample_generate(&P, &lg);
+            long lbar = meter_bar_frame(&P, 1);
+            clip_add(lsnd, 1, 0, 0, lbar);
+            LOCK();
+            int lref = plugref_add(&P, "org.tinydaw.protected-gain", "tinydaw protected gain");
+            if (lref >= 0) {
+                P.plugs[lref].protected = 1;
+                P.tracks[0].rack.fx[0] = (RackFx){FXR_PLUGIN, 1, {(float)lref}};
+                P.tracks[0].rack.n = 1;
+                P.loop = 1;
+                P.loop_start = 0;
+                P.loop_end = lbar;
+                P.playhead = 0;
+                P.playing = 1;
+            }
+            UNLOCK();
+            frame();
+            PlugInst *lpi = lref >= 0 ? mixer_plugin(MX, lref) : NULL;
+            wait_protected_ready(lpi);
+            int was_paused = !dev || SDL_GetAudioDeviceStatus(dev) == SDL_AUDIO_PAUSED;
+            if (dev) SDL_PauseAudioDevice(dev, 1);
+            float lb[512];
+            double before = 0, after = 0;
+            for (int k = 0; k < 8; k++) {
+                memset(lb, 0, sizeof lb);
+                audio_cb(NULL, (Uint8 *)lb, (int)sizeof lb);
+                for (int i = 0; i < 512; i++) before += fabs(lb[i]);
+            }
+            int restarted = lpi && plug_restart(lpi);
+            wait_protected_ready(lpi);
+            for (int k = 0; k < 8; k++) {
+                memset(lb, 0, sizeof lb);
+                audio_cb(NULL, (Uint8 *)lb, (int)sizeof lb);
+                for (int i = 0; i < 512; i++) after += fabs(lb[i]);
+            }
+            if (dev && !was_paused) SDL_PauseAudioDevice(dev, 0);
+            LOCK();
+            P.playing = 0;
+            UNLOCK();
+            check(restarted && !plug_crashed(lpi) && plug_is_protected(lpi) &&
+                      lpi && plug_latency(lpi) >= 512,
+                  "restarting a protected plugin while playing keeps it protected with its latency");
+            check(before > 10.0 && after > 10.0,
+                  "the other track keeps sounding before and after a live protected restart");
+            /* lpi is still in the mixer: new_project closes it through mixer_plugins_sync. */
+            new_project();
+            frame();
+        }
+
 #ifndef _WIN32
         /* ---- Publish/restart while another thread hammers the automation arrays. */
         {

@@ -9255,6 +9255,7 @@ int selftest(void)
         /* the Plugins page lists what was found, with its format, vendor and use */
         show_panel(RI_PLUGINS);
         plugins_scroll = 0;
+        plugins_open_all();
         frame();
         check(plugins_listed >= 3 && plugins_scan_r.w > 0, "the Plugins page lists the plugins found, with a Scan button");
         check(strstr(plugins_row0, "CLAP") != NULL || strstr(plugins_row0, "VST3") != NULL,

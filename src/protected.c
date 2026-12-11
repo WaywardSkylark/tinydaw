@@ -7,6 +7,7 @@
 #include "protected.h"
 #include "compat.h"
 #include "daw.h"
+#include "ui.h"                     /* P, to report a rejected state on its project ref */
 
 #ifndef _WIN32
 #include <errno.h>
@@ -56,12 +57,15 @@ typedef struct {
     unsigned char *state;       /* the last good state, for save while crashed and restart */
     size_t nstate;
     /* Control requests the main thread has sent but whose replies have not arrived.  The child answers
-     * them in request order, so ctrl_q records what each reply is.  One STATE_GET and one GUI_OPEN are
-     * pending at a time; ctrl_in keeps a partly read message so a short read never loses framing. */
-    int state_pending;
+     * them in request order, so ctrl_q records what each reply is; ctrl_gen gives each STATE_GET its
+     * generation.  A state reply is not "the state" until its request is known: an explicit Save may
+     * have an older autosave request in flight.  ctrl_in keeps a partly read message so a short read
+     * never loses framing. */
+    unsigned long long state_req_gen, state_done_gen;   /* STATE_GET requests, and replies dispatched */
     double state_time;
     int gui_pending, gui_wanted, gui_status, gui_w, gui_h;
     unsigned char ctrl_q[PROT_CTRL_Q];
+    unsigned long long ctrl_gen[PROT_CTRL_Q];           /* the generation for a STATE_GET; 0 otherwise */
     int ctrl_qn;
     unsigned char *ctrl_in;
     size_t ctrl_in_len, ctrl_in_cap;
@@ -196,8 +200,9 @@ static int send_msg(int fd, uint32_t type, const void *p, uint32_t n)
 static void prot_ctrl_reset(Prot *p)
 {
     p->ctrl_qn = 0;
+    memset(p->ctrl_gen, 0, sizeof p->ctrl_gen);
+    p->state_req_gen = p->state_done_gen = 0;
     p->ctrl_in_len = 0;
-    p->state_pending = 0;
     p->gui_pending = 0;
     p->gui_wanted = 0;
     p->sync_done = 0;
@@ -230,16 +235,18 @@ static int prot_ctrl_grow(Prot *p, size_t need)
 static void prot_ctrl_dispatch(PlugInst *pi, Prot *p, const PhMsg *m, const unsigned char *body)
 {
     unsigned char kind = 0;
+    unsigned long long gen = 0;
     if (p->ctrl_qn > 0) {
         kind = p->ctrl_q[0];
+        gen = p->ctrl_gen[0];
         p->ctrl_qn--;
         memmove(p->ctrl_q, p->ctrl_q + 1, (size_t)p->ctrl_qn);
+        memmove(p->ctrl_gen, p->ctrl_gen + 1, (size_t)p->ctrl_qn * sizeof p->ctrl_gen[0]);
     }
     /* Receiving any reply is proof that the child's control thread is still making progress: a slow
      * state or GUI call has just finished, so do not let the old heartbeat time it out. */
     p->hb_time = now_ms();
     if (kind == PROT_REPLY_STATE_GET) {
-        p->state_pending = 0;
         if (m->type == PHM_STATE_REPLY && m->len >= sizeof(PhStateReply)) {
             PhStateReply r;
             memcpy(&r, body, sizeof r);
@@ -255,6 +262,8 @@ static void prot_ctrl_dispatch(PlugInst *pi, Prot *p, const PhMsg *m, const unsi
                 p->nstate = r.n;
             }
         }
+        /* The reply is consumed whether or not it was usable: this generation is no longer pending. */
+        if (gen > p->state_done_gen) p->state_done_gen = gen;
     } else if (kind == PROT_REPLY_STATE_SET) {
         p->sync_status = -1;
         if (m->type == PHM_STATE_REPLY && m->len >= sizeof(PhStateReply)) {
@@ -263,6 +272,15 @@ static void prot_ctrl_dispatch(PlugInst *pi, Prot *p, const PhMsg *m, const unsi
             p->sync_status = (int)r.status;
         }
         p->sync_done = 1;
+        if (p->sync_status != 0) {
+            /* The child rejected the state, but it is still alive and keeps the previous state.  Put
+             * the reason on the project ref so the plugin panel can show it. */
+            for (int i = 0; MX && i < P.nplugs; i++)
+                if (mixer_plugin(MX, i) == pi) {      /* this instance, not another copy of the same plugin */
+                    plug_ref_set_error(i, "the plugin rejected its state");
+                    break;
+                }
+        }
     } else if (kind == PROT_REPLY_GUI_OPEN) {
         p->gui_pending = 0;
         p->gui_status = 0;
@@ -909,6 +927,33 @@ static void prot_run(PlugInst *pi, int k, int n0, int n1, int first)
     }
 }
 
+/* Queue an asynchronous STATE_GET and return the generation it was given (0 if it was not sent).
+ * Its reply is matched in prot_ctrl_dispatch, so an older request's reply can be consumed without
+ * being mistaken for this one. */
+static unsigned long long prot_state_get(Prot *p)
+{
+    if (!p || p->fd < 0 || p->ctrl_qn >= PROT_CTRL_Q) return 0;
+    if (send_msg(p->fd, PHM_STATE_GET, NULL, 0) != 0) return 0;
+    unsigned long long gen = ++p->state_req_gen;
+    int at = p->ctrl_qn++;
+    p->ctrl_q[at] = PROT_REPLY_STATE_GET;
+    p->ctrl_gen[at] = gen;
+    p->state_time = now_ms();
+    return gen;
+}
+
+/* A malloc'd copy of the last good state (NULL for a plugin that keeps none). */
+static unsigned char *prot_state_copy(Prot *p, size_t *n)
+{
+    *n = 0;
+    if (!p->state) return NULL;
+    unsigned char *copy = malloc(p->nstate ? p->nstate : 1);
+    if (!copy) return NULL;
+    if (p->nstate) memcpy(copy, p->state, p->nstate);
+    *n = p->nstate;
+    return copy;
+}
+
 static unsigned char *prot_save(PlugInst *pi, size_t *n)
 {
     *n = 0;
@@ -925,46 +970,36 @@ static unsigned char *prot_save(PlugInst *pi, size_t *n)
         int pr;
         do pr = poll(&pf, 1, 0); while (pr < 0 && errno == EINTR);
         if (pr > 0) (void)prot_ctrl_pump(pi, p);
-        if ((!p->state_pending || now_ms() - p->state_time > PROT_STATE_OLD_MS) &&
-            p->ctrl_qn < PROT_CTRL_Q) {
-            if (send_msg(p->fd, PHM_STATE_GET, NULL, 0) == 0) {
-                p->ctrl_q[p->ctrl_qn++] = PROT_REPLY_STATE_GET;
-                p->state_pending = 1;
-                p->state_time = now_ms();
-            }
-        }
+        /* Autosave coalesces while any request is pending; after PROT_STATE_OLD_MS it asks again in
+         * case a reply was lost.  An explicit Save bypasses this and always asks below. */
+        if ((p->state_req_gen == p->state_done_gen || now_ms() - p->state_time > PROT_STATE_OLD_MS) &&
+            p->ctrl_qn < PROT_CTRL_Q)
+            (void)prot_state_get(p);
     }
-    if (!p->state) return NULL;
-    unsigned char *copy = malloc(p->nstate ? p->nstate : 1);
-    if (!copy) return NULL;
-    if (p->nstate) memcpy(copy, p->state, p->nstate);
-    *n = p->nstate;
-    return copy;
+    return prot_state_copy(p, n);
 }
 
-/* Explicit Save: ask for a fresh state and wait at most ms, then fall back to the last good copy.
- * Autosave never calls this. */
+/* Explicit Save: ask for a fresh state and wait at most ms for that request's reply, then fall back to
+ * the last good copy.  Autosave never calls this.  Asking even when an autosave STATE_GET is still in
+ * flight is the point: the older reply must not satisfy the Save. */
 static unsigned char *prot_save_wait(PlugInst *pi, size_t *n, int ms)
 {
-    unsigned char *last = prot_save(pi, n);
+    *n = 0;
     Prot *p = pi ? pi->impl : NULL;
-    if (!p || !atomic_load_explicit(&p->ready, memory_order_acquire) ||
-        atomic_load_explicit(&p->crashed, memory_order_acquire) || p->fd < 0) return last;
-    double end = now_ms() + (ms > 0 ? ms : 0);
-    while (p->state_pending && now_ms() < end) {
-        struct pollfd pf = {p->fd, POLLIN, 0};
-        int pr;
-        do pr = poll(&pf, 1, 10); while (pr < 0 && errno == EINTR);
-        if (pr > 0 && prot_ctrl_pump(pi, p) != 0) break;
+    if (!p) return NULL;
+    if (atomic_load_explicit(&p->ready, memory_order_acquire) &&
+        !atomic_load_explicit(&p->starting, memory_order_acquire) &&
+        !atomic_load_explicit(&p->crashed, memory_order_acquire) && p->fd >= 0) {
+        unsigned long long gen = prot_state_get(p);
+        double end = now_ms() + (ms > 0 ? ms : 0);
+        while (gen && p->state_done_gen < gen && now_ms() < end) {
+            struct pollfd pf = {p->fd, POLLIN, 0};
+            int pr;
+            do pr = poll(&pf, 1, 10); while (pr < 0 && errno == EINTR);
+            if (pr > 0 && prot_ctrl_pump(pi, p) != 0) break;
+        }
     }
-    if (p->state_pending) return last;
-    free(last);
-    *n = p->nstate;
-    if (!p->state) return NULL;
-    unsigned char *copy = malloc(p->nstate ? p->nstate : 1);
-    if (!copy) return NULL;
-    if (p->nstate) memcpy(copy, p->state, p->nstate);
-    return copy;
+    return prot_state_copy(p, n);
 }
 
 static int prot_set_state(PlugInst *pi, const void *data, size_t n, char *err, size_t errlen)

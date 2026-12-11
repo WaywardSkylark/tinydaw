@@ -16,8 +16,13 @@ way they are.
   declared state/GUI call has 30 s, otherwise 2 s. Protected open/restart spawns/opens the child on a
   worker thread (`plug_starting`, "Starting…"); export opens synchronously because it has no UI
   frames. VST3 is selectable as Protected on Linux; protected VST3 export is byte-identical to
-  native and VST3 has no child-owned window. tinydaw has no explicit audio-thread priority call (SDL
-  owns its callback), so the child audio thread uses the default priority; it was not raised.
+  native and VST3 has no child-owned window. State saves and GUI opens send their request and return
+  immediately; `prot_idle` collects the ordered replies without blocking, so autosave never sleeps
+  on a slow/hung state save and the 30 s long-call limit stays only in the hang check. In the child
+  audio thread, `SDL_SetThreadPriority(TIME_CRITICAL)` (falling back to `setpriority(-15)`) gives the
+  same `nice -15`/TS class as SDL's `SDLAudioP15`; `ps -L` showed both at -15. `plug_idle_main`
+  shares the timer/fd work between the UI and the child's main thread. Publish is under the mixer's
+  audio lock; restart/automation has a 200-restart ASan/UBSan hammer check.
 - **User model.** A per-instance **Protected** switch (default off) is saved as
   `plugprotected <ref> 1` beside the plugin. Native stays the fast path. Protected starts one child
   process per plugin instance, the same tinydaw executable in a new `--plugin-host` mode.

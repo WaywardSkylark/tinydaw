@@ -52,7 +52,7 @@ static void wait_protected_ready(PlugInst *pi)
 {
     for (int k = 0; pi && plug_starting(pi) && k < 600; k++) {
         plug_idle();
-        if (plug_protected_start_ready(pi)) plug_protected_publish(pi);
+        if (plug_protected_start_ready(pi)) { LOCK(); plug_protected_publish(pi); UNLOCK(); }
         SDL_Delay(10);
     }
 }
@@ -7970,7 +7970,7 @@ int selftest(void)
                 check(plug_starting(op), "a protected open returns while its host is still starting");
                 while (plug_starting(op) && frames < 600) {
                     frame();
-                    if (plug_protected_start_ready(op)) plug_protected_publish(op);
+                    if (plug_protected_start_ready(op)) { LOCK(); plug_protected_publish(op); UNLOCK(); }
                     frames++; SDL_Delay(10);
                 }
                 check(!plug_starting(op) && frames > 20,
@@ -7980,7 +7980,7 @@ int selftest(void)
                 int rr = plug_restart(op);
                 while (rr && plug_starting(op) && rf < 600) {
                     frame();
-                    if (plug_protected_start_ready(op)) plug_protected_publish(op);
+                    if (plug_protected_start_ready(op)) { LOCK(); plug_protected_publish(op); UNLOCK(); }
                     rf++; SDL_Delay(10);
                 }
                 check(rr && !plug_starting(op) && rf > 20,

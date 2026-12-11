@@ -7931,6 +7931,14 @@ int selftest(void)
             PlugInst *vp = vi >= 0 ? plug_open_ex(plug_info(vi)->id, 48000, NULL, 0, 0, 1, err, sizeof err) : NULL;
             wait_protected_ready(vp);
             if (vp) {
+                char se[200] = "";
+                Uint32 st0 = SDL_GetTicks();
+                int sframes = 0;
+                (void)plug_state_set(vp, "gain 0", 6, se, sizeof se);
+                while (SDL_GetTicks() - st0 < 2000) { frame(); sframes++; SDL_Delay(10); }
+                check(!plug_crashed(vp) && sframes > 30,
+                      "a hanging state load does not freeze the main loop");
+                printf("  (protected hanging state load: %d frames in 2 s)\n", sframes);
                 size_t vn = 0;
                 unsigned char *vs = plug_save(vp, &vn, NULL);   /* asks; returns the last good state */
                 free(vs);
@@ -7991,6 +7999,40 @@ int selftest(void)
             } else {
                 check(0, "the busy-GUI protected plugin opens");
             }
+        }
+        /* An explicit Save waits for a fresh protected state (autosave does not). */
+        {
+            new_project();
+            LOCK();
+            int wr = plugref_add(&P, "org.tinydaw.protected-gain", "tinydaw protected gain");
+            if (wr >= 0) { P.plugs[wr].protected = 1; P.tracks[0].rack.fx[0] = (RackFx){FXR_PLUGIN, 1, {(float)wr}}; P.tracks[0].rack.n = 1; }
+            UNLOCK();
+            frame();
+            PlugInst *wp = mixer_plugin(MX, wr);
+            wait_protected_ready(wp);
+            if (wp) {
+                plug_set_ui(wp, 0, -6.0);
+                frame();
+                plugins_capture_wait(2000);
+                int fresh = wr >= 0 && P.plugs[wr].state && strstr((char *)P.plugs[wr].state, "-6");
+                char ep[1100], em[200];
+                const char *ed2 = getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp";
+                snprintf(ep, sizeof ep, "%s/tinydaw-explicit-save-%u.tdaw", ed2, (unsigned)SDL_GetTicks());
+                Project *EU = malloc(sizeof *EU);
+                int esaved = fresh && project_save(&P, ep, em, sizeof em) == 0;
+                int eloaded = esaved && EU && project_load(EU, ep, em, sizeof em) == 0;
+                int ekept = eloaded && EU->plugs[0].state && strstr((char *)EU->plugs[0].state, "-6");
+                check(ekept, "an explicit Save's fresh protected state survives reopen");
+                printf("  (protected explicit Save: %.*s)\n", wr >= 0 ? (int)P.plugs[wr].nstate : 0,
+                       wr >= 0 && P.plugs[wr].state ? (char *)P.plugs[wr].state : "");
+                if (eloaded) project_free(EU);
+                free(EU);
+                remove(ep);
+            } else {
+                check(0, "the explicit-Save protected plugin opens");
+            }
+            new_project();
+            frame();
         }
 #endif
     }

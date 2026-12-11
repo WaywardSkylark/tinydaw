@@ -39,7 +39,10 @@ way they are.
   frames. VST3 is selectable as Protected on Linux; protected VST3 export is byte-identical to
   native and VST3 has no child-owned window. State saves and GUI opens send their request and return
   immediately; `prot_idle` collects the ordered replies without blocking, so autosave never sleeps
-  on a slow/hung state save and the 30 s long-call limit stays only in the hang check. In the child
+  on a slow/hung state save and the 30 s long-call limit stays only in the hang check. STATE_SET is
+  queued too; a hung state load does not block frames. An explicit song Save waits up to 2 s for
+  fresh protected state, while autosave uses the last good copy; the gain fixture's changed value
+  was present after Save. In the child
   audio thread, `SDL_SetThreadPriority(TIME_CRITICAL)` (falling back to `setpriority(-15)`) gives the
   same `nice -15`/TS class as SDL's `SDLAudioP15`; `ps -L` showed both at -15. `plug_idle_main`
   shares the timer/fd work between the UI and the child's main thread. Publish is under the mixer's

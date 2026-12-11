@@ -4272,13 +4272,14 @@ void plugins_tick(void)
     }
 }
 
-void plugins_capture(void)
+static void plugins_capture_ms(int wait_ms)
 {
     for (int i = 0; i < P.nplugs; i++) {
         PlugInst *pi = mixer_plugin(MX, i);
         if (!pi) continue;
         size_t n = 0;
-        unsigned char *st = plug_save(pi, &n, ui_lock);   /* (no lock unless it has to carry changes itself) */
+        unsigned char *st = wait_ms > 0 ? plug_save_wait(pi, &n, ui_lock, wait_ms)
+                                        : plug_save(pi, &n, ui_lock);
         if (!st) continue;
         if (n > PLUG_STATE_MAX) {
             free(st);
@@ -4290,6 +4291,9 @@ void plugins_capture(void)
         P.plugs[i].nstate = n;
     }
 }
+
+void plugins_capture(void) { plugins_capture_ms(0); }        /* autosave: never waits */
+void plugins_capture_wait(int ms) { plugins_capture_ms(ms); } /* explicit Save */
 
 /* The interface moving a plugin's parameter (a slider, the stress test). */
 void plugin_ui_set(PlugInst *pi, int i, double v) { plug_set_ui(pi, i, v); }   /* (lock-free: queued) */
@@ -4333,7 +4337,7 @@ static int plugin_params(int x, int y, int w, const RackFx *f, int key, int s)
         snprintf(label, sizeof label, "Protected: %s", prot ? "on" : "off");
         if (button((SDL_Rect){x + 16, y, w - 32, 26}, label, prot)) {
             size_t sn = 0;
-            unsigned char *st = plug_save(pi, &sn, ui_lock);
+            unsigned char *st = plug_save_wait(pi, &sn, ui_lock, 2000);
             LOCK();
             if (st) {
                 free(P.plugs[ref].state);

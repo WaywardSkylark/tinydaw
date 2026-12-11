@@ -131,7 +131,7 @@ int save_to(const char *path)
 {
     char msg[1200];
     recovery_pause("saving the song");
-    plugins_capture();
+    plugins_capture_wait(2000);
     if (project_save(&P, path, msg, sizeof msg) != 0) {
         status("Save failed: %s", msg);
         recovery_resume();

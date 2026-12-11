@@ -332,36 +332,7 @@ static int prot_ctrl_pump(PlugInst *pi, Prot *p)
     }
 }
 
-/* Wait for one synchronous reply while still collecting any older state/GUI replies.  Bounded by
- * PROT_TIMEOUT_MS, like the old recv path; this is never used by autosave or the GUI open. */
-static int prot_ctrl_wait_sync(PlugInst *pi, Prot *p)
-{
-    double end = now_ms() + PROT_TIMEOUT_MS;
-    while (!p->sync_done) {
-        double left = end - now_ms();
-        if (left <= 0) return -1;
-        struct pollfd pf = {p->fd, POLLIN, 0};
-        int slice = left > PROT_POLL_MS ? PROT_POLL_MS : (left > 1.0 ? (int)left : 1);
-        int pr;
-        do pr = poll(&pf, 1, slice); while (pr < 0 && errno == EINTR);
-        if (pr < 0) return -1;
-        if (pr == 0) {
-            if (p->pid > 0) {
-                int st;
-                pid_t w = waitpid(p->pid, &st, WNOHANG);
-                if (w == p->pid) {
-                    p->pid = -1;
-                    atomic_store_explicit(&p->worker_pid, 0, memory_order_release);
-                    prot_crash(p, "plugin host crashed");
-                    return -1;
-                }
-            }
-            continue;
-        }
-        if (prot_ctrl_pump(pi, p) != 0) return -1;
-    }
-    return 0;
-}
+
 
 /* control replies are small except state; caller frees *body.  p is optional: the open path stays
  * context-free (recv_msg_open) and gets the 10 s cap below. */
@@ -458,16 +429,7 @@ static int read_state_copy(PlugInst *pi, Prot *p, unsigned char **out, size_t *o
     return 0;
 }
 
-static int read_state(PlugInst *pi, Prot *p)
-{
-    unsigned char *copy = NULL;
-    size_t nn = 0;
-    if (read_state_copy(pi, p, &copy, &nn) != 0) return -1;
-    free(p->state);
-    p->state = copy;
-    p->nstate = nn;
-    return 0;
-}
+
 
 static int spawn_proc(PlugInst *pi, const PlugInfo *info, char *err, size_t errlen)
 {
@@ -980,6 +942,31 @@ static unsigned char *prot_save(PlugInst *pi, size_t *n)
     return copy;
 }
 
+/* Explicit Save: ask for a fresh state and wait at most ms, then fall back to the last good copy.
+ * Autosave never calls this. */
+static unsigned char *prot_save_wait(PlugInst *pi, size_t *n, int ms)
+{
+    unsigned char *last = prot_save(pi, n);
+    Prot *p = pi ? pi->impl : NULL;
+    if (!p || !atomic_load_explicit(&p->ready, memory_order_acquire) ||
+        atomic_load_explicit(&p->crashed, memory_order_acquire) || p->fd < 0) return last;
+    double end = now_ms() + (ms > 0 ? ms : 0);
+    while (p->state_pending && now_ms() < end) {
+        struct pollfd pf = {p->fd, POLLIN, 0};
+        int pr;
+        do pr = poll(&pf, 1, 10); while (pr < 0 && errno == EINTR);
+        if (pr > 0 && prot_ctrl_pump(pi, p) != 0) break;
+    }
+    if (p->state_pending) return last;
+    free(last);
+    *n = p->nstate;
+    if (!p->state) return NULL;
+    unsigned char *copy = malloc(p->nstate ? p->nstate : 1);
+    if (!copy) return NULL;
+    if (p->nstate) memcpy(copy, p->state, p->nstate);
+    return copy;
+}
+
 static int prot_set_state(PlugInst *pi, const void *data, size_t n, char *err, size_t errlen)
 {
     Prot *p = pi->impl;
@@ -1003,14 +990,7 @@ static int prot_set_state(PlugInst *pi, const void *data, size_t n, char *err, s
     free(body);
     if (bad) { snprintf(err, errlen, "the plugin host stopped"); return -1; }
     p->ctrl_q[p->ctrl_qn++] = PROT_REPLY_STATE_SET;
-    if (prot_ctrl_wait_sync(pi, p) != 0) {
-        prot_crash(p, "plugin host stopped while loading state");
-        snprintf(err, errlen, "the plugin host didn't answer"); return -1;
-    }
-    int ok = p->sync_status == 0;
-    if (!ok) snprintf(err, errlen, "the plugin rejected its state");
-    if (ok && read_state(pi, p) == 0) { /* remember the good state */ }
-    return ok ? 0 : -1;
+    return 0;   /* accepted; the ordered reply is collected by prot_idle, never a UI wait */
 }
 
 static int prot_value_text(const PlugInst *pi, int i, double v, char *buf, size_t n)
@@ -1172,8 +1152,8 @@ static void prot_gui_close(PlugInst *pi)
     if (!p) return;
     p->gui_was = 0;
     p->gui_wanted = 0;
-    /* If an open is still in flight, wait for its reply and close then: GUI_CLOSE sent now would be
-     * ordered before that GUI_OPEN on the child's control stream. */
+    /* If an open is still in flight, close after its reply: a GUI_CLOSE sent now would arrive after
+     * the GUI_OPEN and hide/destroy the window the user just asked to close. */
     if (!p->gui_pending &&
         atomic_load_explicit(&p->ready, memory_order_acquire) &&
         !atomic_load_explicit(&p->starting, memory_order_acquire) &&
@@ -1222,6 +1202,15 @@ int plug_starting(const PlugInst *pi)
     return p && atomic_load_explicit(&p->starting, memory_order_acquire);
 #else
     (void)pi; return 0;
+#endif
+}
+
+unsigned char *plug_protected_save_wait(PlugInst *pi, size_t *n, int ms)
+{
+#ifndef _WIN32
+    return prot_save_wait(pi, n, ms);
+#else
+    (void)pi; (void)n; (void)ms; return NULL;
 #endif
 }
 

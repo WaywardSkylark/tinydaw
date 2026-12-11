@@ -842,6 +842,18 @@ unsigned char *plug_save(PlugInst *pi, size_t *n, void (*lock)(int on))
     return pi->ops->save(pi, n);
 }
 
+unsigned char *plug_save_wait(PlugInst *pi, size_t *n, void (*lock)(int on), int ms)
+{
+    if (!pi) { *n = 0; return NULL; }
+    if (pi->ops == &PLUG_PROTECTED_OPS) {
+        /* plug_save's sent-change handoff still applies; then the protected wait asks for fresh state. */
+        unsigned char *old = plug_save(pi, n, lock);
+        free(old);
+        return plug_protected_save_wait(pi, n, ms);
+    }
+    return plug_save(pi, n, lock);
+}
+
 static char ref_error[MAX_PLUGS][200];
 static char child_crash_id[128];
 static long child_crash_frame;

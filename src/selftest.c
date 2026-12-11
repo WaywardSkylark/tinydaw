@@ -4987,6 +4987,7 @@ int selftest(void)
         undo_redo(0);
         check(P.nclips == nc, "and undo takes it away");
         remove(path);
+
         memset(track_arm, 0, sizeof track_arm);   /* nothing armed: Rec doesn't record the microphone */
         frame();
         nc = P.nclips;
@@ -8062,6 +8063,60 @@ int selftest(void)
         }
 #endif
 
+        /* ---- Restart a protected plugin while the transport is running: no automatic restart,
+         * but the explicit one must not stop the other track or freeze the callback. ---- */
+        {
+            new_project();
+            GenParams lg = {WAVE_SAW, 57, 4.0, 0.5, 5, 30, 440};
+            int lsnd = sample_generate(&P, &lg);
+            long lbar = meter_bar_frame(&P, 1);
+            clip_add(lsnd, 1, 0, 0, lbar);
+            LOCK();
+            int lref = plugref_add(&P, "org.tinydaw.protected-gain", "tinydaw protected gain");
+            if (lref >= 0) {
+                P.plugs[lref].protected = 1;
+                P.tracks[0].rack.fx[0] = (RackFx){FXR_PLUGIN, 1, {(float)lref}};
+                P.tracks[0].rack.n = 1;
+                P.loop = 1;
+                P.loop_start = 0;
+                P.loop_end = lbar;
+                P.playhead = 0;
+                P.playing = 1;
+            }
+            UNLOCK();
+            frame();
+            PlugInst *lpi = lref >= 0 ? mixer_plugin(MX, lref) : NULL;
+            wait_protected_ready(lpi);
+            int was_paused = !dev || SDL_GetAudioDeviceStatus(dev) == SDL_AUDIO_PAUSED;
+            if (dev) SDL_PauseAudioDevice(dev, 1);
+            float lb[512];
+            double before = 0, after = 0;
+            for (int k = 0; k < 8; k++) {
+                memset(lb, 0, sizeof lb);
+                audio_cb(NULL, (Uint8 *)lb, (int)sizeof lb);
+                for (int i = 0; i < 512; i++) before += fabs(lb[i]);
+            }
+            int restarted = lpi && plug_restart(lpi);
+            wait_protected_ready(lpi);
+            for (int k = 0; k < 8; k++) {
+                memset(lb, 0, sizeof lb);
+                audio_cb(NULL, (Uint8 *)lb, (int)sizeof lb);
+                for (int i = 0; i < 512; i++) after += fabs(lb[i]);
+            }
+            if (dev && !was_paused) SDL_PauseAudioDevice(dev, 0);
+            LOCK();
+            P.playing = 0;
+            UNLOCK();
+            check(restarted && !plug_crashed(lpi) && plug_is_protected(lpi) &&
+                      lpi && plug_latency(lpi) >= 512,
+                  "restarting a protected plugin while playing keeps it protected with its latency");
+            check(before > 10.0 && after > 10.0,
+                  "the other track keeps sounding before and after a live protected restart");
+            /* lpi is still in the mixer: new_project closes it through mixer_plugins_sync. */
+            new_project();
+            frame();
+        }
+
 #ifndef _WIN32
         /* ---- Publish/restart while another thread hammers the automation arrays. */
         {
@@ -10969,6 +11024,48 @@ int selftest(void)
             cap_fake = kf;
             track_arm[0] = ka;
         }
+        /* A microphone unplugged mid-take keeps and saves what was recorded.  This is isolated at
+         * the end so the fake capture state of the earlier recording tests is not disturbed. */
+        {
+            char mic_home[1100], old_home[1100];
+            snprintf(mic_home, sizeof mic_home, "%s/tinydaw-mic-loss-%u", test_tmp(), (unsigned)SDL_GetTicks());
+            ensure_dir(mic_home);
+            snprintf(old_home, sizeof old_home, "%s", getenv("HOME") ? getenv("HOME") : "");
+            SDL_setenv("HOME", mic_home, 1);
+            new_project();
+            make_demo();
+            close_input();
+            int kf = cap_fake;
+            cap_fake = 1;
+            memset(track_arm, 0, sizeof track_arm);
+            track_arm[0] = 1;
+            mic_take_start();
+            free(mic[0].buf);
+            mic[0].cap = SR / 2;
+            mic[0].buf = calloc((size_t)mic[0].cap * 2, sizeof(float));
+            mic[0].n = SR / 2;
+            mic[0].start = 0;
+            mic[0].start_known = 1;
+            for (long i = 0; i < mic[0].n; i++)
+                mic[0].buf[2 * i] = mic[0].buf[2 * i + 1] = 0.2f * sinf((float)i * 0.05f);
+            int before = P.nclips;
+            audio_input_lost();
+            int clip = P.nclips == before + 1 ? P.nclips - 1 : -1;
+            const Sample *sm = clip >= 0 ? &P.samples[P.clips[clip].sample] : NULL;
+            check(!mic[0].on && clip >= 0 && sm && sm->frames >= SR / 2 - 1,
+                  "a microphone lost mid-take saves the part already recorded");
+            if (sm) { char pth[1024]; snprintf(pth, sizeof pth, "%s", sm->path); remove(pth); }
+            audio_input_added();
+            free(mic[0].buf);
+            mic[0].buf = NULL;
+            mic[0].cap = mic[0].n = 0;
+            memset(track_arm, 0, sizeof track_arm);
+            cap_fake = kf;
+            SDL_setenv("HOME", old_home, 1);
+            new_project();
+            frame();
+        }
+
         /* crash marker: a marker means the previous run did not reach the clean exit */
         const char *cp = tmpf("tinydaw-crash.marker");
         remove(cp);

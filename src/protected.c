@@ -5,6 +5,7 @@
  * waits for the child. */
 #include "plugin_impl.h"
 #include "protected.h"
+#include "prot_platform.h"
 #include "compat.h"
 #include "daw.h"
 #include "ui.h"                     /* P, to report a rejected state on its project ref */
@@ -167,9 +168,9 @@ static int recv_all_watch(Prot *p, int fd, void *dst, size_t n, double limit_ms,
         if (!watch || !p) continue;
         if (p->pid <= 0) { prot_crash(p, "plugin host crashed"); return -1; }
         int st;
-        pid_t w = waitpid(p->pid, &st, WNOHANG);
-        if (w == p->pid) {
-            p->pid = -1;                       /* already reaped: prot_crash must not wait again */
+        int wr = pp_wait(p->pid, 0, &st);
+        if (wr == 1) {
+            p->pid = (pp_process)-1;                       /* already reaped: prot_crash must not wait again */
             atomic_store_explicit(&p->worker_pid, 0, memory_order_release);
             prot_crash(p, "plugin host crashed");
             return -1;
@@ -387,9 +388,9 @@ static void prot_crash(Prot *p, const char *why)
     snprintf(p->error, sizeof p->error, "%s", why ? why : "plugin host stopped");
     if (p->offline) plug_child_crash_note(p->id, p->last_frame);
     if (p->pid > 0) {
-        kill(p->pid, SIGKILL);
-        waitpid(p->pid, NULL, 0);
-        p->pid = -1;
+        pp_kill(p->pid);
+        pp_wait(p->pid, -1, NULL);
+        p->pid = (pp_process)-1;
         atomic_store_explicit(&p->worker_pid, 0, memory_order_release);
     }
 }
@@ -397,13 +398,13 @@ static void prot_crash(Prot *p, const char *why)
 static void prot_cleanup(Prot *p)
 {
     if (!p) return;
-    if (p->pid > 0) { kill(p->pid, SIGKILL); waitpid(p->pid, NULL, 0); p->pid = -1; }
+    if (p->pid > 0) { pp_kill(p->pid); pp_wait(p->pid, -1, NULL); p->pid = (pp_process)-1; }
     atomic_store_explicit(&p->worker_pid, 0, memory_order_release);
-    if (p->fd >= 0) close(p->fd);
+    pp_close_fd(p->fd);
     p->fd = -1;
-    if (p->wake >= 0) close(p->wake);
+    pp_close_fd(p->wake);
     p->wake = -1;
-    if (p->shm && p->shm != MAP_FAILED) munmap(p->shm, p->shm_size);
+    pp_shm_unmap(p->shm, p->shm_size);
     p->shm = NULL;
     p->shm_name[0] = 0;
     prot_ctrl_free(p);
@@ -468,16 +469,9 @@ static int spawn_proc(PlugInst *pi, const PlugInfo *info, char *err, size_t errl
     p->next_np = 0;
     /* a fresh shared block */
     p->shm_size = sizeof(PhShm);
-    int fd = memfd_create("tinydaw-plugin-ph", MFD_CLOEXEC);   /* fds, not a path: portable inside the sandbox */
-    if (fd < 0 || ftruncate(fd, (off_t)p->shm_size) != 0) {
-        if (fd >= 0) close(fd);
+    intptr_t shm_handle = -1;
+    if (pp_shm_create(p->shm_size, (void **)&p->shm, &shm_handle) != 0) {
         snprintf(err, errlen, "can't make the protected plugin's shared memory");
-        return -1;
-    }
-    p->shm = mmap(NULL, p->shm_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    if (p->shm == MAP_FAILED) {
-        p->shm = NULL; close(fd);
-        snprintf(err, errlen, "can't map the protected plugin's shared memory");
         return -1;
     }
     memset(p->shm, 0, p->shm_size);
@@ -485,59 +479,44 @@ static int spawn_proc(PlugInst *pi, const PlugInfo *info, char *err, size_t errl
     atomic_store(&p->shm->version, PH_VERSION);
     atomic_store(&p->shm->heartbeat, 0);
 
-    int wake = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
-    if (wake < 0) {
+    pp_fd wake = -1;
+    intptr_t wake_child = -1;
+    if (pp_wake_pair(&wake, &wake_child) != 0) {
+        pp_shm_unmap(p->shm, p->shm_size); pp_shm_drop(shm_handle); p->shm = NULL;
         snprintf(err, errlen, "can't make the protected plugin's wakeup");
         return -1;
     }
-    int wake_read = wake;
-    int sv[2];
-    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) != 0) {
-        close(wake);
+    pp_fd ctrl_parent = -1;
+    intptr_t ctrl_child = -1;
+    if (pp_ctrl_pair(&ctrl_parent, &ctrl_child) != 0) {
+        pp_close_fd(wake); pp_close_fd((pp_fd)wake_child);
+        pp_shm_unmap(p->shm, p->shm_size); pp_shm_drop(shm_handle); p->shm = NULL;
         snprintf(err, errlen, "can't make the protected plugin's control socket");
         return -1;
     }
     char exe[1100] = "";
     ssize_t k = readlink("/proc/self/exe", exe, sizeof exe - 1);
     exe[k > 0 ? k : 0] = 0;
-    /* duplicate to high numbers first: the three targets (3, 4, 5) must not alias the source fds */
-    int shm_src = fcntl(fd, F_DUPFD_CLOEXEC, 100);
-    int ctrl_src = fcntl(sv[1], F_DUPFD_CLOEXEC, 101);
-    int wake_src = fcntl(wake_read, F_DUPFD_CLOEXEC, 102);
-    if (shm_src < 0 || ctrl_src < 0 || wake_src < 0) {
-        if (shm_src >= 0) close(shm_src);
-        if (ctrl_src >= 0) close(ctrl_src);
-        if (wake_src >= 0) close(wake_src);
-        close(sv[0]); close(sv[1]); close(wake); close(fd);
-        snprintf(err, errlen, "can't pass the protected plugin's descriptors");
-        return -1;
-    }
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_adddup2(&fa, shm_src, 4);
-    posix_spawn_file_actions_adddup2(&fa, ctrl_src, 3);
-    posix_spawn_file_actions_adddup2(&fa, wake_src, 5);
     char pidarg[24], shmarg[8], ctrlarg[8], wakearg[8];
     snprintf(pidarg, sizeof pidarg, "%d", (int)getpid());
     snprintf(shmarg, sizeof shmarg, "4");
     snprintf(ctrlarg, sizeof ctrlarg, "3");
     snprintf(wakearg, sizeof wakearg, "5");
     char *argv[] = {exe, "--plugin-host", shmarg, ctrlarg, wakearg, pidarg, NULL};
-    pid_t pid = -1;
-    int rc = posix_spawn(&pid, exe, &fa, NULL, argv, environ);
-    posix_spawn_file_actions_destroy(&fa);
-    close(sv[1]);
-    close(fd);
-    close(shm_src); close(ctrl_src); close(wake_src);
+    pp_process pid = (pp_process)-1;
+    int rc = pp_spawn(exe, argv, shm_handle, ctrl_child, wake_child, &pid);
+    pp_close_fd((pp_fd)ctrl_child);
+    pp_close_fd((pp_fd)wake_child);
+    pp_shm_drop(shm_handle);
     if (rc != 0) {
-        close(wake);
-        close(sv[0]);
+        pp_close_fd(wake); pp_close_fd(ctrl_parent);
+        pp_shm_unmap(p->shm, p->shm_size); p->shm = NULL;
         snprintf(err, errlen, "can't start the protected plugin host");
         return -1;
     }
     snprintf(p->id, sizeof p->id, "%s", info->id);
     p->offline = pi->offline;
-    p->fd = sv[0];
+    p->fd = ctrl_parent;
     p->wake = wake;
     p->pid = pid;
     atomic_store_explicit(&p->worker_pid, pid, memory_order_release);
@@ -707,7 +686,7 @@ static void prot_stop_worker(Prot *p)
     }
     if (!atomic_load_explicit(&p->worker_done, memory_order_acquire)) {
         int cpid = atomic_load_explicit(&p->worker_pid, memory_order_acquire);
-        if (cpid > 0) kill(cpid, SIGKILL);
+        if (cpid > 0) pp_kill(cpid);
     }
     pthread_join(p->worker, NULL);
     p->worker_running = 0;
@@ -811,10 +790,10 @@ static void prot_close(PlugInst *pi)
     if (p->fd >= 0) send_msg(p->fd, PHM_CLOSE, NULL, 0);
     if (p->pid > 0) {
         for (int i = 0; i < 50; i++) {
-            if (waitpid(p->pid, NULL, WNOHANG) == p->pid) { p->pid = -1; break; }
+            if (pp_wait(p->pid, 0, NULL) == 1) { p->pid = (pp_process)-1; break; }
             struct timespec t = {0, 1000000}; nanosleep(&t, NULL);
         }
-        if (p->pid > 0) { kill(p->pid, SIGKILL); waitpid(p->pid, NULL, 0); p->pid = -1; }
+        if (p->pid > 0) { pp_kill(p->pid); pp_wait(p->pid, -1, NULL); p->pid = (pp_process)-1; }
     }
     prot_cleanup(p);
     free(p);
@@ -893,7 +872,7 @@ static void prot_run(PlugInst *pi, int k, int n0, int n1, int first)
     if (pi->offline) {
         double end = now_ms() + 30000.0;
         while (atomic_load_explicit(&s->seq_out, memory_order_acquire) < N) {
-            if (p->pid > 0 && waitpid(p->pid, NULL, WNOHANG) == p->pid) {
+            if (p->pid > 0 && pp_wait(p->pid, 0, NULL) == 1) {
                 p->pid = -1; prot_crash(p, "plugin host crashed"); break;
             }
             unsigned long long hb = atomic_load_explicit(&s->main_beat, memory_order_acquire);
@@ -1043,9 +1022,9 @@ static void prot_idle(PlugInst *pi)
     if (!atomic_load_explicit(&p->ready, memory_order_acquire)) return;
     if (p->pid > 0) {
         int st;
-        pid_t w = waitpid(p->pid, &st, WNOHANG);
-        if (w == p->pid) {
-            p->pid = -1;
+        int wr = pp_wait(p->pid, 0, &st);
+        if (wr == 1) {
+            p->pid = (pp_process)-1;
             prot_crash(p, WIFSIGNALED(st) ? "plugin host crashed" : "plugin host exited");
         }
     }
@@ -1119,15 +1098,15 @@ static int prot_restart(PlugInst *pi)
     p->restart_vals = vals;
     p->restart_np = vals ? np : 0;
     if (p->pid > 0) {
-        kill(p->pid, SIGKILL);
-        waitpid(p->pid, NULL, 0);
-        p->pid = -1;
+        pp_kill(p->pid);
+        pp_wait(p->pid, -1, NULL);
+        p->pid = (pp_process)-1;
         atomic_store_explicit(&p->worker_pid, 0, memory_order_release);
     }
-    if (p->fd >= 0) { close(p->fd); p->fd = -1; }
+    pp_close_fd(p->fd); p->fd = -1;
     prot_ctrl_reset(p);                  /* old replies die with the old control socket */
-    if (p->wake >= 0) { close(p->wake); p->wake = -1; }
-    if (p->shm && p->shm != MAP_FAILED) { munmap(p->shm, p->shm_size); p->shm = NULL; }
+    pp_close_fd(p->wake); p->wake = -1;
+    pp_shm_unmap(p->shm, p->shm_size); p->shm = NULL;
     p->shm_name[0] = 0;
     atomic_store_explicit(&p->crashed, 0, memory_order_release);
     p->fade = 0; p->fade_pos = 0; p->last_n = 0; p->seq = 0;

@@ -38,6 +38,7 @@
 #endif
 
 #include "protected.h"
+#include "prot_platform.h"
 
 #ifdef _WIN32
 
@@ -825,32 +826,29 @@ int plug_host_run(const char *shm_name, int ctrl_fd, int wake_fd, pid_t parent_p
         close(shmfd);
         return -1;
     }
-    PhShm *s = mmap(NULL, sizeof(PhShm), PROT_READ | PROT_WRITE, MAP_SHARED, shmfd, 0);
-    close(shmfd);
-    if (s == MAP_FAILED) {
+    PhShm *s = NULL;
+    if (pp_shm_attach(shmfd, sizeof(PhShm), (void **)&s) != 0) {
         host_error("mapping the shared memory");
+        close(shmfd);
         return -1;
     }
+    close(shmfd);
     if (atomic_load_explicit(&s->magic, memory_order_acquire) != PH_MAGIC ||
         atomic_load_explicit(&s->version, memory_order_acquire) != PH_VERSION) {
         fprintf(stderr, "tinydaw plugin host: bad shared memory magic or version\n");
-        munmap(s, sizeof(PhShm));
+        pp_shm_unmap(s, sizeof(PhShm));
         return -1;
     }
 
-    int fl = fcntl(ctrl_fd, F_GETFL, 0);
-    if (fl < 0 || fcntl(ctrl_fd, F_SETFL, fl | O_NONBLOCK) < 0) {
+    if (pp_set_nonblock(ctrl_fd) != 0) {
         host_error("making the control socket non-blocking");
-        munmap(s, sizeof(PhShm));
+        pp_shm_unmap(s, sizeof(PhShm));
         return -1;
     }
-    if (wake_fd >= 0) {
-        int wfl = fcntl(wake_fd, F_GETFL, 0);
-        if (wfl < 0 || fcntl(wake_fd, F_SETFL, wfl | O_NONBLOCK) < 0) {
-            host_error("making the audio wakeup non-blocking");
-            munmap(s, sizeof(PhShm));
-            return -1;
-        }
+    if (wake_fd >= 0 && pp_set_nonblock(wake_fd) != 0) {
+        host_error("making the audio wakeup non-blocking");
+        pp_shm_unmap(s, sizeof(PhShm));
+        return -1;
     }
 
     CtrlIn in;
@@ -924,7 +922,7 @@ int plug_host_run(const char *shm_name, int ctrl_fd, int wake_fd, pid_t parent_p
     atomic_store_explicit(&s->closed, 1, memory_order_release);
     ctrl_in_clear(&in);
     outq_free(&out);
-    munmap(s, sizeof(PhShm));
+    pp_shm_unmap(s, sizeof(PhShm));
     close(ctrl_fd);
     return rc;
 }

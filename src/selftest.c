@@ -7837,6 +7837,9 @@ int selftest(void)
             frame();
             PlugInst *lpi = mixer_plugin(MX, lref);
             wait_protected_ready(lpi);
+            const char *lr_env = getenv("TINYDAW_LOOP_REPEAT");
+            int loop_repeat = lr_env ? atoi(lr_env) : 1;
+            for (int lr = 0; lr < loop_repeat; lr++) {
             enum { LCB = 520, LFRAMES = 512 };            /* 520 x 512 / 12345 = 21 loop wraps */
             float lb[LFRAMES * 2];
             int lwas_paused = !dev || SDL_GetAudioDeviceStatus(dev) == SDL_AUDIO_PAUSED;
@@ -7854,6 +7857,7 @@ int selftest(void)
             for (int k = 0; k < LCB; k++) {
                 long before = P.playhead;
                 audio_cb(NULL, (Uint8 *)lb, LFRAMES * 2 * (int)sizeof(float));
+                SDL_Delay(6);                         /* real time between callbacks: the host has L callbacks */
                 if (P.playhead < before) lwraps++;       /* the loop went round */
                 if (k == 4) llat = plug_latency(lpi);    /* after the host's startup silence */
                 if (k >= 4) {
@@ -7873,9 +7877,14 @@ int selftest(void)
             if (dev && !lwas_paused) SDL_PauseAudioDevice(dev, 0);
             printf("  (protected loop rearm: %d wraps, rearms %d, rearm blocks %d, latency %d)\n",
                    lwraps, lrearms, lblocks, llat < 0 ? 0 : llat);
-            check(lpi && plug_is_protected(lpi) && lrearms == 0 && lblocks == 0 && llat_ok && llat >= 0 &&
-                      lwraps >= 20 && lmeasured > 0 && lnonzero * 5 >= lmeasured * 4 && lenergy > 1e-6,
-                  "loop wraps don't re-arm a protected plugin (the callback stays the device buffer)");
+            int lok = lpi && plug_is_protected(lpi) && lrearms == 0 && lblocks == 0 && llat_ok && llat >= 0 &&
+                      lwraps >= 20 && lmeasured > 0 && lnonzero * 5 >= lmeasured * 4 && lenergy > 1e-6;
+            if (!lok)
+                fprintf(stderr, "  (loop clause: lpi=%d prot=%d rearms=%d blocks=%d latok=%d lat=%d wraps=%d "
+                        "measured=%d nonzero=%d energy=%.3g)\n", lpi != NULL, lpi && plug_is_protected(lpi),
+                        lrearms, lblocks, llat_ok, llat, lwraps, lmeasured, lnonzero, lenergy);
+            check(lok, "loop wraps don't re-arm a protected plugin (the callback stays the device buffer)");
+            }
         }
 #endif
 
@@ -8011,23 +8020,41 @@ int selftest(void)
             PlugInst *wp = mixer_plugin(MX, wr);
             wait_protected_ready(wp);
             if (wp) {
-                plug_set_ui(wp, 0, -6.0);
+                plug_set_ui(wp, 0, 3.0);            /* a known state, so the stale reply is distinguishable */
                 frame();
                 plugins_capture_wait(2000);
-                int fresh = wr >= 0 && P.plugs[wr].state && strstr((char *)P.plugs[wr].state, "-6");
+                plugins_capture();                  /* autosave: asks asynchronously for "gain 3" */
+                plug_set_ui(wp, 0, -6.0);           /* ...then the gain moves while that request is in flight */
+                frame();
+                plugins_capture_wait(2000);         /* explicit Save must wait for its own, newer request */
+                int fresh = wr >= 0 && P.plugs[wr].state && strstr((char *)P.plugs[wr].state, "-6") &&
+                            !strstr((char *)P.plugs[wr].state, "gain 3");
                 char ep[1100], em[200];
                 const char *ed2 = getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp";
                 snprintf(ep, sizeof ep, "%s/tinydaw-explicit-save-%u.tdaw", ed2, (unsigned)SDL_GetTicks());
                 Project *EU = malloc(sizeof *EU);
                 int esaved = fresh && project_save(&P, ep, em, sizeof em) == 0;
                 int eloaded = esaved && EU && project_load(EU, ep, em, sizeof em) == 0;
-                int ekept = eloaded && EU->plugs[0].state && strstr((char *)EU->plugs[0].state, "-6");
+                int ekept = eloaded && EU->plugs[0].state && strstr((char *)EU->plugs[0].state, "-6") &&
+                            !strstr((char *)EU->plugs[0].state, "gain 3");
                 check(ekept, "an explicit Save's fresh protected state survives reopen");
                 printf("  (protected explicit Save: %.*s)\n", wr >= 0 ? (int)P.plugs[wr].nstate : 0,
                        wr >= 0 && P.plugs[wr].state ? (char *)P.plugs[wr].state : "");
                 if (eloaded) project_free(EU);
                 free(EU);
                 remove(ep);
+                /* The async STATE_SET reply may reject the state.  The child must stay alive and the
+                 * reason must reach the project ref used by the plugin panel. */
+                char je[200] = "";
+                int jr = plug_state_set(wp, "bogus", 5, je, sizeof je) == 0;
+                for (int k = 0; jr && k < 200 && !plug_ref_error(wr)[0]; k++) {
+                    plug_idle();
+                    SDL_Delay(5);
+                }
+                check(jr && !plug_crashed(wp) &&
+                          !strcmp(plug_ref_error(wr), "the plugin rejected its state"),
+                      "a rejected protected state load is reported, not a crash");
+                printf("  (protected state rejected: %s)\n", plug_ref_error(wr));
             } else {
                 check(0, "the explicit-Save protected plugin opens");
             }

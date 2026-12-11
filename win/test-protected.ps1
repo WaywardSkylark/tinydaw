@@ -35,6 +35,20 @@ try {
     if ((Get-FileHash $nw).Hash -ne (Get-FileHash $pw).Hash) { throw 'protected export differs from native' }
     Write-Output '  ok (protected export byte-identical to native)'
 
+    # An install path outside the ANSI code page: copy the app and exercise the W spawn/path APIs.
+    $odd = Join-Path $tmp ([string][char]0x5B89 + [char]0x88C5 + ' ' + [char]0x8DEF)   # built from codes: the script stays ASCII
+    New-Item -ItemType Directory -Force $odd | Out-Null
+    Copy-Item (Join-Path $PSScriptRoot '*') -Destination $odd -Recurse -Force
+    $oddExe = Join-Path $odd 'tinydaw.exe'
+    $oddProj = Join-Path $tmp 'odd-protected.tdaw'
+    $oddOut = Join-Path $tmp 'odd-protected.wav'
+    Project 'org.tinydaw.protected-gain' $true 'Z2FpbiAtNi4wMjA2' $oddProj
+    $env:CLAP_PATH = Join-Path $odd 'build'
+    & $oddExe $oddProj --export $oddOut | Out-Null
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path $oddOut)) { throw 'protected export from a non-ANSI path failed' }
+    $env:CLAP_PATH = $fixtures
+    Write-Output '  ok (protected export works from a non-ANSI install path)'
+
     $crash = Join-Path $tmp 'crash.tdaw'; $cw = Join-Path $tmp 'crash.wav'
     Project 'org.tinydaw.protected-crash-process' $true '' $crash
     $log = Join-Path $tmp 'crash.log'

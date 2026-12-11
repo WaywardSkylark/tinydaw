@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* tinydaw: fonts and main(). */
+#include "prot_platform.h"
 #include "ui.h"
 #include "recovery.h"
 #include "workspace_presets.h"
@@ -58,12 +59,7 @@ int main(int argc, char **argv)
     export_defaults(&EXO);
     {                                           /* plugins are scanned by this program, one file a process */
         char exe[1100] = "", cache[1100], dir[900];
-#ifdef _WIN32
-        GetModuleFileNameA(NULL, exe, sizeof exe);
-#else
-        ssize_t k = readlink("/proc/self/exe", exe, sizeof exe - 1);
-        exe[k > 0 ? k : 0] = 0;
-#endif
+        (void)pp_executable_path(exe, sizeof exe);
         int testing = 0;
         for (int a = 1; a < argc; a++) testing |= !strcmp(argv[a], "--selftest") || !strcmp(argv[a], "--stress-plugins") || !strcmp(argv[a], "--null-tests") || !strcmp(argv[a], "--reference");
         if (testing) {                          /* (tests: a cache of their own) */

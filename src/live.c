@@ -4618,6 +4618,12 @@ static int *plugins_fold_for(const char *maker)
     return &pfold[npfold++].closed;
 }
 
+/* The self-test needs every maker open before it counts rows: a long maker starts folded. */
+void plugins_open_all(void)
+{
+    for (int i = 0; i < npfold; i++) pfold[i].closed = 0;
+}
+
 static void plugins_kind(const PlugInfo *pi, char *buf, size_t n)
 {
     if (pi->instrument && pi->effect) snprintf(buf, n, "instrument + effect");
@@ -4832,7 +4838,7 @@ int plugins_content(int x, int y, int w)
             }
             int known = npfold;
             int *fold = plugins_fold_for(makers[m]);
-            if (fold && npfold > known && count > 20) *fold = 1;   /* a long list starts folded */
+            if (fold && npfold > known && count > 12) *fold = 1;   /* a long list starts folded */
             int open = !fold || !*fold || plugins_q[0];           /* a search shows what it found */
             SDL_Rect hd = {x, y, w, font_h + 10};
             if (plugins_group_n < 256) plugins_group_r[plugins_group_n++] = hd;

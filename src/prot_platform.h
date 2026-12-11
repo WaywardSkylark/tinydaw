@@ -9,8 +9,9 @@
 #include <stdint.h>
 
 #ifdef _WIN32
-typedef void *pp_process;
-typedef int pp_fd;                 /* a control fd, or -1: Windows named-pipe end in step 2 */
+struct pp_proc;
+typedef struct pp_proc *pp_process;  /* the process and the job object that owns it */
+typedef intptr_t pp_fd;              /* a named-pipe/event HANDLE, or -1 */
 #else
 #include <sys/types.h>
 typedef pid_t pp_process;
@@ -37,5 +38,22 @@ int pp_set_nonblock(pp_fd fd);
 int pp_wait(pp_process pid, int milliseconds, int *status);   /* 1 exited, 0 still running, -1 error */
 int pp_kill(pp_process pid);                                  /* SIGKILL/TerminateProcess */
 void pp_close_fd(pp_fd fd);
+
+/* Control I/O.  The control channel is non-blocking: a read with nothing to read returns -1 and
+ * sets errno to EAGAIN; 0 means the parent/child closed it.  wait reports readiness without
+ * consuming anything, so a partial message never costs framing. */
+long pp_ctrl_read(pp_fd fd, void *buf, size_t n);
+long pp_ctrl_write(pp_fd fd, const void *buf, size_t n);
+int pp_ctrl_wait(pp_fd fd, int milliseconds);   /* 1 readable, 0 timed out, -1 closed/error */
+
+/* The one-way wake event: the parent signals, the child waits.  An auto-reset event, so one
+ * signal is one wake; wait returns 1 when it woke, 0 on timeout and -1 on error. */
+int pp_wake_signal(pp_fd fd);
+int pp_wake_wait(pp_fd fd, int milliseconds);
+
+/* The child's OS process id (for diagnostics, not for killing) and the release of its handles.
+ * close_process also drops the job (which kills any still-running child). */
+int pp_process_id(pp_process pid);
+void pp_close_process(pp_process pid);
 
 #endif

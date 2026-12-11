@@ -963,6 +963,9 @@ void gx_play(void)
 
 int gx_reveal;                   /* scroll the picked sound's controls into view */
 SDL_Rect gx_row_r[128], gx_genre_r[16], gx_kind_r[12], gx_slide_r[MACROS], gx_lib_r, gx_place_r, gx_inst_r;
+SDL_Rect gx_filter_btn, gx_list_heading_r, gx_filter_heading_r;
+int gx_filter_y;                 /* content y of the filter section, for the Filters button's jump */
+int gx_filter_jump, gx_list_jump;/* scroll to the filters, or back to the top after picking one */
 
 void gx_pick(int preset)
 {
@@ -1179,68 +1182,94 @@ int gx_shape(int x, int y, int w)
 
 int generator(int x, int y, int w)
 {
-    if (section_begin(x, &y, w, "1  WHAT KIND OF MUSIC?")) {
-    {
-        int cols = 5, gap = 4, widest = 0;          /* as many columns as the longest name allows */
-        for (int i = 0; i < NSYNTH_GENRES; i++) widest = text_w(SYNTH_GENRES[i]) > widest ? text_w(SYNTH_GENRES[i]) : widest;
-        while (cols > 2 && (w - gap * (cols - 1)) / cols < widest + 14) cols--;
-        int bw = (w - gap * (cols - 1)) / cols;
-        for (int i = -1; i < NSYNTH_GENRES; i++) {
-            int k = i + 1;
-            SDL_Rect r = {x + (k % cols) * (bw + gap), y + (k / cols) * 32, bw, 28};
-            if (k < 16) gx_genre_r[k] = r;
-            if (button(r, i < 0 ? "Any" : SYNTH_GENRES[i], gx_genre == i)) gx_genre = i;
+    int hy = y;
+    SDL_Rect fbtn = {x + w - 82, hy + 1, 70, font_h + 6};
+    int fclick = 0;
+    gx_filter_btn = (SDL_Rect){0};
+    gx_list_heading_r = (SDL_Rect){0};
+    if (!section_collapsed("1  HEAR AND SHAPE A SOUND") && hit(fbtn) && lpress && drag.kind == D_NONE) {
+        lpress = 0;                         /* the heading must not fold on a click on its Filters button */
+        fclick = 1;
+    }
+    /* The sounds come first. The filters are after the list (section 2); this button is the
+     * shortcut to them, so they stay usable without dragging the scrollbar through 60 sounds. */
+    if (section_begin(x, &y, w, "1  HEAR AND SHAPE A SOUND")) {
+        gx_list_heading_r = (SDL_Rect){x, hy, w, font_h + 8};
+        int nf = (gx_genre >= 0) + (gx_kind >= 0);
+        char fl[24];
+        snprintf(fl, sizeof fl, nf ? "Filters %d" : "Filters", nf);
+        gx_filter_btn = fbtn;
+        style_box(fbtn, hit(fbtn) && drag.kind == D_NONE ? 1 : 0);
+        text_center(fbtn, fl, TEXT);
+        if (fclick) gx_filter_jump = 1;
+        int shown = 0;
+        memset(gx_row_r, 0, sizeof gx_row_r);
+        if (gx_preset >= 0 && !gx_matches(gx_preset)) {   /* the one you're shaping stays at the top */
+            y += gx_row(x, y, w, gx_preset);
+            if (gx_preset >= 0) y += gx_shape(x, y, w);
+            y += 10;
         }
-        y += ((NSYNTH_GENRES + 1 + cols - 1) / cols) * 32 + 10;
-    }
-    section_end(&y);
-    }
-    if (section_begin(x, &y, w, "2  WHAT IS THE SOUND FOR?")) {
-    {
-        int cols = 5, gap = 4, widest = text_w("Anything");
-        for (int i = 0; i < NSYNTH_KINDS; i++) widest = text_w(SYNTH_KINDS[i]) > widest ? text_w(SYNTH_KINDS[i]) : widest;
-        while (cols > 2 && (w - gap * (cols - 1)) / cols < widest + 14) cols--;
-        int bw = (w - gap * (cols - 1)) / cols;
-        for (int i = -1; i < NSYNTH_KINDS; i++) {
-            int k = i + 1;
-            SDL_Rect r = {x + (k % cols) * (bw + gap), y + (k / cols) * 32, bw, 28};
-            if (k < 12) gx_kind_r[k] = r;
-            if (button(r, i < 0 ? "Anything" : SYNTH_KINDS[i], gx_kind == i)) gx_kind = i;
+        for (int i = 0; i < NSYNTH_PRESETS; i++) {
+            if (!gx_matches(i)) continue;
+            y += gx_row(x, y, w, i);
+            if (gx_preset == i) y += gx_shape(x, y, w);
+            y += 4;
+            shown++;
         }
-        y += ((NSYNTH_KINDS + 1 + cols - 1) / cols) * 32 + 2;
-        text(x, y, gx_kind < 0 ? "Every kind of sound" : KIND_ABOUT[gx_kind], DIM);
-        y += font_h + 14;
+        if (gx_kind >= 0 && !strcmp(SYNTH_KINDS[gx_kind], "Vocals")) {
+            text(x, y + 4, "To sing real words, try the Singer tab.", HEAD);
+            y += font_h + 12;
+        }
+        if (!shown) {
+            text(x, y + 4, "Nothing like that yet: pick Any or Anything below.", DIM);
+            y += font_h + 12;
+        }
+        y += 8;
+        text(x, y, "Sounds you keep go in the Library, ready to drag", DIM);
+        text(x, y + font_h + 2, "onto a track.", DIM);
+        y += 2 * font_h + 10;
+        section_end(&y);
     }
-    section_end(&y);
-    }
-    if (section_begin(x, &y, w, "3  HEAR AND SHAPE A SOUND")) {
-    int shown = 0;
-    memset(gx_row_r, 0, sizeof gx_row_r);
-    if (gx_preset >= 0 && !gx_matches(gx_preset)) {   /* the one you're shaping stays at the top */
-        y += gx_row(x, y, w, gx_preset);
-        if (gx_preset >= 0) y += gx_shape(x, y, w);
-        y += 10;
-    }
-    for (int i = 0; i < NSYNTH_PRESETS; i++) {
-        if (!gx_matches(i)) continue;
-        y += gx_row(x, y, w, i);
-        if (gx_preset == i) y += gx_shape(x, y, w);
-        y += 4;
-        shown++;
-    }
-    if (gx_kind >= 0 && !strcmp(SYNTH_KINDS[gx_kind], "Vocals")) {
-        text(x, y + 4, "To sing real words, try the Singer tab.", HEAD);
-        y += font_h + 12;
-    }
-    if (!shown) {
-        text(x, y + 4, "Nothing like that yet: pick Any or Anything.", DIM);
-        y += font_h + 12;
-    }
-    y += 8;
-    text(x, y, "Sounds you keep go in the Library, ready to drag", DIM);
-    text(x, y + font_h + 2, "onto a track.", DIM);
-    y += 2 * font_h + 10;
-    section_end(&y);
+    gx_filter_y = y;
+    if (section_begin(x, &y, w, "2  FILTER BY STYLE AND KIND")) {
+        gx_filter_heading_r = section_rect("2  FILTER BY STYLE AND KIND");
+        text(x, y + 2, "Narrow the list above. Picking one takes you back to the top.", DIM);
+        y += font_h + 10;
+        {
+            int cols = 5, gap = 4, widest = 0;          /* as many columns as the longest name allows */
+            for (int i = 0; i < NSYNTH_GENRES; i++) widest = text_w(SYNTH_GENRES[i]) > widest ? text_w(SYNTH_GENRES[i]) : widest;
+            while (cols > 2 && (w - gap * (cols - 1)) / cols < widest + 14) cols--;
+            int bw = (w - gap * (cols - 1)) / cols;
+            for (int i = -1; i < NSYNTH_GENRES; i++) {
+                int k = i + 1;
+                SDL_Rect r = {x + (k % cols) * (bw + gap), y + (k / cols) * 32, bw, 28};
+                if (k < 16) gx_genre_r[k] = r;
+                if (button(r, i < 0 ? "Any style" : SYNTH_GENRES[i], gx_genre == i)) {
+                    gx_genre = i;
+                    gx_list_jump = 1;    /* the filtered list is at the top, where the user was */
+                }
+            }
+            y += ((NSYNTH_GENRES + 1 + cols - 1) / cols) * 32 + 10;
+        }
+        {
+            int cols = 5, gap = 4, widest = text_w("Anything");
+            for (int i = 0; i < NSYNTH_KINDS; i++) widest = text_w(SYNTH_KINDS[i]) > widest ? text_w(SYNTH_KINDS[i]) : widest;
+            while (cols > 2 && (w - gap * (cols - 1)) / cols < widest + 14) cols--;
+            int bw = (w - gap * (cols - 1)) / cols;
+            for (int i = -1; i < NSYNTH_KINDS; i++) {
+                int k = i + 1;
+                SDL_Rect r = {x + (k % cols) * (bw + gap), y + (k / cols) * 32, bw, 28};
+                if (k < 12) gx_kind_r[k] = r;
+                if (button(r, i < 0 ? "Anything" : SYNTH_KINDS[i], gx_kind == i)) {
+                    gx_kind = i;
+                    gx_list_jump = 1;
+                }
+            }
+            y += ((NSYNTH_KINDS + 1 + cols - 1) / cols) * 32 + 2;
+            text(x, y, gx_kind < 0 ? "Every kind of sound" : KIND_ABOUT[gx_kind], DIM);
+            y += font_h + 14;
+        }
+        section_end(&y);
     }
     return y;
 }
@@ -1883,6 +1912,15 @@ void sounds_pane(void)
     } else if (sounds_sub == 1) {
         y = generator(x, y, w - 14);           /* clear of the scrollbar */
         sounds_content_h = y - y0 + 10;
+        if (gx_list_jump) {                    /* a filter was picked: the shortened list starts at the top */
+            gx_list_jump = 0;
+            sounds_scroll = 0;
+        }
+        if (gx_filter_jump) {                  /* jump to the filters after the list, not the list's end */
+            gx_filter_jump = 0;
+            sounds_scroll += gx_filter_y - (pane.y + 10);
+            if (sounds_scroll < 0) sounds_scroll = 0;
+        }
     } else if (sounds_sub == 2) {
         y = singer(x, y, w - 14);
         sounds_content_h = y - y0 + 10;

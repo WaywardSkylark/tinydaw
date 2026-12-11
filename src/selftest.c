@@ -3239,6 +3239,9 @@ int selftest(void)
         gx_genre = gx_kind = gx_preset = -1;
         frame();
         check(ws_dock_of(RI_SOUNDS) >= 0, "the Generator gets the wide panel");
+        check(gx_list_heading_r.w > 0 && gx_filter_heading_r.w > 0 &&
+                  gx_list_heading_r.y < gx_filter_heading_r.y,
+              "the Generator shows the sound list before the style and kind filters");
         int dub = -1, bassk = -1, wob = -1, kick = -1;
         for (int i = 0; i < NSYNTH_GENRES; i++)
             if (!strcmp(SYNTH_GENRES[i], "Dubstep")) dub = i;
@@ -3248,8 +3251,18 @@ int selftest(void)
             if (!strcmp(SYNTH_PRESETS[i].name, "Wobble bass")) wob = i;
             if (!strcmp(SYNTH_PRESETS[i].name, "Floor kick")) kick = i;
         }
+        SDL_Rect fbtn = gx_filter_btn;         /* the filter grids are after the list: jump to them */
+        sim(fbtn.x + fbtn.w / 2, fbtn.y + fbtn.h / 2, 1, 1, 0, 0);
+        frame();
+        int filter_visible = gx_genre_r[dub + 1].y >= L.top && gx_genre_r[dub + 1].y + gx_genre_r[dub + 1].h <= L.status &&
+                             gx_kind_r[bassk + 1].y >= L.top && gx_kind_r[bassk + 1].y + gx_kind_r[bassk + 1].h <= L.status;
+        check(filter_visible, "the Filters button beside the list brings the filters into view");
         SDL_Rect r = gx_genre_r[dub + 1];
         sim(r.x + 5, r.y + 5, 1, 1, 0, 0);
+        frame();
+        fbtn = gx_filter_btn;                  /* picking a style returned to the top: go back for the kind */
+        sim(fbtn.x + fbtn.w / 2, fbtn.y + fbtn.h / 2, 1, 1, 0, 0);
+        frame();
         r = gx_kind_r[bassk + 1];
         sim(r.x + 5, r.y + 5, 1, 1, 0, 0);
         frame();
@@ -3257,6 +3270,7 @@ int selftest(void)
         for (int i = 0; i < NSYNTH_PRESETS && i < 128; i++)
             if (gx_row_r[i].w && (strcmp(SYNTH_PRESETS[i].genre, "Dubstep") || strcmp(SYNTH_PRESETS[i].kind, "Bass"))) only = 0;
         check(gx_genre == dub && gx_kind == bassk && only, "picking a style and a kind lists just those sounds");
+        check(sounds_scroll == 0, "picking a filter returns to the shortened list at the top");
         r = gx_row_r[wob];
         sim(r.x + 20, r.y + 5, 1, 1, 0, 0);
         frame();

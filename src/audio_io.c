@@ -13,11 +13,13 @@ AudioTiming audio_timing;
  * so the watchdog looks at any unpaused device unless an export owns the audio path. */
 int audio_reopen_attempts;          /* for the self-test: how many episodes reached open_audio() */
 static int audio_reopen_done;       /* this episode already tried saved+default */
-static Uint32 audio_cb_count;
+static SDL_atomic_t audio_cb_count;
+static SDL_atomic_t audio_in_cb;
 static Uint32 audio_watchdog_seen;
 static Uint32 audio_watchdog_cb_time;
 static Uint32 audio_watchdog_last;
 static int input_waiting;            /* a lost microphone waits for the next add/settings action */
+static int audio_pending_loss;      /* a removal seen while export/headless owns the path */
 
 /* --null-tests: the callback's output while playing, from the first block that plays (set under the lock). */
 float *rt_capture;
@@ -63,11 +65,13 @@ static void audio_cb_body(void *ud, Uint8 *stream, int len) REALTIME;
 void audio_cb(void *ud, Uint8 *stream, int len)
 {
     recovery_audio_heartbeat();
-    audio_cb_count++;
+    SDL_AtomicSet(&audio_in_cb, 1);
+    SDL_AtomicAdd(&audio_cb_count, 1);
     Uint64 t0 = SDL_GetPerformanceCounter(), f = SDL_GetPerformanceFrequency();
     plug_audio_enter();                         /* this thread runs the plugins now (docs/plugin-contract.md) */
     audio_cb_body(ud, stream, len);
     plug_audio_leave();
+    SDL_AtomicSet(&audio_in_cb, 0);
     Uint64 t1 = SDL_GetPerformanceCounter();
     AudioTiming *a = &audio_timing;
     double period = (double)len / (2 * sizeof(float)) / SR, took = (double)(t1 - t0) / f;
@@ -173,8 +177,10 @@ void open_audio(void)
     } else {
         status("No audio output: %s", SDL_GetError());
     }
-    audio_reopen_done = dev ? 0 : 1;    /* success: a later loss may try again; failure: wait */
-    audio_cb_count = 0;
+    /* A non-NULL device is not proof that callbacks run.  Keep the episode closed until the watchdog
+     * sees a callback after this open; a ghost endpoint must not be reopened forever. */
+    audio_reopen_done = 1;
+    SDL_AtomicSet(&audio_cb_count, 0);
     audio_watchdog_seen = 0;
     audio_watchdog_cb_time = SDL_GetTicks();
     audio_watchdog_last = audio_watchdog_cb_time;
@@ -186,7 +192,7 @@ void open_audio(void)
 void audio_output_lost(void)
 {
     if (audio_reopen_done) return;                 /* one saved + one default per episode */
-    if (export_pending || headless) return;        /* export/UI test: not a loss */
+    if (export_pending || headless) { audio_pending_loss = 1; return; }
     audio_reopen_done = 1;
     audio_reopen_attempts++;
     status("Audio output lost: trying the saved device, then the default");
@@ -207,21 +213,43 @@ void audio_output_added(void)
 void audio_watchdog(void)
 {
     Uint32 now = SDL_GetTicks();
+    if (audio_pending_loss && !export_pending && !headless) {
+        audio_pending_loss = 0;
+        audio_reopen_done = 0;
+        audio_output_lost();
+    }
     if (audio_watchdog_last && now - audio_watchdog_last > 500) {
         audio_watchdog_last = now;
-        audio_watchdog_seen = audio_cb_count;
+        audio_watchdog_seen = SDL_AtomicGet(&audio_cb_count);
         audio_watchdog_cb_time = now;
         return;
     }
     audio_watchdog_last = now;
-    if (!dev || SDL_GetAudioDeviceStatus(dev) != SDL_AUDIO_PLAYING || export_pending || headless) {
-        audio_watchdog_seen = audio_cb_count;
+    if (!dev || export_pending || headless) {
+        audio_watchdog_seen = SDL_AtomicGet(&audio_cb_count);
         audio_watchdog_cb_time = now;
         return;
     }
-    if (audio_cb_count != audio_watchdog_seen) {
-        audio_watchdog_seen = audio_cb_count;
+    int status = SDL_GetAudioDeviceStatus(dev);
+    if (status == SDL_AUDIO_PAUSED) {
+        audio_watchdog_seen = SDL_AtomicGet(&audio_cb_count);
         audio_watchdog_cb_time = now;
+        return;
+    }
+    if (status == SDL_AUDIO_STOPPED) {             /* not merely paused: a real failure */
+        audio_output_lost();
+        return;
+    }
+    if (SDL_AtomicGet(&audio_in_cb)) {             /* a slow callback is not a dead device */
+        audio_watchdog_seen = SDL_AtomicGet(&audio_cb_count);
+        audio_watchdog_cb_time = now;
+        return;
+    }
+    Uint32 count = (Uint32)SDL_AtomicGet(&audio_cb_count);
+    if (count != audio_watchdog_seen) {
+        audio_watchdog_seen = count;
+        audio_watchdog_cb_time = now;
+        audio_reopen_done = 0;                     /* callbacks prove the last open works */
         return;
     }
     /* a second: an audio server's hiccup must not cost a working device a reopen */

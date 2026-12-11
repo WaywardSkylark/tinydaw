@@ -7716,6 +7716,20 @@ int selftest(void)
         check(!mixer_plugin(MX, ref), "a new song closes the old one's plugins");
     }
 
+    /* ---- Audio device loss: an export or a windowless run never reopens the device. ---- */
+    {
+        int was_headless = headless, was_export = export_pending;
+        int before = audio_reopen_attempts;
+        headless = 1;
+        audio_output_lost();
+        headless = 0;
+        export_pending = 1;
+        audio_output_lost();
+        export_pending = was_export;
+        headless = was_headless;
+        check(audio_reopen_attempts == before, "an export or a windowless run does not reopen a lost audio device");
+    }
+
     /* ---- Plugins: crash-protected CLAP instances (the bridge fixtures) */
     if (!plug_protected_supported()) {
         printf("  skip  protected-plugin tests: this build has no protected host (Linux only)\n");
@@ -8745,6 +8759,8 @@ int selftest(void)
         check(view_start > 0, "dragging the scrollbar's handle scrolls the timeline");
 
         /* playing: the view follows the playhead inside a margin, until Shift+F turns that off */
+        int follow_paused = dev && SDL_GetAudioDeviceStatus(dev) == SDL_AUDIO_PAUSED;
+        if (dev) SDL_PauseAudioDevice(dev, 1);  /* a real device would move the playhead under the test */
         pps = 110;
         view_start = 0;
         follow_playhead = 1;
@@ -8756,6 +8772,7 @@ int selftest(void)
         LOCK();
         P.playing = 0;                         /* freeze the playhead the frame followed */
         UNLOCK();
+        if (dev && !follow_paused) SDL_PauseAudioDevice(dev, 0);
         frame();                               /* and let the view settle where it was put */
         double margin = L.tl_w / 10.0 < 24 ? 24 : L.tl_w / 10.0;
         double phx = frame_to_x(P.playhead);

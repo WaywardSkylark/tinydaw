@@ -8,6 +8,16 @@
  * say by the interface holding the audio lock). */
 AudioTiming audio_timing;
 
+/* Device-loss policy: one attempt (saved then default) per episode.  The callback runs whenever the
+ * device is open and not paused, playing or stopped (a stopped transport still plays the keyboard),
+ * so the watchdog looks at any unpaused device unless an export owns the audio path. */
+int audio_reopen_attempts;          /* for the self-test: how many episodes reached open_audio() */
+static int audio_reopen_done;       /* this episode already tried saved+default */
+static Uint32 audio_cb_count;
+static Uint32 audio_watchdog_seen;
+static Uint32 audio_watchdog_cb_time;
+static Uint32 audio_watchdog_last;
+
 /* --null-tests: the callback's output while playing, from the first block that plays (set under the lock). */
 float *rt_capture;
 long rt_capture_len, rt_capture_pos;
@@ -52,6 +62,7 @@ static void audio_cb_body(void *ud, Uint8 *stream, int len) REALTIME;
 void audio_cb(void *ud, Uint8 *stream, int len)
 {
     recovery_audio_heartbeat();
+    audio_cb_count++;
     Uint64 t0 = SDL_GetPerformanceCounter(), f = SDL_GetPerformanceFrequency();
     plug_audio_enter();                         /* this thread runs the plugins now (docs/plugin-contract.md) */
     audio_cb_body(ud, stream, len);
@@ -161,7 +172,59 @@ void open_audio(void)
     } else {
         status("No audio output: %s", SDL_GetError());
     }
+    audio_reopen_done = dev ? 0 : 1;    /* success: a later loss may try again; failure: wait */
+    audio_cb_count = 0;
+    audio_watchdog_seen = 0;
+    audio_watchdog_cb_time = SDL_GetTicks();
+    audio_watchdog_last = audio_watchdog_cb_time;
     recovery_resume();
+}
+
+/* A device was removed (or the watchdog noticed the callback stopped).  Keep the project, playhead
+ * and mixer; open_audio closes the old device and does the one saved-then-default try. */
+void audio_output_lost(void)
+{
+    if (audio_reopen_done) return;                 /* one saved + one default per episode */
+    if (export_pending || headless) return;        /* export/UI test: not a loss */
+    audio_reopen_done = 1;
+    audio_reopen_attempts++;
+    status("Audio output lost: trying the saved device, then the default");
+    open_audio();
+    if (!dev) status("No audio output: plug the device back in or choose one in Settings");
+}
+
+/* A device appeared: if we are waiting with no output, allow one new episode. */
+void audio_output_added(void)
+{
+    if (dev || export_pending || headless) return;
+    audio_reopen_done = 0;
+    open_audio();
+}
+
+/* Called once per UI frame.  The transport must be running, no export may own the path, and a long
+ * UI frame (debugger, modal slow work) gets a fresh baseline instead of a false loss. */
+void audio_watchdog(void)
+{
+    Uint32 now = SDL_GetTicks();
+    if (audio_watchdog_last && now - audio_watchdog_last > 500) {
+        audio_watchdog_last = now;
+        audio_watchdog_seen = audio_cb_count;
+        audio_watchdog_cb_time = now;
+        return;
+    }
+    audio_watchdog_last = now;
+    if (!dev || SDL_GetAudioDeviceStatus(dev) != SDL_AUDIO_PLAYING || export_pending || headless) {
+        audio_watchdog_seen = audio_cb_count;
+        audio_watchdog_cb_time = now;
+        return;
+    }
+    if (audio_cb_count != audio_watchdog_seen) {
+        audio_watchdog_seen = audio_cb_count;
+        audio_watchdog_cb_time = now;
+        return;
+    }
+    /* a second: an audio server's hiccup must not cost a working device a reopen */
+    if (!audio_reopen_done && now - audio_watchdog_cb_time > 1000) audio_output_lost();
 }
 
 /* ---------------------------------------------------------------- the microphone

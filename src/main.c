@@ -1056,6 +1056,15 @@ int main(int argc, char **argv)
                     pops[pop_of(e.window.windowID)].in.mx = pops[pop_of(e.window.windowID)].in.my = -1000;
                 if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) theme_follow();
                 break;
+            case SDL_AUDIODEVICEREMOVED:
+                if (!e.adevice.iscapture) {
+                    /* A removed unrelated device leaves ours playing; only act when ours stopped. */
+                    if (!dev || SDL_GetAudioDeviceStatus(dev) == SDL_AUDIO_STOPPED) audio_output_lost();
+                }
+                break;
+            case SDL_AUDIODEVICEADDED:
+                if (!e.adevice.iscapture) audio_output_added();
+                break;
             case SDL_JOYDEVICEADDED: joy_added(e.jdevice.which); break;
             case SDL_JOYDEVICEREMOVED: joy_removed(e.jdevice.which); break;
             case SDL_JOYBUTTONDOWN:
@@ -1066,6 +1075,7 @@ int main(int argc, char **argv)
                 break;
             }
         }
+        audio_watchdog();
         mods = SDL_GetModState();
         if (lrel && drag.kind != D_NONE && !drag_in_editor) update_drag();   /* final position */
         if (drag_pop >= 0 && pops[drag_pop].in.lrel && drag.kind != D_NONE) {   /* a pop-out's, likewise */

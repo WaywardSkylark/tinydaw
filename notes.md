@@ -5,7 +5,18 @@ what was decided along the way. Newest first. It's here to give context to whoev
 next. The manual (`docs/manual.md`) says how things work for users; this says why they're built the
 way they are.
 
-## 0.14.0 (unreleased)
+## 0.14.0 (released 2026-12-12)
+
+### 2026-12-12: Natural singer
+
+The Singer has a **Natural** style: it speaks whole words with eSpeak NG, analyzes them with the
+vendored WORLD vocoder, and resynthesizes the vowels at the notes. It is slower to rebuild than the
+Clear singer, is still synthetic, and loses its words on high notes (above about MIDI 72). Optional **Piper** can replace eSpeak NG for Natural: set the
+program and a voice `.onnx` in the Singer; the two paths live in the settings file. Piper, voices and
+downloads are not bundled and tinydaw never fetches them. WORLD is vendored under
+`third_party/world` with its modified-BSD licence.
+- Eight example songs (pop, house, rock, hip-hop, synthwave, techno, trap, disco) sing with Natural;
+  only their sung lines were changed in the files. Chip and breakcore keep the Robot voice.
 
 ### 2026-12-11: the Generator sounds, remade
 
@@ -1361,12 +1372,3 @@ Make / Try another / This section, and fills (placement, roll shape, Try another
   and the Windows build broke on it. Check `make windows` when adding short, common type names.
 - Decided: the chord track is silent, and parts are written from it. There's one key per stretch,
   with key changes along the song.
-
-
-## Natural singer
-The Singer has a **Natural** style: it speaks whole words with eSpeak NG, analyzes them with the
-vendored WORLD vocoder, and resynthesizes the vowels at the notes. It is slower to rebuild than the
-Clear singer, is still synthetic, and loses its words on high notes (above about MIDI 72). Optional **Piper** can replace eSpeak NG for Natural: set the
-program and a voice `.onnx` in the Singer; the two paths live in the settings file. Piper, voices and
-downloads are not bundled and tinydaw never fetches them. WORLD is vendored under
-`third_party/world` with its modified-BSD licence.

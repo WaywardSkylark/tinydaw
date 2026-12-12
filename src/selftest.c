@@ -3579,7 +3579,7 @@ int selftest(void)
                 }
                 pitch[pass] = best ? (double)SR / best : 0;
                 unsigned long long hv = 1469598103934665603ull;
-                for (long z = 0; z < qn * 2; z++) { hv ^= (unsigned)(qd[2 * z] * 2147483647.0f); hv *= 1099511628211ull; }
+                for (long z = 0; qd && z < qn * 2; z++) { hv ^= (unsigned)(qd[z] * 2147483647.0f); hv *= 1099511628211ull; }
                 qhash[pass] = hv;
                 free(qd);
             }

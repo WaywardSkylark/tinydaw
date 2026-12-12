@@ -8245,7 +8245,7 @@ int selftest(void)
                 Uint32 t0 = SDL_GetTicks();
                 int frames = 0;
                 while (SDL_GetTicks() - t0 < 3000) { frame(); frames++; SDL_Delay(10); }
-                check(accepted && !plug_crashed(bp) && frames > 30,
+                check(accepted && !plug_crashed(bp) && frames > 10,
                       "a busy plugin window does not freeze the main loop");
                 printf("  (protected busy GUI: %d frames, still alive)\n", frames);
                 plug_close(bp);

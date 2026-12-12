@@ -46,7 +46,6 @@ extern char **environ;
  * without guessing.  Listening to it would be a different feature, not a safe one. */
 int vocal_proto;
 int vocal_feel;
-int natural_transpose;
 int vocal_natural_min_frames;
 
 const char *const VOCAL_STYLES[VS_STYLES] = {"Robot", "Talkbox", "Choir", "Whisper", "Clear", "Natural"};
@@ -1767,6 +1766,33 @@ static int add_world_line(const Spoken *whole, const VocalSpec *v, long total, f
     return 0;
 }
 
+#define NATURAL_FORMANT 1.20
+#define NATURAL_PIPER_FORMANT 1.00    /* eSpeak f3's formants sit low against the sung pitch; 1.2 tested */
+
+/* Stretch each frame's spectral envelope/aperiodicity along frequency: new[k] = old[k/fw]. */
+static void natural_formant(double *sp, double *ap, int frames, int bins, double fw)
+{
+    if (fabs(fw - 1) < 1e-6) return;
+    double *rs = malloc((size_t)bins * sizeof *rs), *ra = malloc((size_t)bins * sizeof *ra);
+    if (!rs || !ra) { free(rs); free(ra); return; }
+    for (int f = 0; f < frames; f++) {
+        for (int k = 0; k < bins; k++) {
+            double src = k / fw;
+            int i = (int)src;
+            double fr = src - i;
+            if (i >= bins - 1) { rs[k] = sp[(size_t)f * bins + bins - 1]; ra[k] = ap[(size_t)f * bins + bins - 1]; }
+            else if (i < 0) { rs[k] = sp[(size_t)f * bins]; ra[k] = ap[(size_t)f * bins]; }
+            else {
+                rs[k] = sp[(size_t)f * bins + i] * (1 - fr) + sp[(size_t)f * bins + i + 1] * fr;
+                ra[k] = ap[(size_t)f * bins + i] * (1 - fr) + ap[(size_t)f * bins + i + 1] * fr;
+            }
+        }
+        memcpy(sp + (size_t)f * bins, rs, (size_t)bins * sizeof *rs);
+        memcpy(ap + (size_t)f * bins, ra, (size_t)bins * sizeof *ra);
+    }
+    free(rs); free(ra);
+}
+
 /* The Natural singer: the wsing.py prototype ported to C.  One eSpeak word per word, WORLD
  * harvest/cheaptrick/d4c, split the word at its energy dips, keep consonants natural, repeat/skip
  * the vowel to fill the note, put the vowel on the beat, and synthesize the whole song at once. */
@@ -1844,6 +1870,8 @@ static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t
     memset(segs, 0, sizeof segs);
     int ns = 0;
     double bpm = v->bpm > 0 ? v->bpm : 120, spb = 60.0 / bpm;
+    char pwhy[300];
+    int piper_on = piper_program[0] && piper_voice[0] && piper_status(pwhy, sizeof pwhy) == 1;
     int line = 0;
     for (int i = 0; i < n;) {
         int j = i, count = 1;
@@ -1948,9 +1976,10 @@ static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t
         if (vow < 4) { tail = endf - on - 4; if (tail < 0) tail = 0; vow = endf - on - tail; }
         if (vow < 1) continue;
         int pos = on - sg->na;
+        if (piper_on && pos < 0) pos = 0;        /* keep Piper's first consonant */
         int cnt = sg->na + vow + tail;
 
-        double hz = base * pow(2.0, (nt->note - 69 + natural_transpose) / 12.0);
+        double hz = base * pow(2.0, (nt->note - 69) / 12.0);
         for (int k = 0; k < cnt; k++) {
             int src;
             if (k < sg->na) src = k;
@@ -1981,6 +2010,7 @@ static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t
     }
     for (long f = 0; f < total; f++) if (f0[f] > 0 && den[f] > 1e-9) f0[f] = exp(num[f] / den[f]);
     free(num); free(den);
+    natural_formant(sp, ap, (int)total, bins, piper_on ? NATURAL_PIPER_FORMANT : NATURAL_FORMANT);
     float *mono = NULL;
     int got = world_synthesize(f0, (int)total, sp, ap, bins, fft, rate, &mono);
     for (int q = 0; q < ns; q++) if (segs[q].own) world_frames_free(&segs[q].base);

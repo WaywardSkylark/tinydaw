@@ -99,7 +99,7 @@ int main(int argc, char **argv)
     const char *null_dir = NULL, *ref_dir = NULL;                /* --null-tests DIR: renders to compare (a dev tool) */                  /* --stress-plugins: a timed session with real plugins (a dev tool) */
     static const char *with_value[] = {"--save", "--export", "--screenshot", "--format", "--bits", "--rate",
                                        "--quality", "--project-rate", "--beat", "--part", "--fills", "--stress-plugins", "--null-tests", "--reference",
-                                       "--vocal-proto", "--vocal-feel", "--natural-transpose"};
+                                       "--vocal-proto", "--vocal-feel"};
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
         int takes = 0;
@@ -119,7 +119,6 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--resing")) resing = 1;
         else if (!strcmp(a, "--vocal-dump")) vdump = 1;
         else if (!strcmp(a, "--vocal-feel")) vocal_feel = atoi(v);
-        else if (!strcmp(a, "--natural-transpose")) natural_transpose = atoi(v);
         else if (!strcmp(a, "--vocal-proto")) {
             vocal_proto = 0;
             for (const char *q = v; *q; q++) {

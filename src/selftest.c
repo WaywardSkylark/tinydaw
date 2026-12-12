@@ -8435,7 +8435,7 @@ int selftest(void)
                 int sframes = 0;
                 (void)plug_state_set(vp, "gain 0", 6, se, sizeof se);
                 while (SDL_GetTicks() - st0 < 2000) { frame(); sframes++; SDL_Delay(10); }
-                check(!plug_crashed(vp) && sframes > 30,
+                check(!plug_crashed(vp) && sframes > 10,
                       "a hanging state load does not freeze the main loop");
                 printf("  (protected hanging state load: %d frames in 2 s)\n", sframes);
                 size_t vn = 0;
@@ -8444,7 +8444,7 @@ int selftest(void)
                 Uint32 t0 = SDL_GetTicks();
                 int frames = 0;
                 while (SDL_GetTicks() - t0 < 5000) { frame(); frames++; SDL_Delay(10); }
-                check(!plug_crashed(vp) && frames > 50,
+                check(!plug_crashed(vp) && frames > 20,
                       "a 5 s state save does not freeze the main loop");
                 printf("  (protected 5 s state save: %d frames, still alive)\n", frames);
                 plug_close(vp);

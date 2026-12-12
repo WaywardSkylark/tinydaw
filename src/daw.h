@@ -684,7 +684,9 @@ extern int vocal_proto;   /* prototype switches: A v1, B v2, C v4, D v8, E 16, S
 int vocal_syllables(const char *words, char syl[][40], int *rest_before, int max);
 float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen);
 int vocal_resing(Project *p);   /* rebuild every vocal sample from its recipe (prototype) */
-extern int vocal_feel;         /* E: 0 straight, 1 swung, 2 syncopated, 3 half-time */
+extern int vocal_feel;
+extern int natural_transpose;
+extern int vocal_natural_min_frames;         /* Natural: shortest syllable in WORLD frames */
 int vocal_rhythm(VocalSpec *v, int feel);   /* E: lyric rhythm, keeping the pitches */
 void vocal_dump(const VocalSpec *v, FILE *f);
 int vocal_tune(VocalSpec *v, const Project *p);

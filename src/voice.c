@@ -45,6 +45,8 @@ extern char **environ;
  * without guessing.  Listening to it would be a different feature, not a safe one. */
 int vocal_proto;
 int vocal_feel;
+int natural_transpose;
+int vocal_natural_min_frames;
 
 const char *const VOCAL_STYLES[VS_STYLES] = {"Robot", "Talkbox", "Choir", "Whisper", "Clear", "Natural"};
 const ClearSinger CLEAR_SINGERS[] = {
@@ -1486,7 +1488,9 @@ static double nframe_energy(const WorldFrames *w, int f)
 
 static int nsplit(const double *e, int n, int want, int *cuts)
 {
-    if (want <= 1) return 0;
+    if (want <= 0) return -1;
+    cuts[want] = n;
+    if (want == 1) return 0;
     double *s = malloc((size_t)n * sizeof *s);
     int *pk = malloc((size_t)n * sizeof *pk);
     if (!s || !pk) { free(s); free(pk); return -1; }
@@ -1589,6 +1593,9 @@ static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t
             for (int q = 0; q < ns; q++) if (segs[q].own) world_frames_free(&segs[q].base);
             snprintf(err, errlen, "out of memory"); return NULL;
         }
+        /* Every syllable needs real WORLD frames; one bad cut is worse than an uneven split. */
+        for (int k = 1; k < count; k++) if (cuts[k] - cuts[k - 1] < 8) cuts[k] = cuts[k - 1] + 8;
+        if (cuts[count] < cuts[count - 1] + 8) cuts[count - 1] = fmax(0, cuts[count] - 8);
         int take = count;
         if (i + take > n) take = n - i;
 
@@ -1615,6 +1622,8 @@ static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t
         free(e);
         i += count;
     }
+    vocal_natural_min_frames = 1 << 30;
+    for (int q = 0; q < ns; q++) if (segs[q].view.frames < vocal_natural_min_frames) vocal_natural_min_frames = segs[q].view.frames;
     int rate = segs[0].view.rate, bins = segs[0].view.bins, fft = segs[0].view.fft_size;
     double end = 0;
     for (int q = 0; q < n; q++) end = fmax(end, v->notes[q].start + v->notes[q].len);

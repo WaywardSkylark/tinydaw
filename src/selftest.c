@@ -3749,6 +3749,7 @@ int selftest(void)
             }
             check(nd && nn > 0 && peak > 0.01 && tail > peak * 0.02,
                   "a Natural vocal has sound in its last note");
+            check(vocal_natural_min_frames >= 8, "every Natural syllable has at least 8 WORLD frames");
             free(nd);
             g_rate = saved_rate;
         }

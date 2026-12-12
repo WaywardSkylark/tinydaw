@@ -1376,6 +1376,7 @@ int sv_make_notes(void)
         t += len;
     }
     if (vocal_proto & VOCAL_E) vocal_rhythm(&SV, vocal_feel);
+    vocal_tune(&SV, &P);
     return n;
 }
 

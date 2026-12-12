@@ -1314,6 +1314,47 @@ static void sing_clear(const Spoken *s, const VocalSpec *v, int note, int prev_n
     free(voiced);
 }
 
+/* 1d: the tune follows the words and chords.  The generated contour stays; a line's last note
+ * moves to the nearest chord tone under it, and a stressed syllable that would sit below its
+ * neighbour is lifted one scale step.  Subtle on purpose; T is off by default. */
+int vocal_tune(VocalSpec *v, const Project *project)
+{
+    if (!(vocal_proto & VOCAL_T) || v->nnotes <= 0) return 0;
+    char syl[VOCAL_NOTES][40];
+    int rest[VOCAL_NOTES], word_of[VOCAL_NOTES];
+    int n = vocal_parse(v->words, syl, rest, word_of, VOCAL_NOTES);
+    if (n > v->nnotes) n = v->nnotes;
+    if (n > VOCAL_NOTES) n = VOCAL_NOTES;
+    char voice[32];
+    if (v->style == VS_CLEAR) {
+        const ClearSinger *cs = &CLEAR_SINGERS[v->singer >= 0 && v->singer < NCLEAR_SINGERS ? v->singer : 0];
+        snprintf(voice, sizeof voice, "%s+%s", VOCAL_LANGS[v->lang >= 0 && v->lang < NVOCAL_LANGS ? v->lang : 0][1], cs->variant);
+    } else snprintf(voice, sizeof voice, "%s+%s", VOCAL_LANGS[v->lang >= 0 && v->lang < NVOCAL_LANGS ? v->lang : 0][1], v->high ? "f3" : "m3");
+    signed char stress[VOCAL_NOTES];
+    vocal_stress((const char (*)[40])syl, word_of, n, voice, stress);
+    int i = 0;
+    while (i < n) {
+        int j = i;
+        while (j + 1 < n && rest[j + 1] == 0) j++;
+        int ci = chord_at(project, v->notes[j].start);
+        if (ci >= 0) {
+            int tones[6], nt = chord_voice(&project->chords[ci], NULL, 0, v->notes[j].note - 12, v->notes[j].note + 12, tones);
+            int best = v->notes[j].note, bd = 99;
+            for (int k = 0; k < nt; k++) {
+                int d = abs(tones[k] - v->notes[j].note);
+                if (d < bd) { bd = d; best = tones[k]; }
+            }
+            if (bd <= 4) v->notes[j].note = best;
+        }
+        for (int q = i; q < j; q++) {
+            if (stress[q] > 0 && q + 1 < n && v->notes[q].note < v->notes[q + 1].note)
+                v->notes[q].note += 1;                 /* a little stress lift */
+        }
+        i = j + 1;
+    }
+    return n;
+}
+
 float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
 {
     char syl[VOCAL_NOTES][40];
@@ -1429,14 +1470,8 @@ int vocal_resing(Project *p)
         if (!s->vocal) continue;
         char err[200] = "";
         long n = 0;
-        if (vocal_proto & VOCAL_E) { vocal_rhythm(&s->voc, vocal_feel);
-            fprintf(stderr, "VOICE %s", s->name);
-            for (int q = 0; q < s->voc.nnotes; q++) fprintf(stderr, " %.3f/%.3f", s->voc.notes[q].start, s->voc.notes[q].len);
-            fprintf(stderr, "\n");
-            fprintf(stderr, "VOICE %s", s->name);
-            for (int q = 0; q < s->voc.nnotes; q++) fprintf(stderr, " %.3f/%.3f", s->voc.notes[q].start, s->voc.notes[q].len);
-            fprintf(stderr, "\n");
-        }
+        if (vocal_proto & VOCAL_E) vocal_rhythm(&s->voc, vocal_feel);
+        vocal_tune(&s->voc, p);
         float *d = render_vocal(&s->voc, &n, err, sizeof err);
         if (!d) continue;
         free(s->data);

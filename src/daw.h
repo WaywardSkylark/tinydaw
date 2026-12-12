@@ -679,12 +679,14 @@ extern int vocal_proto;   /* prototype switches: A v1, B v2, C v4, D v8 */
 #define VOCAL_E 16
 #define VOCAL_S 32
 #define VOCAL_W 64
+#define VOCAL_T 256
 int vocal_syllables(const char *words, char syl[][40], int *rest_before, int max);
 float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen);
 int vocal_resing(Project *p);   /* rebuild every vocal sample from its recipe (prototype) */
 extern int vocal_feel;         /* E: 0 straight, 1 swung, 2 syncopated, 3 half-time */
 int vocal_rhythm(VocalSpec *v, int feel);   /* E: lyric rhythm, keeping the pitches */
 void vocal_dump(const VocalSpec *v, FILE *f);
+int vocal_tune(VocalSpec *v, const Project *p);
 double vocal_bend_at(const VocalSpec *v, double beat);   /* the pitch curve: semitones; 0 with no points */
 /* Adds a sung line; if it can't be sung (no eSpeak NG), adds silence that keeps the recipe. */
 int sample_generate_vocal(Project *p, const VocalSpec *v, const char *name, char *err, size_t errlen);

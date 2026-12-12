@@ -255,6 +255,18 @@ void check(int ok, const char *what)
     failures += !ok;
 }
 
+/* A byte fingerprint of a render, for the prototype-switch regression test. */
+static unsigned long long voice_hash(const float *d, long n)
+{
+    unsigned long long h = 1469598103934665603ULL;   /* FNV-1a, over the float bytes */
+    const unsigned char *p = (const unsigned char *)d;
+    for (long i = 0; d && i < n * 2 * (long)sizeof(float); i++) {
+        h ^= p[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
 /* a double-click with the interface's own mouse: the press and release frames the main loop runs */
 static void dbl_click(int x, int y)
 {
@@ -3465,6 +3477,58 @@ int selftest(void)
         check(d && fabs(hz - 220) < 220 * 0.03 && n >= SR, "a sung note is in tune and as long as the note");
         free(d);
 
+        {   /* Prototype switches: off is the old path, and only A/B/D may change it.  The hash was
+             * captured with the default path and eSpeak NG 1.52.0; the spec has a rest before the
+             * first note so A has room to move the vowel onto the beat, and "hel-lo" gives B a
+             * stressed and an unstressed fragment and D two joined notes in one word. */
+            int saved_proto = vocal_proto, saved_rate = (int)g_rate;
+            g_rate = 48000;
+            VocalSpec z;
+            memset(&z, 0, sizeof z);
+            snprintf(z.words, sizeof z.words, "hel-lo world");
+            z.nnotes = 3;
+            z.notes[0] = (VocalNote){60, 0.5, 0.5};
+            z.notes[1] = (VocalNote){62, 1.0, 0.5};
+            z.notes[2] = (VocalNote){64, 2.0, 1.0};
+            z.bpm = 120;
+            z.volume = 0.8;
+            z.style = VS_ROBOT;
+            char herr[200] = "";
+            long zn = 0;
+            vocal_proto = 0;
+            float *hd = render_vocal(&z, &zn, herr, sizeof herr);
+            unsigned long long h0 = voice_hash(hd, zn);
+            check(hd && h0 == 0xa6f82bae5ebeecb3ULL,
+                  "with the prototype switches off a known VocalSpec renders exactly as before");
+            free(hd);
+            hd = render_vocal(&z, &zn, herr, sizeof herr);
+            check(hd && voice_hash(hd, zn) == h0, "the known VocalSpec renders the same bytes again");
+            free(hd);
+            const struct { int bit; const char *what; } bits[] = {
+                {VOCAL_A, "A moves the vowel onto the beat"},
+                {VOCAL_B, "B gives stressed fragments their own level and vowel length"},
+                {VOCAL_D, "D crossfades joined notes inside a word"},
+            };
+            for (int k = 0; k < 3; k++) {
+                vocal_proto = bits[k].bit;
+                hd = render_vocal(&z, &zn, herr, sizeof herr);
+                check(hd && voice_hash(hd, zn) != h0, bits[k].what);
+                free(hd);
+            }
+            vocal_proto = VOCAL_C;               /* honest no-op: there is no reliable word boundary */
+            hd = render_vocal(&z, &zn, herr, sizeof herr);
+            check(hd && voice_hash(hd, zn) == h0, "C stays a no-op rather than guessing a word boundary");
+            free(hd);
+            vocal_proto = VOCAL_A | VOCAL_B | VOCAL_D;
+            hd = render_vocal(&z, &zn, herr, sizeof herr);
+            int finite = hd != NULL;
+            for (long i = 0; hd && i < 2 * zn; i++) finite &= isfinite(hd[i]);
+            check(finite, "A, B and D together still render clean audio");
+            free(hd);
+            vocal_proto = saved_proto;
+            g_rate = saved_rate;
+        }
+
         int bad = 0;
         snprintf(v.words, sizeof v.words, "hel-lo world");
         v.nnotes = 3;
@@ -3518,6 +3582,38 @@ int selftest(void)
             free(cd);
         }
         check(!off, "every Clear singer sings each note in tune");
+
+        {   /* B and D also work through the Clear singer's PSOLA path. */
+            int saved_proto = vocal_proto, saved_rate = (int)g_rate;
+            g_rate = 48000;
+            VocalSpec q;
+            memset(&q, 0, sizeof q);
+            q.style = VS_CLEAR;
+            q.singer = 0;
+            q.bpm = 120;
+            q.volume = 0.8;
+            snprintf(q.words, sizeof q.words, "hel-lo world");
+            q.nnotes = 3;
+            q.notes[0] = (VocalNote){72, 0.5, 0.5};
+            q.notes[1] = (VocalNote){74, 1.0, 0.5};
+            q.notes[2] = (VocalNote){76, 2.0, 1.0};
+            long qn = 0;
+            vocal_proto = 0;
+            float *qd = render_vocal(&q, &qn, err, sizeof err);
+            unsigned long long hc0 = voice_hash(qd, qn);
+            check(qd != NULL, "the Clear singer renders the known line");
+            free(qd);
+            vocal_proto = VOCAL_B;
+            qd = render_vocal(&q, &qn, err, sizeof err);
+            check(qd && voice_hash(qd, qn) != hc0, "B changes the Clear singer too");
+            free(qd);
+            vocal_proto = VOCAL_D;
+            qd = render_vocal(&q, &qn, err, sizeof err);
+            check(qd && voice_hash(qd, qn) != hc0, "D crossfades the Clear singer's joined notes too");
+            free(qd);
+            vocal_proto = saved_proto;
+            g_rate = saved_rate;
+        }
 
         Project *T = malloc(sizeof *T);
         project_init(T);

@@ -46,7 +46,7 @@ extern char **environ;
 int vocal_proto;
 int vocal_feel;
 
-const char *const VOCAL_STYLES[VS_STYLES] = {"Robot", "Talkbox", "Choir", "Whisper", "Clear"};
+const char *const VOCAL_STYLES[VS_STYLES] = {"Robot", "Talkbox", "Choir", "Whisper", "Clear", "Natural"};
 const ClearSinger CLEAR_SINGERS[] = {
     {"Aria", "high, bright and clear", "f5", 1},
     {"Lumi", "high, soft and sweet", "Annie", 1},
@@ -250,7 +250,7 @@ static float *read_wav(FILE *f, int *rate, long *n)
  * again and again while a line is being tried out. */
 typedef struct {
     char text[48], voice[24];
-    int pitch;
+    int pitch, speed;
     float *data;
     long n;
     int rate;
@@ -259,11 +259,11 @@ typedef struct {
 static Spoken cache[160];
 static unsigned cache_clock;
 
-static const Spoken *speak(const char *text, const char *voice, int pitch, char *err, size_t errlen)
+static const Spoken *speak_at(const char *text, const char *voice, int pitch, int speed, char *err, size_t errlen)
 {
     for (int i = 0; i < 160; i++)
         if (cache[i].data && !strcmp(cache[i].text, text) && !strcmp(cache[i].voice, voice) &&
-            cache[i].pitch == pitch) {
+            cache[i].pitch == pitch && cache[i].speed == speed) {
             cache[i].used = ++cache_clock;
             return &cache[i];
         }
@@ -293,7 +293,7 @@ static const Spoken *speak(const char *text, const char *voice, int pitch, char 
     }
     fputs(text, t);
     fclose(t);
-    int rc = run_espeak(voice, 150, pitch, txt, wav);
+    int rc = run_espeak(voice, speed, pitch, txt, wav);
     float *data = NULL;
     long n = 0;
     int rate = 22050;
@@ -339,11 +339,17 @@ static const Spoken *speak(const char *text, const char *voice, int pitch, char 
     snprintf(s->text, sizeof s->text, "%.47s", text);
     snprintf(s->voice, sizeof s->voice, "%.23s", voice);
     s->pitch = pitch;
+    s->speed = speed;
     s->data = data;
     s->n = n;
     s->rate = rate;
     s->used = ++cache_clock;
     return s;
+}
+
+static const Spoken *speak(const char *text, const char *voice, int pitch, char *err, size_t errlen)
+{
+    return speak_at(text, voice, pitch, 150, err, errlen);
 }
 
 /* ---------------------------------------------------------------- word stress, from eSpeak -x
@@ -1456,6 +1462,237 @@ static int add_world_line(const Spoken *whole, const VocalSpec *v, long total, f
     return 0;
 }
 
+/* The Natural singer: the wsing.py prototype ported to C.  One eSpeak word per word, WORLD
+ * harvest/cheaptrick/d4c, split the word at its energy dips, keep consonants natural, repeat/skip
+ * the vowel to fill the note, put the vowel on the beat, and synthesize the whole song at once. */
+typedef struct { WorldFrames base, view; int na, nb; int note, line, own; } NSeg;
+
+static double nframe_energy(const WorldFrames *w, int f)
+{
+    double e = 0;
+    for (int b = 0; b < w->bins; b++) e += w->sp[(size_t)f * w->bins + b];
+    return sqrt(e / w->bins);
+}
+
+static int nsplit(const double *e, int n, int want, int *cuts)
+{
+    if (want <= 1) return 0;
+    double *s = malloc((size_t)n * sizeof *s);
+    int *pk = malloc((size_t)n * sizeof *pk);
+    if (!s || !pk) { free(s); free(pk); return -1; }
+    const double hann[9] = {0.0043,0.0345,0.1179,0.2380,0.3107,0.2380,0.1179,0.0345,0.0043};
+    for (int i = 0; i < n; i++) {
+        double v = 0;
+        for (int k = -4; k <= 4; k++) if (i + k >= 0 && i + k < n) v += e[i + k] * hann[k + 4];
+        s[i] = v;
+    }
+    int np = 0;
+    for (int i = 1; i + 1 < n; i++) if (s[i] >= s[i - 1] && s[i] > s[i + 1]) pk[np++] = i;
+    for (int i = 0; i < np; i++) for (int j = i + 1; j < np; j++) if (s[pk[j]] > s[pk[i]]) { int t = pk[i]; pk[i] = pk[j]; pk[j] = t; }
+    int keep[VOCAL_NOTES], nk = 0;
+    for (int i = 0; i < np && nk < want; i++) {
+        int ok = 1;
+        for (int j = 0; j < nk; j++) if (abs(pk[i] - keep[j]) <= 12) ok = 0;
+        if (ok) keep[nk++] = pk[i];
+    }
+    if (nk < want) {
+        for (int k = 1; k < want; k++) cuts[k] = n * k / want;
+        free(s); free(pk); return 0;
+    }
+    for (int i = 0; i < nk; i++) for (int j = i + 1; j < nk; j++) if (keep[j] < keep[i]) { int t = keep[i]; keep[i] = keep[j]; keep[j] = t; }
+    for (int k = 1; k < want; k++) {
+        int a = keep[k - 1], b = keep[k], best = a;
+        for (int i = a; i < b; i++) if (s[i] < s[best]) best = i;
+        cuts[k] = best;
+    }
+    cuts[want] = n;
+    free(s); free(pk); return 0;
+}
+
+static void nnucleus(const double *f0, const double *e, int n, int *a, int *b)
+{
+    double mx = 0;
+    for (int i = 0; i < n; i++) mx = fmax(mx, e[i]);
+    int p = 0;
+    for (int i = 0; i < n; i++) if (f0[i] > 0 && e[i] > mx * 0.5 && e[i] > e[p]) p = i;
+    *a = *b = p;
+    while (*a > 0 && f0[*a - 1] > 0 && e[*a - 1] > mx * 0.5) (*a)--;
+    while (*b < n && f0[*b] > 0 && e[*b] > mx * 0.5) (*b)++;
+}
+
+static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t errlen)
+{
+    char syl[VOCAL_NOTES][40];
+    int rest[VOCAL_NOTES], word_of[VOCAL_NOTES];
+    int n = vocal_parse(v->words, syl, rest, word_of, VOCAL_NOTES);
+    if (n <= 0 || v->nnotes <= 0) { snprintf(err, errlen, "no words to sing"); return NULL; }
+    if (n > v->nnotes) n = v->nnotes;
+    if (n > VOCAL_NOTES) n = VOCAL_NOTES;
+    int lang = v->lang >= 0 && v->lang < NVOCAL_LANGS ? v->lang : 0;
+    char voice[32];
+    snprintf(voice, sizeof voice, "%s+f3", VOCAL_LANGS[lang][1]);
+    NSeg segs[VOCAL_NOTES];
+    memset(segs, 0, sizeof segs);
+    int ns = 0;
+    double bpm = v->bpm > 0 ? v->bpm : 120, spb = 60.0 / bpm;
+    int line = 0;
+    for (int i = 0; i < n;) {
+        int j = i, count = 1;
+        while (j + 1 < n && word_of[j + 1] == word_of[i]) { j++; count++; }
+        if (rest[i] >= 2) line++;
+        char word[256] = "";
+        size_t wl = 0;
+        for (int q = i; q <= j; q++) {
+            size_t l = strlen(syl[q]);
+            if (wl + l + 1 >= sizeof word) break;
+            memcpy(word + wl, syl[q], l); wl += l; word[wl] = 0;
+        }
+        const Spoken *sp = speak_at(word, voice, -1, 150, err, errlen);
+        if (!sp) { for (int q = 0; q < ns; q++) if (segs[q].own) world_frames_free(&segs[q].base); return NULL; }
+        WorldFrames w;
+        memset(&w, 0, sizeof w);
+        if (world_analyze(sp->data, (int)sp->n, sp->rate, &w) != 0) {
+            snprintf(err, errlen, "WORLD could not analyse \"%s\"", word);
+            for (int q = 0; q < ns; q++) if (segs[q].own) world_frames_free(&segs[q].base);
+            return NULL;
+        }
+        int fr = w.frames;
+        double *e = malloc((size_t)fr * sizeof *e);
+        for (int f = 0; f < fr; f++) e[f] = nframe_energy(&w, f);
+        double mx = 0;
+        for (int f = 0; f < fr; f++) mx = fmax(mx, e[f]);
+        int a = 0, b = fr;
+        while (a < fr && e[a] <= mx * 0.03) a++;
+        while (b > a && e[b - 1] <= mx * 0.03) b--;
+        if (b - a < 8) { a = 0; b = fr; }
+        WorldFrames view = w;
+        view.f0 = w.f0 + a;
+        view.sp = w.sp + (size_t)a * w.bins;
+        view.ap = w.ap + (size_t)a * w.bins;
+        view.frames = b - a;
+        int cuts[VOCAL_NOTES + 1];
+        cuts[0] = 0;
+        if (nsplit(e + a, view.frames, count, cuts) != 0) {
+            free(e); world_frames_free(&w);
+            for (int q = 0; q < ns; q++) if (segs[q].own) world_frames_free(&segs[q].base);
+            snprintf(err, errlen, "out of memory"); return NULL;
+        }
+        int take = count;
+        if (i + take > n) take = n - i;
+        for (int k = 0; k < take; k++) {
+            NSeg *sg = &segs[ns];
+            sg->base = w;
+            sg->own = k == 0;
+            sg->view = view;
+            int aa = cuts[k], bb = cuts[k + 1];
+            if (bb > view.frames) bb = view.frames;
+            sg->view.f0 = view.f0 + aa;
+            sg->view.sp = view.sp + (size_t)aa * view.bins;
+            sg->view.ap = view.ap + (size_t)aa * view.bins;
+            sg->view.frames = bb - aa;
+            double *ee = malloc((size_t)sg->view.frames * sizeof *ee);
+            for (int f = 0; f < sg->view.frames; f++) ee[f] = nframe_energy(&sg->view, f);
+            nnucleus(sg->view.f0, ee, sg->view.frames, &sg->na, &sg->nb);
+            free(ee);
+            sg->note = i + k;
+            sg->line = line;
+            ns++;
+        }
+        free(e);
+        i += count;
+    }
+    int rate = segs[0].view.rate, bins = segs[0].view.bins, fft = segs[0].view.fft_size;
+    fprintf(stderr, "NAT segs=%d words=%d rate=%d bins=%d fft=%d\n", ns, n, rate, bins, fft);
+    double end = 0;
+    for (int q = 0; q < n; q++) end = fmax(end, v->notes[q].start + v->notes[q].len);
+    long total = (long)ceil((end * spb + 0.25) * 1000.0 / 5.0);
+    if (total < 2) total = 2;
+    double *f0 = calloc((size_t)total, sizeof *f0);
+    double *sp = malloc((size_t)total * bins * sizeof *sp);
+    double *ap = malloc((size_t)total * bins * sizeof *ap);
+    if (!f0 || !sp || !ap) {
+        free(f0); free(sp); free(ap);
+        for (int q = 0; q < ns; q++) if (segs[q].own) world_frames_free(&segs[q].base);
+        snprintf(err, errlen, "out of memory"); return NULL;
+    }
+    for (long f = 0; f < total * bins; f++) { sp[f] = 1e-12; ap[f] = 1; }
+    double base = v->a4 > 0 ? v->a4 : 440.0;
+    for (int q = 0; q < ns; q++) {
+        NSeg *sg = &segs[q];
+        const VocalNote *nt = &v->notes[sg->note];
+        int on = (int)lround(nt->start * spb * 1000.0 / 5.0);
+        int nxt = -1;
+        for (int r = q + 1; r < ns; r++) if (segs[r].line == sg->line) { nxt = r; break; }
+        int endf;
+        if (nxt >= 0) {
+            const VocalNote *nn = &v->notes[segs[nxt].note];
+            endf = (int)lround(nn->start * spb * 1000.0 / 5.0) - segs[nxt].na;
+        } else endf = (int)lround((nt->start + nt->len) * spb * 1000.0 / 5.0);
+        int tail = sg->view.frames - sg->nb;
+        int vow = endf - on - tail;
+        if (vow < 4) { tail = endf - on - 4; if (tail < 0) tail = 0; vow = endf - on - tail; }
+        if (vow < 1) continue;
+        int pos = on - sg->na;
+        int cnt = sg->na + vow + tail;
+        double hz = base * pow(2.0, (nt->note - 69) / 12.0);
+        for (int k = 0; k < cnt; k++) {
+            int src;
+            if (k < sg->na) src = k;
+            else if (k < sg->na + vow) src = sg->na + (int)lround((double)(k - sg->na) * (sg->nb - sg->na - 1) / (vow > 1 ? vow - 1 : 1));
+            else src = sg->nb + (k - sg->na - vow);
+            if (src < 0 || src >= sg->view.frames) continue;
+            int dst = pos + k;
+            if (dst < 0 || dst >= total) continue;
+            memcpy(sp + (size_t)dst * bins, sg->view.sp + (size_t)src * bins, (size_t)bins * sizeof *sp);
+            memcpy(ap + (size_t)dst * bins, sg->view.ap + (size_t)src * bins, (size_t)bins * sizeof *ap);
+            if (sg->view.f0[src] > 0) {
+                double tt = (double)(k - sg->na) * 5.0 / 1000.0;
+                double vib = 1 + 0.018 * fmin(1, fmax(0, (tt - 0.3) / 0.3)) * sin(2 * PI * 5.5 * tt);
+                f0[dst] = hz * vib;
+            } else f0[dst] = 0;
+        }
+    }
+    /* 75 ms log-domain glide over voiced frames */
+    double *num = calloc((size_t)total, sizeof *num), *den = calloc((size_t)total, sizeof *den);
+    const int K = 7;
+    for (int k = -K; k <= K; k++) {
+        double wgt = 0.5 + 0.5 * cos(PI * (k + K) / K);
+        for (long f = 0; f < total; f++) {
+            long g = f + k;
+            if (g < 0 || g >= total) continue;
+            if (f0[g] > 0) { num[f] += log(f0[g]) * wgt; den[f] += wgt; }
+        }
+    }
+    for (long f = 0; f < total; f++) if (f0[f] > 0 && den[f] > 1e-9) f0[f] = exp(num[f] / den[f]);
+    free(num); free(den);
+    float *mono = NULL;
+    int got = world_synthesize(f0, (int)total, sp, ap, bins, fft, rate, &mono);
+    for (int q = 0; q < ns; q++) if (segs[q].own) world_frames_free(&segs[q].base);
+    free(f0); free(sp); free(ap);
+    if (got <= 0 || !mono) { free(mono); snprintf(err, errlen, "WORLD synthesis failed"); return NULL; }
+    long want = (long)((end * spb + 0.25) * SR);
+    float *out = calloc((size_t)want * 2, sizeof *out);
+    if (!out) { free(mono); return NULL; }
+    long copy = got < want ? got : want;
+    double step = (double)rate / SR;
+    for (long i = 0; i < copy; i++) {
+        double pos = i * step;
+        long k = (long)pos;
+        double fr = pos - k;
+        double v;
+        if (k + 2 >= got) v = k < got ? mono[k] : 0;
+        else v = mono[k] + 0.5 * fr * (mono[k + 1] - mono[k - 1] +
+                 fr * (2 * mono[k - 1] - 5 * mono[k] + 4 * mono[k + 1] - mono[k + 2]));
+        out[2 * i] = out[2 * i + 1] = (float)v;
+    }
+    free(mono);
+    double pk = 0;
+    for (long i = 0; i < want * 2; i++) pk = fmax(pk, fabs(out[i]));
+    if (pk > 1e-9) for (long i = 0; i < want * 2; i++) out[i] *= 0.8 / pk;
+    *frames = want;
+    return out;
+}
+
 float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
 {
     char syl[VOCAL_NOTES][40];
@@ -1469,6 +1706,27 @@ float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
         return NULL;
     }
     if (n > v->nnotes) n = v->nnotes;
+    if (v->style == VS_NATURAL) {
+        int lang0 = v->lang >= 0 && v->lang < NVOCAL_LANGS ? v->lang : 0;
+        char nvoice[32], phrase[1024];
+        snprintf(nvoice, sizeof nvoice, "%s+f3", VOCAL_LANGS[lang0][1]);
+        line_text(v, phrase, sizeof phrase);
+        const Spoken *whole = speak(phrase, nvoice, -1, err, errlen);
+        double e0 = 0;
+        for (int q = 0; q < v->nnotes; q++) e0 = fmax(e0, v->notes[q].start + v->notes[q].len);
+        long t0 = (long)((e0 * (60.0 / (v->bpm > 0 ? v->bpm : 120)) + 0.25) * SR);
+        if (t0 < 16) t0 = 16;
+        float *nw = calloc((size_t)t0 * 2, sizeof *nw);
+        if (whole && nw && add_world_line(whole, v, t0, nw) == 0) {
+            double pk = 0;
+            for (long i = 0; i < t0 * 2; i++) pk = fmax(pk, fabs(nw[i]));
+            if (pk > 1e-9) for (long i = 0; i < t0 * 2; i++) nw[i] *= (float)(0.8 / pk);
+            *frames = t0;
+            return nw;
+        }
+        free(nw);
+        return natural_render(v, frames, err, errlen);
+    }
     double bpm = v->bpm > 0 ? v->bpm : 120, spb = 60.0 / bpm;
     double end = 0;
     for (int i = 0; i < n; i++) end = fmax(end, v->notes[i].start + v->notes[i].len);

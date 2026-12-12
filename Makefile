@@ -51,7 +51,7 @@ endif
 # C++ bridge are compiled into objects of their own and linked into the program.
 OBJ = $(SRC:src/%.c=$(OBJDIR)/%.o)
 WORLD_SRC = third_party/world/src/common.cpp third_party/world/src/fft.cpp \
-            third_party/world/src/matlabfunctions.cpp third_party/world/src/dio.cpp \
+            third_party/world/src/matlabfunctions.cpp third_party/world/src/dio.cpp third_party/world/src/harvest.cpp \
             third_party/world/src/stonemask.cpp third_party/world/src/cheaptrick.cpp \
             third_party/world/src/d4c.cpp third_party/world/src/synthesis.cpp
 WORLD_HDR = $(wildcard third_party/world/src/world/*.h)

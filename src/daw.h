@@ -205,7 +205,7 @@ void synth_patch_parse(const char *s, SynthPatch *p);
 #define VOCAL_NOTES 96
 #define VOCAL_BENDS 256
 typedef struct { int note; double start, len; } VocalNote;   /* MIDI note; start and length in beats */
-enum { VS_ROBOT, VS_TALKBOX, VS_CHOIR, VS_WHISPER, VS_CLEAR, VS_STYLES };
+enum { VS_ROBOT, VS_TALKBOX, VS_CHOIR, VS_WHISPER, VS_CLEAR, VS_NATURAL, VS_STYLES };
 typedef struct {
     char words[256];        /* as typed: a space or - starts the next note, , and . are rests */
     int nnotes;

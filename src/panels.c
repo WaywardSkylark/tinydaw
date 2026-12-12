@@ -1754,7 +1754,7 @@ int singer(int x, int y, int w)
     if (section_begin(x, &y, w, "3  PICK A VOICE")) {
     {
         int hw = (w - 8) / 2;
-        static const int ORDER[VS_STYLES] = {VS_CLEAR, VS_ROBOT, VS_TALKBOX, VS_CHOIR, VS_WHISPER};
+        static const int ORDER[VS_STYLES] = {VS_NATURAL, VS_CLEAR, VS_ROBOT, VS_TALKBOX, VS_CHOIR, VS_WHISPER};
         int cols = w >= 430 ? VS_STYLES : 3;      /* five long names do not fit a narrow dock */
         int bw = (w - (cols - 1) * 4) / cols;
         for (int k = 0; k < VS_STYLES; k++) {
@@ -1767,7 +1767,8 @@ int singer(int x, int y, int w)
         static const char *const ABOUT[VS_STYLES] = {"Robot: a clean electronic voice, like a vocoder",
                                                      "Talkbox: buzzy and funky", "Choir: a robot group, spread wide",
                                                      "Whisper: breath, no pitch",
-                                                     "Clear: a singer, smooth and in tune"};
+                                                     "Clear: a singer, smooth and in tune",
+                                                     "Natural: whole words, WORLD-resynthesized (needs eSpeak NG)"};
         y = wrapped(x, y, w, ABOUT[SV.style], DIM) + 6;
         if (SV.style == VS_CLEAR) {              /* the singers, by name */
             int one = w < 420, cw = one ? w : (w - 4) / 2;

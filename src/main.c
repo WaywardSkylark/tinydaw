@@ -126,6 +126,7 @@ int main(int argc, char **argv)
                 else if (*q == 'C' || *q == 'c') vocal_proto |= 4;
                 else if (*q == 'D' || *q == 'd') vocal_proto |= 8;
                 else if (*q == 'E' || *q == 'e') vocal_proto |= 16;
+                else if (*q == 'S' || *q == 's') vocal_proto |= 32;
             }
         }
         else if (!strcmp(a, "--export")) export_path = v;

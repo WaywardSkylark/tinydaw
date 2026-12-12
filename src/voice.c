@@ -564,21 +564,18 @@ int vocal_rhythm(VocalSpec *v, int feel)
         while (j + 1 < n && rest[j + 1] == 0) j++;
         double L0 = v->notes[i].start, L1 = 0;
         for (int q = i; q <= j; q++) L1 = fmax(L1, v->notes[q].start + v->notes[q].len);
-        /* If this line is already the "correct even eighths" setting (Fold-ing up the ...), leave
-         * it alone rather than moving the last two syllables. */
+        double span = L1 - L0;
+        if (span < 0.25) span = 0.25;
         int even_line = j > i;
         for (int q = i; q < j; q++) {
             double d = v->notes[q + 1].start - v->notes[q].start;
             if (fabs(d - 0.5) > 1e-6 && fabs(d - 1.0) > 1e-6) even_line = 0;
-            if (q < j - 1 && fabs(v->notes[q].len - 0.475) > 1e-3 && fabs(v->notes[q].len - 0.95) > 1e-3) even_line = 0;
         }
-        if (even_line && feel == 0) {
+        if (even_line && feel == 0 && !(vocal_proto & VOCAL_S)) {
             for (int q = i; q <= j; q++) { starts[q] = v->notes[q].start; lens[q] = v->notes[q].len; }
             i = j + 1;
             continue;
         }
-        double span = L1 - L0;
-        if (span < 0.25) span = 0.25;
         double dur[VOCAL_NOTES];
         for (int q = i; q <= j; q++)
             dur[q] = stress[q] > 0 ? (feel == 3 ? 1.0 : 0.5) : (feel == 2 ? 0.25 : 0.5);
@@ -605,11 +602,10 @@ int vocal_rhythm(VocalSpec *v, int feel)
             starts[q] = t;
             lens[q] = dur[q];
         }
-        for (int q = i; q <= j; q++) {
-            double cap = (q < j ? starts[q + 1] : L1);
-            if (starts[q] + lens[q] > cap + 1e-9) lens[q] = fmax(0.25, cap - starts[q]);
-        }
-        if (L1 > starts[j] + lens[j] + 1e-9) lens[j] = L1 - starts[j];   /* keep the old span */
+        if (vocal_proto & VOCAL_S) {                 /* 1b: no holes; the last carries the line */
+            for (int q = i; q < j; q++) lens[q] = fmax(0.25, starts[q + 1] - starts[q]);
+            lens[j] = fmax(0.25, L1 - starts[j]);
+        } else if (L1 > starts[j] + lens[j] + 1e-9) lens[j] = L1 - starts[j];
         i = j + 1;
     }
     for (int q = 0; q < n; q++) { v->notes[q].start = starts[q]; v->notes[q].len = lens[q]; }
@@ -1107,6 +1103,7 @@ static void sing_clear(const Spoken *s, const VocalSpec *v, int note, int prev_n
     double base = v->a4 > 0 ? v->a4 : 440.0;
     double f_to = base * pow(2.0, (note - 69) / 12.0), f_from = prev_note > 0 ? base * pow(2.0, (prev_note - 69) / 12.0) : f_to;
     double vib = v->vibrato * 0.6;
+    int expr = (vocal_proto & VOCAL_S) != 0;     /* 1b/1c phrase and singer expression */
 
     long xfade = SR / 125, tail = 0, head = SR / 200;
     if (join_next || join_prev) {
@@ -1122,6 +1119,10 @@ static void sing_clear(const Spoken *s, const VocalSpec *v, int note, int prev_n
 
     long ylen = (long)out_len_r + 2 * H + 4;
     float *y = calloc((size_t)ylen, sizeof(float));
+    /* a gentle singer's formant near 3 kHz, plus a small loudness wobble that follows the vibrato */
+    double fw0 = 2 * PI * 3000 / r, fa = sin(fw0) / (2 * 1.2);
+    double fb0 = fa, fb2 = -fa, fa0 = 1 + fa, fa1 = -2 * cos(fw0), fa2 = 1 - fa;
+    double fx1 = 0, fx2 = 0, fy1 = 0, fy2 = 0;
     if (y) {
         for (double t = 0; t < out_len_r;) {
             double src;
@@ -1163,6 +1164,12 @@ static void sing_clear(const Spoken *s, const VocalSpec *v, int note, int prev_n
                 y[oi] += (float)((a1 * (1 - alpha) + a2 * alpha) * w);
             }
             double sec = t / r, semis = 12 * log2(f_from / f_to) * (1 - fmin(1, sec / 0.06));
+            double change = 12 * log2(f_from / f_to);
+            if (expr) {
+                semis += change * 0.08 * exp(-sec / 0.06);                 /* a small overshoot */
+                semis -= change * 0.04 * exp(-fmax(0, len_r / r - sec) / 0.04); /* preparation dip */
+                semis += 0.03 * sin(2 * PI * 0.73 * sec + note * 0.7);     /* a little drift */
+            }
             if (sec > 0.18) semis += vib * sin(2 * PI * 5.5 * (sec - 0.18)) * fmin(1, (sec - 0.18) / 0.3);
             if (v->nbend) semis += vocal_bend_at(v, ((double)at / SR + sec) * (v->bpm > 0 ? v->bpm : 120) / 60.0);   /* the drawn curve */
             double T1 = r / (f_to * pow(2.0, semis / 12.0));
@@ -1171,12 +1178,20 @@ static void sing_clear(const Spoken *s, const VocalSpec *v, int note, int prev_n
         long out_len = len + tail;               /* to the project rate, cubic, with soft ends */
         for (long i = 0; i < out_len && at + i < out_frames; i++) {
             if (at + i < 0) continue;
+            double sec = (double)i / SR;
             double pos = (double)i * r / SR + H;
             long k = (long)pos;
             double fr = pos - k;
             if (k < 1 || k + 2 >= ylen) continue;
             double p0 = y[k - 1], p1 = y[k], p2 = y[k + 1], p3 = y[k + 2];
             double val = p1 + 0.5 * fr * (p2 - p0 + fr * (2 * p0 - 5 * p1 + 4 * p2 - p3 + fr * (3 * (p1 - p2) + p3 - p0)));
+            if (expr) {
+                double bp = (fb0 * val + fb2 * fx2 - fa1 * fy1 - fa2 * fy2) / fa0;
+                fx2 = fx1; fx1 = val; fy2 = fy1; fy1 = bp;
+                val += 0.25 * bp;                                     /* singer's formant */
+                double vamp = 1 + 0.04 * vib * fmin(1, fmax(0, (sec - 0.18) / 0.3)) * sin(2 * PI * 5.5 * (sec - 0.18));
+                val *= vamp;
+            }
             double env = 1;
             if (i < head) env = (double)i / head;
             if (join_next) {                     /* the tail overlaps the next note's head */
@@ -1257,6 +1272,10 @@ float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
                         fabs(v->notes[i - 1].start + v->notes[i - 1].len - nt->start) < 0.01;
             join_next = i + 1 < n && word_of[i + 1] == word_of[i] &&
                         fabs(nt->start + nt->len - v->notes[i + 1].start) < 0.01;
+        }
+        if (clear && (vocal_proto & VOCAL_S)) {  /* 1b: a line is one phrase, no per-note holes */
+            join_prev = i > 0 && fabs(v->notes[i - 1].start + v->notes[i - 1].len - nt->start) < 0.01;
+            join_next = i + 1 < n && fabs(nt->start + nt->len - v->notes[i + 1].start) < 0.01;
         }
         long lead = 0;
         if (proto & VOCAL_A) {                   /* the vowel lands on the beat; the consonant comes early */

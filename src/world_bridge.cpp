@@ -251,7 +251,6 @@ extern "C" int world_analyze(const float *in, int n, int rate, WorldFrames *out)
         const int frames = GetSamplesForHarvest(rate, n, ho.frame_period);
         std::vector<double> t(static_cast<size_t>(frames)), f0(static_cast<size_t>(frames));
         Harvest(x.data(), n, rate, &ho, t.data(), f0.data());
-        StoneMask(x.data(), n, rate, t.data(), f0.data(), frames, f0.data());
         CheapTrickOption co;
         InitializeCheapTrickOption(rate, &co);
         const int fft = GetFFTSizeForCheapTrick(rate, &co);

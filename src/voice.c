@@ -113,12 +113,15 @@ int speech_available(char *where, size_t n)
 static FILE *open_u8(const wchar_t *path, const wchar_t *mode) { return _wfopen(path, mode); }
 
 /* Runs eSpeak NG on a text file into a WAV file, without a console window flashing up. */
-static int run_espeak(const char *voice, int speed, int pitch, const wchar_t *txt, const wchar_t *wav)
+static int run_espeak(const char *voice, int speed, int pitch, int flat, int plain, const wchar_t *txt, const wchar_t *wav)
 {
     wchar_t cmd[3300], v[64], pt[32] = L"";
     MultiByteToWideChar(CP_UTF8, 0, voice, -1, v, 64);
-    if (pitch >= 0) _snwprintf(pt, 32, L" -p %d -P 0", pitch);   /* one steady pitch */
-    _snwprintf(cmd, 3300, L"\"%ls\" -v %ls -s %d%ls -z -b 1 -w \"%ls\" -f \"%ls\"", espeak_exe, v, speed, pt, wav, txt);
+    if (pitch >= 0) _snwprintf(pt, 32, L" -p %d", pitch);   /* one steady pitch */
+    wchar_t fl[16] = L"";
+    if (flat) wcscpy(fl, L" -P 0");
+    _snwprintf(cmd, 3300, L"\"%ls\" -v %ls -s %d%ls%ls%s -b 1 -w \"%ls\" -f \"%ls\"", espeak_exe, v, speed, pt, fl,
+               plain ? L"" : L" -z -D", wav, txt);
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;
     memset(&si, 0, sizeof si);
@@ -170,7 +173,7 @@ int speech_available(char *where, size_t n)
 
 static FILE *open_u8(const char *path, const char *mode) { return fopen(path, mode); }
 
-static int run_espeak(const char *voice, int speed, int pitch, const char *txt, const char *wav)
+static int run_espeak(const char *voice, int speed, int pitch, int flat, int plain, const char *txt, const char *wav)
 {
     char sp[16], pt[16];
     snprintf(sp, sizeof sp, "%d", speed);
@@ -178,11 +181,12 @@ static int run_espeak(const char *voice, int speed, int pitch, const char *txt, 
     char *argv[20];
     int k = 0;
     argv[k++] = espeak_exe; argv[k++] = "-v"; argv[k++] = (char *)voice;
-    argv[k++] = "-s"; argv[k++] = sp; argv[k++] = "-z"; argv[k++] = "-b"; argv[k++] = "1";
-    argv[k++] = "-D";                           /* deterministic noise: the same song exports the same */
+    argv[k++] = "-s"; argv[k++] = sp;
+    if (!plain) { argv[k++] = "-z"; argv[k++] = "-D"; }
+    argv[k++] = "-b"; argv[k++] = "1";
     argv[k++] = "-w"; argv[k++] = (char *)wav; argv[k++] = "-f"; argv[k++] = (char *)txt;
     if (pitch >= 0) { argv[k++] = "-p"; argv[k++] = pt; }   /* one steady pitch */
-    argv[k++] = "-P"; argv[k++] = "0";
+    if (flat) { argv[k++] = "-P"; argv[k++] = "0"; }
     argv[k] = NULL;
     posix_spawn_file_actions_t fa;
     posix_spawn_file_actions_init(&fa);
@@ -250,7 +254,8 @@ static float *read_wav(FILE *f, int *rate, long *n)
  * again and again while a line is being tried out. */
 typedef struct {
     char text[48], voice[24];
-    int pitch, speed;
+    int pitch, speed, flat, plain;
+    double trim;
     float *data;
     long n;
     int rate;
@@ -259,11 +264,11 @@ typedef struct {
 static Spoken cache[160];
 static unsigned cache_clock;
 
-static const Spoken *speak_at(const char *text, const char *voice, int pitch, int speed, char *err, size_t errlen)
+static const Spoken *speak_at(const char *text, const char *voice, int pitch, int speed, double trim, int flat, int plain, char *err, size_t errlen)
 {
     for (int i = 0; i < 160; i++)
         if (cache[i].data && !strcmp(cache[i].text, text) && !strcmp(cache[i].voice, voice) &&
-            cache[i].pitch == pitch && cache[i].speed == speed) {
+            cache[i].pitch == pitch && cache[i].speed == speed && cache[i].trim == trim && cache[i].flat == flat && cache[i].plain == plain) {
             cache[i].used = ++cache_clock;
             return &cache[i];
         }
@@ -293,7 +298,7 @@ static const Spoken *speak_at(const char *text, const char *voice, int pitch, in
     }
     fputs(text, t);
     fclose(t);
-    int rc = run_espeak(voice, speed, pitch, txt, wav);
+    int rc = run_espeak(voice, speed, pitch, flat, plain, txt, wav);
     float *data = NULL;
     long n = 0;
     int rate = 22050;
@@ -323,8 +328,10 @@ static const Spoken *speak_at(const char *text, const char *voice, int pitch, in
     float pk = 0;                                /* trim the silence around it */
     for (long i = 0; i < n; i++) pk = fmaxf(pk, fabsf(data[i]));
     long a = 0, b = n;
-    while (a < n && fabsf(data[a]) < pk * 0.02f) a++;
-    while (b > a && fabsf(data[b - 1]) < pk * 0.02f) b--;
+    if (trim > 0) {
+        while (a < n && fabsf(data[a]) < pk * trim) a++;
+        while (b > a && fabsf(data[b - 1]) < pk * trim) b--;
+    }
     if (b - a < 64) {
         a = 0;
         b = n;
@@ -340,6 +347,9 @@ static const Spoken *speak_at(const char *text, const char *voice, int pitch, in
     snprintf(s->voice, sizeof s->voice, "%.23s", voice);
     s->pitch = pitch;
     s->speed = speed;
+    s->trim = trim;
+    s->flat = flat;
+    s->plain = plain;
     s->data = data;
     s->n = n;
     s->rate = rate;
@@ -349,7 +359,7 @@ static const Spoken *speak_at(const char *text, const char *voice, int pitch, in
 
 static const Spoken *speak(const char *text, const char *voice, int pitch, char *err, size_t errlen)
 {
-    return speak_at(text, voice, pitch, 150, err, errlen);
+    return speak_at(text, voice, pitch, 150, 0.02, 1, 0, err, errlen);
 }
 
 /* ---------------------------------------------------------------- word stress, from eSpeak -x
@@ -1513,11 +1523,13 @@ static void nnucleus(const double *f0, const double *e, int n, int *a, int *b)
 {
     double mx = 0;
     for (int i = 0; i < n; i++) mx = fmax(mx, e[i]);
-    int p = 0;
-    for (int i = 0; i < n; i++) if (f0[i] > 0 && e[i] > mx * 0.5 && e[i] > e[p]) p = i;
+    int p = -1;
+    for (int i = 0; i < n; i++)
+        if (f0[i] > 0 && e[i] > mx * 0.55 && (p < 0 || e[i] > e[p])) p = i;
+    if (p < 0) { *a = n / 3; *b = fmax(*a + 1, 2 * n / 3); return; }
     *a = *b = p;
-    while (*a > 0 && f0[*a - 1] > 0 && e[*a - 1] > mx * 0.5) (*a)--;
-    while (*b < n && f0[*b] > 0 && e[*b] > mx * 0.5) (*b)++;
+    while (*a > 0 && f0[*a - 1] > 0 && e[*a - 1] > mx * 0.55) (*a)--;
+    while (*b < n && f0[*b] > 0 && e[*b] > mx * 0.55) (*b)++;
 }
 
 static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t errlen)
@@ -1539,7 +1551,7 @@ static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t
     for (int i = 0; i < n;) {
         int j = i, count = 1;
         while (j + 1 < n && word_of[j + 1] == word_of[i]) { j++; count++; }
-        if (rest[i] >= 2) line++;
+        if (rest[i] > 0) line++;
         char word[256] = "";
         size_t wl = 0;
         for (int q = i; q <= j; q++) {
@@ -1547,7 +1559,7 @@ static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t
             if (wl + l + 1 >= sizeof word) break;
             memcpy(word + wl, syl[q], l); wl += l; word[wl] = 0;
         }
-        const Spoken *sp = speak_at(word, voice, -1, 150, err, errlen);
+        const Spoken *sp = speak_at(word, voice, -1, 130, 0.0, 0, 1, err, errlen);
         if (!sp) { for (int q = 0; q < ns; q++) if (segs[q].own) world_frames_free(&segs[q].base); return NULL; }
         WorldFrames w;
         memset(&w, 0, sizeof w);
@@ -1579,6 +1591,7 @@ static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t
         }
         int take = count;
         if (i + take > n) take = n - i;
+
         for (int k = 0; k < take; k++) {
             NSeg *sg = &segs[ns];
             sg->base = w;
@@ -1593,6 +1606,7 @@ static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t
             double *ee = malloc((size_t)sg->view.frames * sizeof *ee);
             for (int f = 0; f < sg->view.frames; f++) ee[f] = nframe_energy(&sg->view, f);
             nnucleus(sg->view.f0, ee, sg->view.frames, &sg->na, &sg->nb);
+
             free(ee);
             sg->note = i + k;
             sg->line = line;
@@ -1634,6 +1648,7 @@ static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t
         if (vow < 1) continue;
         int pos = on - sg->na;
         int cnt = sg->na + vow + tail;
+
         double hz = base * pow(2.0, (nt->note - 69) / 12.0);
         for (int k = 0; k < cnt; k++) {
             int src;
@@ -1693,6 +1708,66 @@ static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t
     return out;
 }
 
+/* Whole-word Natural: one WORLD pass per spoken word, placed from its first note's start to its
+ * last note's end, with the note pitch track.  Keeps a word's consonants together and its onset
+ * at the note, with no splitting. */
+static float *natural_words(const VocalSpec *v, long *frames, char *err, size_t errlen)
+{
+    char syl[VOCAL_NOTES][40];
+    int rest[VOCAL_NOTES], word_of[VOCAL_NOTES];
+    int n = vocal_parse(v->words, syl, rest, word_of, VOCAL_NOTES);
+    if (n <= 0 || v->nnotes <= 0) return NULL;
+    if (n > v->nnotes) n = v->nnotes;
+    int lang = v->lang >= 0 && v->lang < NVOCAL_LANGS ? v->lang : 0;
+    char voice[32];
+    snprintf(voice, sizeof voice, "%s+f3", VOCAL_LANGS[lang][1]);
+    double bpm = v->bpm > 0 ? v->bpm : 120, spb = 60.0 / bpm;
+    double end = 0;
+    for (int q = 0; q < n; q++) end = fmax(end, v->notes[q].start + v->notes[q].len);
+    long total = (long)((end * spb + 0.25) * SR);
+    float *out = calloc((size_t)total * 2, sizeof *out);
+    if (!out) return NULL;
+    for (int i = 0; i < n;) {
+        int j = i, count = 1;
+        while (j + 1 < n && word_of[j + 1] == word_of[i]) { j++; count++; }
+        char word[256] = "";
+        size_t wl = 0;
+        for (int q = i; q <= j; q++) {
+            size_t l = strlen(syl[q]);
+            if (wl + l + 1 >= sizeof word) break;
+            memcpy(word + wl, syl[q], l); wl += l; word[wl] = 0;
+        }
+        (void)count;
+        const Spoken *s = speak_at(word, voice, -1, 130, 0.02, 0, 1, err, errlen);
+        if (!s) continue;
+        double on = v->notes[i].start, off = v->notes[j].start + v->notes[j].len;
+        long oframes = (long)lround((off - on) * spb * 1000.0 / 5.0);
+        if (oframes < 4) oframes = 4;
+        double *target = malloc((size_t)oframes * sizeof *target);
+        if (!target) continue;
+        world_pitch_track(v, on, spb, (long)(SR * 5 / 1000), (int)oframes, target);
+        float *mono = NULL;
+        int got = world_sing(s->data, (int)s->n, s->rate, target, (int)oframes, &mono);
+        free(target);
+        if (got <= 0 || !mono) { free(mono); continue; }
+        long at = (long)lround(on * spb * SR);
+        double step = (double)s->rate / SR;
+        for (long k = 0; k < got; k++) {
+            long dst = at + (long)(k / step);
+            if (dst < 0 || dst >= total) continue;
+            out[2 * dst] += (float)mono[k];
+            out[2 * dst + 1] += (float)mono[k];
+        }
+        free(mono);
+        i += count;
+    }
+    double pk = 0;
+    for (long k = 0; k < total * 2; k++) pk = fmax(pk, fabs(out[k]));
+    if (pk > 1e-9) for (long k = 0; k < total * 2; k++) out[k] *= (float)(0.8 / pk);
+    *frames = total;
+    return out;
+}
+
 float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
 {
     char syl[VOCAL_NOTES][40];
@@ -1707,6 +1782,8 @@ float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
     }
     if (n > v->nnotes) n = v->nnotes;
     if (v->style == VS_NATURAL) {
+        if (getenv("TINYDAW_NATWORD")) return natural_render(v, frames, err, errlen);
+        if (getenv("TINYDAW_NATWHOLEWORD")) { float *nw = natural_words(v, frames, err, errlen); if (nw) return nw; }
         int lang0 = v->lang >= 0 && v->lang < NVOCAL_LANGS ? v->lang : 0;
         char nvoice[32], phrase[1024];
         snprintf(nvoice, sizeof nvoice, "%s+f3", VOCAL_LANGS[lang0][1]);

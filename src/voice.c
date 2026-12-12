@@ -1228,7 +1228,7 @@ float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
             return NULL;
         }
         double gain = stress[i] > 0 ? 1.08 : stress[i] < 0 ? 0.95 : 1.0;   /* B: a subtle stress */
-        double vscale = stress[i] > 0 ? 1.10 : 1.0;                       /* B: hold the vowel a little */
+        double vscale = 1.0;                                             /* B: level only; vowel retime hurt words */
         int join_prev = 0, join_next = 0;
         if (vocal_proto & VOCAL_D) {             /* D: legato only inside one word */
             join_prev = i > 0 && word_of[i] == word_of[i - 1] &&

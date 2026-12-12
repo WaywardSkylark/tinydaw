@@ -1676,7 +1676,6 @@ int singer(int x, int y, int w)
         text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, buf, TEXT);
         y += font_h + 6;
     }
-    y += font_h + 6;
     y = wrapped(x, y, w, "Each word gets a note. Split longer words with - to give each part its own: "
                          "hap-py birth-day. Commas and full stops leave a short gap.", DIM) + 8;
     section_end(&y);

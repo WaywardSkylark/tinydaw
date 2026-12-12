@@ -121,7 +121,7 @@ build:
 endif
 
 clean:
-	rm -rf tinydaw tinydaw-trace tinydaw-realtime tinydaw-thread build build-trace build-realtime build-thread build-fuzz win/build
+	rm -rf tinydaw tinydaw-trace tinydaw-realtime tinydaw-thread build build-trace build-realtime build-thread build-fuzz
 
 .PHONY: clean
 

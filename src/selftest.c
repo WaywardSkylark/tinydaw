@@ -3548,6 +3548,72 @@ int selftest(void)
                   "a Natural vocal has sound in its last note");
             check(vocal_natural_min_frames >= 8, "every Natural syllable has at least 8 WORLD frames");
             free(nd);
+
+            VocalSpec q;
+            memset(&q, 0, sizeof q);
+            q.style = VS_NATURAL;
+            q.bpm = 120;
+            q.volume = 0.8;
+            snprintf(q.words, sizeof q.words, "aah");
+            q.nnotes = 1;
+            q.notes[0] = (VocalNote){69, 0, 2.0};
+            double pitch[3] = {0, 0, 0};
+            unsigned long long qhash[3] = {0, 0, 0};
+            for (int pass = 0; pass < 3; pass++) {
+                q.vibrato = pass == 0 ? 0 : 1;
+                q.nbend = pass == 2 ? 1 : 0;
+                if (pass == 2) { q.bend_beat[0] = 0; q.bend_semis[0] = 2; }
+                long qn = 0;
+                float *qd = render_vocal(&q, &qn, err, sizeof err);
+                long mid = qn / 2;
+                int best = 0; double bc = 0;
+                for (int L = SR / 1000; qd && L < SR / 70; L++) {
+                    double c = 0, e1 = 0, e2 = 0;
+                    for (long i = mid; i < mid + 2048 && i + L < qn; i++) {
+                        c += qd[2 * i] * qd[2 * (i + L)];
+                        e1 += qd[2 * i] * qd[2 * i];
+                        e2 += qd[2 * (i + L)] * qd[2 * (i + L)];
+                    }
+                    double rr = c / sqrt(e1 * e2 + 1e-12);
+                    if (rr > bc) { bc = rr; best = L; }
+                }
+                pitch[pass] = best ? (double)SR / best : 0;
+                unsigned long long hv = 1469598103934665603ull;
+                for (long z = 0; z < qn * 2; z++) { hv ^= (unsigned)(qd[2 * z] * 2147483647.0f); hv *= 1099511628211ull; }
+                qhash[pass] = hv;
+                free(qd);
+            }
+            check(pitch[0] > 100 && pitch[2] / pitch[0] > 1.06 && pitch[2] / pitch[0] < 1.19,
+                  "a Natural +2 semitone bend raises the measured pitch");
+            check(qhash[0] != qhash[1], "the Natural vibrato slider changes the render");
+            g_rate = saved_rate;
+        }
+
+        {   /* Hostile words must return sound or a clean error, never overflow a cut. */
+            int saved_rate = (int)g_rate;
+            g_rate = 48000;
+            static const char *const nasty[] = {"a-a-a-a-a-a", "I", "-", "...", "1 2 3",
+                "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvw"};
+            char long96[200];
+            size_t lk = 0;
+            for (int i = 0; i < 96 && lk + 2 < sizeof long96; i++) { long96[lk++] = 'a'; long96[lk++] = ' '; }
+            long96[lk] = 0;
+            for (int z = 0; z < 9; z++) {
+                VocalSpec h;
+                memset(&h, 0, sizeof h);
+                h.style = VS_NATURAL;
+                h.bpm = z == 8 ? 240 : 120;
+                h.volume = 0.8;
+                const char *text = z < 6 ? nasty[z] : z == 6 ? "" : z == 7 ? long96 : "late train";
+                snprintf(h.words, sizeof h.words, "%s", text);
+                int hn = z == 7 ? 96 : 3;
+                h.nnotes = hn;
+                for (int q = 0; q < hn; q++) h.notes[q] = (VocalNote){60 + q % 12, q * (z == 8 ? 0.05 : 0.5), z == 8 ? 0.05 : 0.45};
+                long hf = 0;
+                float *hd = render_vocal(&h, &hf, err, sizeof err);
+                check(hd == NULL || hf > 0, "hostile Natural words return sound or a clean error");
+                free(hd);
+            }
             g_rate = saved_rate;
         }
 

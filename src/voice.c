@@ -15,6 +15,7 @@
 #endif
 #include "daw.h"
 #include "compat.h"
+#include "world_bridge.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -36,6 +37,9 @@ extern char **environ;
 
 /* Prototype switches, one bit each.  Off by default, so existing songs render as before.
  * A: the vowel lands on the beat.  B: word stress from eSpeak -x.  D: legato within a word.
+ * E: a lyric rhythm on the 16th grid.  S: phrase expression/singer's formant.  W: whole-line
+ * speech, still sung note by note.  X: Clear only, the whole phrase through one WORLD analysis and
+ * resynthesis (formants preserved; consonants keep their unvoiced mask; falls back to PSOLA).
  * C (whole words) is deliberately not implemented: eSpeak -x prints phonemes with no syllable or
  * word-fragment boundary, so a whole word's audio cannot be cut across its hyphen/space fragments
  * without guessing.  Listening to it would be a different feature, not a safe one. */
@@ -557,7 +561,9 @@ int vocal_rhythm(VocalSpec *v, int feel)
     signed char stress[VOCAL_NOTES];
     vocal_stress((const char (*)[40])syl, word_of, n, voice, stress);
     if (feel < 0 || feel > 3) feel = 0;
-    if ((vocal_proto & VOCAL_E) && !(vocal_proto & (VOCAL_S | VOCAL_W)) && feel == 0) return n;
+    int line = (vocal_proto & VOCAL_W) != 0 ||
+               (v->style == VS_CLEAR && (vocal_proto & VOCAL_WORLD) != 0);
+    if ((vocal_proto & VOCAL_E) && !(vocal_proto & VOCAL_S) && !line && feel == 0) return n;
     double starts[VOCAL_NOTES], lens[VOCAL_NOTES];
     int i = 0;
     while (i < n) {
@@ -878,17 +884,23 @@ static long dtw_cut(const Analysis *whole, const Analysis *part, int np, const l
     return ok ? 0 : -1;
 }
 
+/* The line as one spoken phrase: the hyphens only split syllables for the notes, not the speech. */
+static void line_text(const VocalSpec *v, char *phrase, size_t cap)
+{
+    size_t k = 0;
+    for (const char *p = v->words; *p && k + 1 < cap; p++) {
+        if (*p == '-') continue;
+        phrase[k++] = *p;
+    }
+    phrase[k] = 0;
+}
+
 /* Split a whole-line speech WAV at DTW boundaries.  Returns np Spoken copies, or NULL. */
 static Spoken *speak_line_parts(const VocalSpec *v, int np, char syl[][40], const char *voice, char *err, size_t errlen)
 {
     if (np <= 0) return NULL;
     char phrase[1024];
-    size_t k = 0;
-    for (const char *p = v->words; *p && k + 1 < sizeof phrase; p++) {
-        if (*p == '-') continue;                 /* hy-phen joins the spoken word */
-        phrase[k++] = *p;
-    }
-    phrase[k] = 0;
+    line_text(v, phrase, sizeof phrase);
     const Spoken *whole = speak(phrase, voice, -1, err, errlen);
     if (!whole) return NULL;
     Analysis wa;
@@ -1355,6 +1367,95 @@ int vocal_tune(VocalSpec *v, const Project *project)
     return n;
 }
 
+/* Stage 2: one WORLD pass over the whole line.  The C side only supplies the pitch track: one
+ * frequency for every 5 ms output frame, from the notes and the drawn pitch curve.  The bridge
+ * keeps the source's voiced/unvoiced mask, so consonants stay consonants and vowels are the only
+ * part that is stretched. */
+static void world_pitch_track(const VocalSpec *v, double first, double spb, long hop, int out_frames, double *f0)
+{
+    double base = v->a4 > 0 ? v->a4 : 440.0;
+    double vib = v->vibrato * 0.6;
+    for (int j = 0; j < out_frames; j++) {
+        double beat = first + (double)j * hop / SR / spb;
+        int cur = 0;
+        for (int i = 0; i < v->nnotes; i++)
+            if (v->notes[i].start <= beat + 1e-9) cur = i;
+        const VocalNote *cn = &v->notes[cur];
+        double semis = vocal_bend_at(v, beat);
+        double sec = (beat - cn->start) * spb;
+        int in_note = beat >= cn->start - 1e-9 && beat < cn->start + cn->len - 1e-9;
+        if (in_note && sec > 0.18)
+            semis += vib * sin(2 * PI * 5.5 * (sec - 0.18)) * fmin(1, (sec - 0.18) / 0.3);
+        if (cur > 0 && in_note) {                /* joined notes glide as they do in the PSOLA path */
+            const VocalNote *pv = &v->notes[cur - 1];
+            double gap = cn->start - (pv->start + pv->len);
+            if (gap > -0.01 && gap < 0.15 && sec < 0.06) {
+                double from = base * pow(2.0, (pv->note - 69) / 12.0);
+                double to = base * pow(2.0, (cn->note - 69) / 12.0);
+                semis += 12 * log2(from / to) * (1 - sec / 0.06);
+            }
+        }
+        double hz = base * pow(2.0, (cn->note - 69 + semis) / 12.0);
+        if (hz < 20) hz = 20;
+        if (hz > SR * 0.5 - 1) hz = SR * 0.5 - 1;
+        f0[j] = hz;
+    }
+}
+
+/* Returns 0 if it filled the line, -1 to let render_vocal fall back to the PSOLA/eSpeak path. */
+static int add_world_line(const Spoken *whole, const VocalSpec *v, long total, float *out)
+{
+    double bpm = v->bpm > 0 ? v->bpm : 120, spb = 60.0 / bpm;
+    double first = v->notes[0].start, end = first;
+    for (int i = 0; i < v->nnotes; i++)
+        end = fmax(end, v->notes[i].start + v->notes[i].len);
+    long at0 = lround(first * spb * SR);
+    long span = lround((end - first) * spb * SR);
+    if (at0 < 0) at0 = 0;
+    if (at0 >= total || span < 2) return -1;
+    if (span > total - at0) span = total - at0;
+    long hop = (long)SR * 5 / 1000;
+    if (hop < 1) return -1;
+    int out_frames = (int)((span + hop - 1) / hop + 1);
+    if (out_frames < 2 || whole->n <= 0 || whole->n > 100000000) return -1;
+
+    double *target = malloc((size_t)out_frames * sizeof *target);
+    if (!target) return -1;
+    world_pitch_track(v, first, spb, hop, out_frames, target);
+    float *mono = NULL;
+    int ylen = world_sing(whole->data, (int)whole->n, whole->rate, target, out_frames, &mono);
+    free(target);
+    if (ylen <= 0 || !mono) {
+        free(mono);
+        return -1;
+    }
+
+    long head = SR / 200, tail = SR / 100;       /* soft 5 ms in, 10 ms out */
+    if (head < 1) head = 1;
+    if (tail < 1) tail = 1;
+    double step = (double)whole->rate / SR;
+    for (long i = 0; i < span; i++) {
+        double pos = (double)i * step;
+        long k = (long)pos;
+        double fr = pos - k;
+        double val;
+        if (k < 0) val = 0;
+        else if (k + 2 >= ylen) val = mono[k < ylen ? k : ylen - 1];
+        else {
+            double p0 = mono[k - 1], p1 = mono[k], p2 = mono[k + 1], p3 = mono[k + 2];
+            val = p1 + 0.5 * fr * (p2 - p0 + fr * (2 * p0 - 5 * p1 + 4 * p2 - p3 +
+                  fr * (3 * (p1 - p2) + p3 - p0)));
+        }
+        double env = 1;
+        if (i < head) env = (double)i / head;
+        if (span - i < tail) env = fmin(env, (double)(span - i) / tail);
+        out[2 * (at0 + i)] += (float)(val * env);
+        out[2 * (at0 + i) + 1] += (float)(val * env);
+    }
+    free(mono);
+    return 0;
+}
+
 float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
 {
     char syl[VOCAL_NOTES][40];
@@ -1391,10 +1492,19 @@ float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
     memset(stress, 0, sizeof stress);
     if (proto & VOCAL_B) vocal_stress((const char (*)[40])syl, word_of, n, voice, stress);
     Spoken *pieces = NULL;
-    if (vocal_proto & VOCAL_W) pieces = speak_line_parts(v, n, syl, voice, err, errlen);
+    int world_line = clear && (vocal_proto & VOCAL_WORLD);
+    if (!world_line && (vocal_proto & VOCAL_W)) pieces = speak_line_parts(v, n, syl, voice, err, errlen);
+    int world_done = 0;
+    if (world_line) {                            /* Stage 2: one WORLD pass for the whole phrase */
+        char phrase[1024];
+        line_text(v, phrase, sizeof phrase);
+        const Spoken *whole = speak(phrase, voice, -1, err, errlen);
+        if (whole && add_world_line(whole, v, total, out) == 0) world_done = 1;
+        else if (vocal_proto & VOCAL_W) pieces = speak_line_parts(v, n, syl, voice, err, errlen);
+    }
     uint32_t rng = 0x1234567u;
     long prev_end = 0;
-    for (int i = 0; i < n; i++) {
+    if (!world_done) for (int i = 0; i < n; i++) {
         const VocalNote *cn = &v->notes[i];
         double hz = (v->a4 > 0 ? v->a4 : 440.0) * pow(2.0, (cn->note - 69) / 12.0);
         const Spoken *s = pieces ? &pieces[i] :

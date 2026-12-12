@@ -91,7 +91,8 @@ int main(int argc, char **argv)
         "    --rate HZ            export sample rate (default: project rate)\n"
         "    --quality Q          lossy quality 0..1\n"
         "    --mono --stems --loop --normalize --no-dither\n"
-        "  --resing              rebuild the vocal samples (with --vocal-proto A,B,C,D)\n"
+        "  --resing              rebuild the vocal samples (with --vocal-proto A,B,C,D,E,S,W,X)\n"
+        "  --vocal-proto BITS    prototype bits A,B,C,D,E,S,W; X is Clear whole-line WORLD\n"
         "  --vocal-dump          print each vocal sample's syllables/notes after rhythm and exit\n";
     /* options that take a value */
     double stress_seconds = 0;
@@ -129,6 +130,7 @@ int main(int argc, char **argv)
                 else if (*q == 'S' || *q == 's') vocal_proto |= 32;
                 else if (*q == 'W' || *q == 'w') vocal_proto |= 64;
                 else if (*q == 'T' || *q == 't') vocal_proto |= 256;
+                else if (*q == 'X' || *q == 'x') vocal_proto |= 128;
             }
         }
         else if (!strcmp(a, "--export")) export_path = v;

@@ -233,38 +233,14 @@ synth 28 3 0.8 440 0.5 0.5 0.5 0.5 0.5
 patch wave=3 filter=1 noise=0.6 noise_decay=0.3 pitch_drop=24 pitch_time=0.15 cutoff=3000 fsweep=-3 decay=2.5 release=0.4 drive=0.5
 end
 sample vocal 156000 Sung: tag
-vocal 1 0 0 0.2 0.8 440 140 6 60 0.5 2
+vocal 5 0 0 0.2 0.8 440 140 6 60 0.5 2
 words Mid-night, hol-low. Let's go!
-vnote 65 0 0.5
-vnote 63 0.5 1
-vnote 60 2 0.5
-vnote 58 2.5 1.5
-vnote 65 5 0.5
-vnote 68 5.5 1.5
-vbend -0.00200000009 0
-vbend 0 -2
-vbend 0.150000006 0
-vbend 0.333299994 0
-vbend 0.497999996 -2
-vbend 1.16670001 0
-vbend 1.49800003 -5
-vbend 1.50199997 0
-vbend 1.99800003 0
-vbend 2 -2
-vbend 2.1500001 0
-vbend 2.33330011 0
-vbend 2.49799991 -2
-vbend 3.6500001 0
-vbend 3.99799991 -5
-vbend 4.00199986 0
-vbend 4.99800014 0
-vbend 5 -2
-vbend 5.1500001 0
-vbend 5.33330011 0
-vbend 5.49800014 3
-vbend 6.6500001 0
-vbend 6.99800014 -5
-vbend 7.00199986 0
+vnote 53 0 0.5
+vnote 51 0.5 1
+vnote 48 2 0.5
+vnote 46 2.5 1.5
+vnote 53 5 0.5
+vnote 56 5.5 1.5
 end
 drum 1 1 32 1 0 Drop A kick
 drow 0 1 1 127:100 0:100 0:100 0:100 0:100 0:100 0:100 62:100 0:100 0:100 0:100 0:100 0:100 0:100 0:100 0:100 127:100 0:100 0:100 0:100 0:100 0:100 0:100 62:100 0:100 100:100 0:100 0:100 0:100 0:100 0:100 0:100

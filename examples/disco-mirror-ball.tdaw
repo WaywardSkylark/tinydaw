@@ -145,38 +145,18 @@ synth 28 3 0.8 440 0.5 0.5 0.5 0.5 0.5
 patch wave=3 filter=1 noise=0.6 noise_decay=0.3 pitch_drop=24 pitch_time=0.15 cutoff=3000 fsweep=-3 decay=2.5 release=0.4 drive=0.5
 end
 sample vocal 192000 Sung: mirror ball
-vocal 4 1 0 0.35 0.8 440 120 6 60 0.5 1
+vocal 5 1 0 0.35 0.8 440 120 6 60 0.5 2
 words Mir-ror ball, spin me round, turn the lights up
-vnote 76 0 0.5
-vnote 76 0.5 0.5
-vnote 74 1 0.5
-vnote 72 1.5 1
-vnote 69 3 1
-vnote 72 4 0.5
-vnote 74 4.5 1
-vnote 76 5.5 2
-vbend -0.00200000009 0
-vbend 0 -1
-vbend 0.150000006 0
-vbend 0.833299994 0
-vbend 0.998000026 -2
-vbend 1.33329999 0
-vbend 1.49800003 -2
-vbend 2.16669989 0
-vbend 2.49799991 -3
-vbend 2.50200009 0
-vbend 2.99799991 0
-vbend 3 -1
-vbend 3.1500001 0
-vbend 3.79999995 0
-vbend 3.99799991 3
-vbend 4.33330011 0
-vbend 4.49800014 2
-vbend 5.30000019 0
-vbend 5.49800014 2
-vbend 7.1500001 0
-vbend 7.49800014 -3
-vbend 7.50199986 0
+vnote 64 0 0.5
+vnote 64 0.5 0.5
+vnote 62 1 0.5
+vnote 60 1.5 1
+vnote 57 3 1
+vnote 60 4 0.5
+vnote 62 4.5 1
+vnote 64 5.5 0.5
+vnote 64 6 0.5
+vnote 64 6.5 1
 end
 sample synth 16800 Synth bass
 synth 36 0.35 0.8 440 0.5 0.5 0.5 0.5 0.5

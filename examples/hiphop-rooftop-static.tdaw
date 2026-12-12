@@ -135,47 +135,16 @@ synth 60 8 0.8 440 0.5 0.5 0.5 0.5 0.5
 patch noosc=1 filter=3 noise=1 cutoff=3000 reso=0.1 attack=0.2 sustain=1 release=0.3 crush=0.7
 end
 sample vocal 259999 Sung: rooftop
-vocal 4 0 0 0.3 0.8 440 90 6 60 0.5 2
+vocal 5 0 0 0.3 0.8 440 90 6 60 0.5 2
 words Up on the roof, the sta-tic hums
-vnote 67 0 0.75
-vnote 70 1 0.5
-vnote 72 1.5 1.5
-vnote 70 4 0.75
-vnote 67 5 0.5
-vnote 65 5.5 1
-vnote 63 6.5 1.25
-vbend -0.00200000009 0
-vbend 0 -1.2
-vbend 0.150000006 0
-vbend 0.5 0
-vbend 0.550000012 0
-vbend 0.748000026 -2.5
-vbend 0.751999974 0
-vbend 0.998000026 0
-vbend 1 -1.2
-vbend 1.14999998 0
-vbend 1.33329999 0
-vbend 1.49800003 2
-vbend 2.6500001 0
-vbend 2.99799991 -2.5
-vbend 3.00200009 0
-vbend 3.99799991 0
-vbend 4 -1.2
-vbend 4.1500001 0
-vbend 4.5 0
-vbend 4.55000019 0
-vbend 4.74800014 -3
-vbend 4.75199986 0
-vbend 4.99800014 0
-vbend 5 -1.2
-vbend 5.1500001 0
-vbend 5.33330011 0
-vbend 5.49800014 -2
-vbend 6.30000019 0
-vbend 6.49800014 -2
-vbend 7.4000001 0
-vbend 7.74800014 -2.5
-vbend 7.75199986 0
+vnote 55 0 0.75
+vnote 58 1 0.5
+vnote 60 1.5 0.5
+vnote 60 2 1
+vnote 58 4 0.75
+vnote 55 5 0.5
+vnote 53 5.5 1
+vnote 51 6.5 1.25
 end
 sample synth 96000 Soul keys
 synth 60 2 0.8 440 0.5 0.5 0.5 0.5 0.5

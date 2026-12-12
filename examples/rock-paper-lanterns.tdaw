@@ -193,64 +193,26 @@ layer 6 2 3 1
 hidden
 end
 sample vocal 166285 Sung: lanterns
-vocal 4 1 0 0.4 0.8 440 140 6 60 0.5 0
+vocal 5 1 0 0.4 0.8 440 140 6 60 0.5 2
 words Pa-per lan-terns, light the way
-vnote 74 0 1
-vnote 73 1 0.5
-vnote 71 1.5 1.5
-vnote 69 4 1
-vnote 71 5 0.5
-vnote 73 5.5 2
-vbend -0.00200000009 0
-vbend 0 -1
-vbend 0.150000006 0
-vbend 0.800000012 0
-vbend 0.998000026 -1
-vbend 1.33329999 0
-vbend 1.49800003 -2
-vbend 2.6500001 0
-vbend 2.99799991 -2
-vbend 3.00200009 0
-vbend 3.99799991 0
-vbend 4 -1
-vbend 4.1500001 0
-vbend 4.80000019 0
-vbend 4.99800014 2
-vbend 5.33330011 0
-vbend 5.49800014 2
-vbend 7.1500001 0
-vbend 7.49800014 -2
-vbend 7.50199986 0
+vnote 62 0 1
+vnote 61 1 0.5
+vnote 59 1.5 1.5
+vnote 57 4 1
+vnote 59 5 0.5
+vnote 61 5.5 0.5
+vnote 61 6 1.5
 end
 sample vocal 166285 Sung: lanterns (up)
-vocal 4 1 0 0.4 0.8 440 140 6 60 0.5 0
+vocal 5 1 0 0.4 0.8 440 140 6 60 0.5 2
 words Pa-per lan-terns, light the way
-vnote 76 0 1
-vnote 75 1 0.5
-vnote 73 1.5 1.5
-vnote 71 4 1
-vnote 73 5 0.5
-vnote 75 5.5 2
-vbend -0.00200000009 0
-vbend 0 -1
-vbend 0.150000006 0
-vbend 0.800000012 0
-vbend 0.998000026 -1
-vbend 1.33329999 0
-vbend 1.49800003 -2
-vbend 2.6500001 0
-vbend 2.99799991 -2
-vbend 3.00200009 0
-vbend 3.99799991 0
-vbend 4 -1
-vbend 4.1500001 0
-vbend 4.80000019 0
-vbend 4.99800014 2
-vbend 5.33330011 0
-vbend 5.49800014 2
-vbend 7.1500001 0
-vbend 7.49800014 -2
-vbend 7.50199986 0
+vnote 64 0 1
+vnote 63 1 0.5
+vnote 61 1.5 1.5
+vnote 59 4 1
+vnote 61 5 0.5
+vnote 63 5.5 0.5
+vnote 63 6 1.5
 end
 sample synth 16800 Synth bass
 synth 36 0.35 0.8 440 0.5 0.5 0.5 0.5 0.5

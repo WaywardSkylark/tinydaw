@@ -265,7 +265,7 @@ synth 28 3 0.8 440 0.5 0.5 0.5 0.5 0.5
 patch wave=3 filter=1 noise=0.6 noise_decay=0.3 pitch_drop=24 pitch_time=0.15 cutoff=3000 fsweep=-3 decay=2.5 release=0.4 drive=0.5
 end
 sample vocal 368516 Sung: late train
-vocal 4 1 0 0.4 0.8 440 124 6 60 0.5 1
+vocal 5 1 0 0.4 0.8 440 124 6 60 0.5 2
 words Late train, car-ry me home. Ci-ty lights, I'm not a-lone.
 vnote 76 0 0.95
 vnote 74 1 1.425
@@ -280,48 +280,6 @@ vnote 79 11 0.475
 vnote 76 11.5 0.475
 vnote 74 12 0.475
 vnote 72 12.5 2.85
-vbend -0.00200000009 0
-vbend 0 -1
-vbend 0.150000006 0
-vbend 0.75 0
-vbend 0.948000014 -2
-vbend 2.07500005 0
-vbend 2.4230001 -2.5
-vbend 2.42700005 0
-vbend 2.99799991 0
-vbend 3 -1
-vbend 3.1500001 0
-vbend 3.31669998 0
-vbend 3.47300005 2
-vbend 3.81669998 0
-vbend 3.97300005 2
-vbend 4.75 0
-vbend 4.94799995 -7
-vbend 7.0250001 0
-vbend 7.37300014 -2.5
-vbend 7.37699986 0
-vbend 7.99800014 0
-vbend 8 -1
-vbend 8.14999962 0
-vbend 8.31669998 0
-vbend 8.47299957 2
-vbend 8.81669998 0
-vbend 8.97299957 2
-vbend 10.0749998 0
-vbend 10.4230003 -2.5
-vbend 10.427 0
-vbend 10.9980001 0
-vbend 11 -1
-vbend 11.1499996 0
-vbend 11.3167 0
-vbend 11.4729996 -3
-vbend 11.8167 0
-vbend 11.9729996 -2
-vbend 12.3167 0
-vbend 12.4729996 -2
-vbend 15 0
-vbend 15.3479996 -2.5
-vbend 15.3520002 0
 end
 drum 1 1 16 2 0.04 Intro hats
 drow 0 2 1 100:100 0:100 0:100 35:60 100:100 0:100 0:100 35:60 100:100 0:100 0:100 35:60 100:100 0:100 35:60 35:60

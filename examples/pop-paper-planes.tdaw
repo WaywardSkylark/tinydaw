@@ -253,7 +253,7 @@ synth 28 3 0.8 440 0.5 0.5 0.5 0.5 0.5
 patch wave=3 filter=1 noise=0.6 noise_decay=0.3 pitch_drop=24 pitch_time=0.15 cutoff=3000 fsweep=-3 decay=2.5 release=0.4 drive=0.5
 end
 sample vocal 753355 Sung: verse
-vocal 4 1 0 0.4 0.8 440 118 6 60 0.5 0
+vocal 5 1 0 0.4 0.8 440 118 6 60 0.5 2
 words Fold-ing up the morn-ing pa-per, write your name a-cross the wing. Throw it from the win-dow wait-ing, watch it catch the wind and sing.
 vnote 64 0 0.475
 vnote 64 0.5 0.475
@@ -285,71 +285,9 @@ vnote 64 26 0.475
 vnote 62 26.5 0.475
 vnote 62 27 0.95
 vnote 60 28 2.375
-vbend -0.00200000009 0
-vbend 0 -1
-vbend 0.150000006 0
-vbend 0.816699982 0
-vbend 0.97299999 3
-vbend 1.81669998 0
-vbend 1.97300005 2
-vbend 2.31669998 0
-vbend 2.47300005 -2
-vbend 2.81669998 0
-vbend 2.97300005 -3
-vbend 3.75 0
-vbend 3.94799995 -2
-vbend 5.07499981 0
-vbend 5.42299986 -2
-vbend 5.42700005 0
-vbend 7.99800014 0
-vbend 8 -1
-vbend 8.14999962 0
-vbend 8.31669998 0
-vbend 8.47299957 2
-vbend 8.81669998 0
-vbend 8.97299957 2
-vbend 10.3167 0
-vbend 10.4729996 -2
-vbend 10.8167 0
-vbend 10.9729996 -2
-vbend 11.75 0
-vbend 11.948 2
-vbend 14.0249996 0
-vbend 14.3730001 -2
-vbend 14.3769999 0
-vbend 15.9980001 0
-vbend 16 -1
-vbend 16.1499996 0
-vbend 16.8167 0
-vbend 16.9729996 3
-vbend 17.8167 0
-vbend 17.9729996 2
-vbend 18.3167 0
-vbend 18.4729996 3
-vbend 18.8167 0
-vbend 18.9729996 -1
-vbend 19.75 0
-vbend 19.948 -4
-vbend 21.0750008 0
-vbend 21.4230003 -2
-vbend 21.427 0
-vbend 23.9979992 0
-vbend 24 -1
-vbend 24.1499996 0
-vbend 24.3167 0
-vbend 24.4729996 -2
-vbend 24.8167 0
-vbend 24.9729996 -3
-vbend 26.3167 0
-vbend 26.4729996 -2
-vbend 27.75 0
-vbend 27.948 -2
-vbend 30.0249996 0
-vbend 30.3729992 -2
-vbend 30.3770008 0
 end
 sample vocal 777152 Sung: chorus
-vocal 4 1 0 0.45 0.8 440 118 6 60 0.5 1
+vocal 5 1 0 0.45 0.8 440 118 6 60 0.5 2
 words Pa-per planes, we're fly-ing high, pa-per planes a-cross the sky. Pa-per planes, we're fly-ing high, pa-per planes a-cross the sky. 
 vnote 72 0 0.475
 vnote 71 0.5 0.475
@@ -379,69 +317,9 @@ vnote 76 27 0.475
 vnote 74 27.5 0.475
 vnote 72 28 0.475
 vnote 72 28.5 2.85
-vbend -0.00200000009 0
-vbend 0 -1.2
-vbend 0.150000006 0
-vbend 0.316700011 0
-vbend 0.47299999 -1
-vbend 0.816699982 0
-vbend 0.97299999 1
-vbend 2.99799991 0
-vbend 3 -1.2
-vbend 3.1500001 0
-vbend 3.31669998 0
-vbend 3.47300005 2
-vbend 3.81669998 0
-vbend 3.97300005 2
-vbend 4.31669998 0
-vbend 4.47300005 1
-vbend 7.99800014 0
-vbend 8 -1.2
-vbend 8.14999962 0
-vbend 8.31669998 0
-vbend 8.47299957 -1
-vbend 8.81669998 0
-vbend 8.97299957 1
-vbend 10.9980001 0
-vbend 11 -1.2
-vbend 11.1499996 0
-vbend 11.3167 0
-vbend 11.4729996 -2
-vbend 11.8167 0
-vbend 11.9729996 -2
-vbend 15.9980001 0
-vbend 16 -1.2
-vbend 16.1499996 0
-vbend 16.3167 0
-vbend 16.4729996 -1
-vbend 16.8167 0
-vbend 16.9729996 1
-vbend 18.9979992 0
-vbend 19 -1.2
-vbend 19.1499996 0
-vbend 19.3167 0
-vbend 19.4729996 2
-vbend 19.8167 0
-vbend 19.9729996 2
-vbend 20.3167 0
-vbend 20.4729996 1
-vbend 23.9979992 0
-vbend 24 -1.2
-vbend 24.1499996 0
-vbend 24.3167 0
-vbend 24.4729996 -1
-vbend 24.8167 0
-vbend 24.9729996 1
-vbend 26.9979992 0
-vbend 27 -1.2
-vbend 27.1499996 0
-vbend 27.3167 0
-vbend 27.4729996 -2
-vbend 27.8167 0
-vbend 27.9729996 -2
 end
 sample vocal 777152 Sung: chorus low
-vocal 4 0 0 0.35 0.8 440 118 6 60 0.5 2
+vocal 5 0 0 0.35 0.8 440 118 6 60 0.5 2
 words Pa-per planes, we're fly-ing high, pa-per planes a-cross the sky. Pa-per planes, we're fly-ing high, pa-per planes a-cross the sky. 
 vnote 57 0 0.475
 vnote 55 0.5 0.475
@@ -471,42 +349,6 @@ vnote 60 27 0.475
 vnote 59 27.5 0.475
 vnote 57 28 0.475
 vnote 57 28.5 2.85
-vbend 0.316700011 0
-vbend 0.47299999 -2
-vbend 0.816699982 0
-vbend 0.97299999 2
-vbend 3.31669998 0
-vbend 3.47300005 1
-vbend 3.81669998 0
-vbend 3.97300005 2
-vbend 4.31669998 0
-vbend 4.47300005 2
-vbend 8.31669998 0
-vbend 8.47299957 -2
-vbend 8.81669998 0
-vbend 8.97299957 2
-vbend 11.3167 0
-vbend 11.4729996 -1
-vbend 11.8167 0
-vbend 11.9729996 -2
-vbend 16.3167 0
-vbend 16.4729996 -2
-vbend 16.8167 0
-vbend 16.9729996 2
-vbend 19.3167 0
-vbend 19.4729996 1
-vbend 19.8167 0
-vbend 19.9729996 2
-vbend 20.3167 0
-vbend 20.4729996 2
-vbend 24.3167 0
-vbend 24.4729996 -2
-vbend 24.8167 0
-vbend 24.9729996 2
-vbend 27.3167 0
-vbend 27.4729996 -1
-vbend 27.8167 0
-vbend 27.9729996 -2
 end
 drum 1 0 16 1 0 Verse kick
 drow 0 0 1 127:100 0:100 0:100 0:100 0:100 0:100 0:100 0:100 127:100 0:100 62:100 0:100 0:100 0:100 0:100 0:100

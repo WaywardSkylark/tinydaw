@@ -181,7 +181,7 @@ class Song:
 SW = dict(SW_SAW=0, SW_SQUARE=1, SW_TRI=2, SW_SINE=3)
 SF = dict(SF_NONE=0, SF_LOW=1, SF_HIGH=2, SF_BAND=3)
 AUTO_VOLUME, AUTO_PAN, AUTO_CUTOFF, AUTO_DELAY, AUTO_REVERB = range(5)
-VS_ROBOT, VS_TALKBOX, VS_CHOIR, VS_WHISPER, VS_CLEAR = range(5)
+VS_ROBOT, VS_TALKBOX, VS_CHOIR, VS_WHISPER, VS_CLEAR, VS_NATURAL = range(6)
 AIRA, LUMI, KAI, REN = range(4)                  # the Clear singers (Aria, Lumi, Kai, Ren)
 
 
@@ -363,7 +363,8 @@ class Song2(Song):
 
     def vocal(self, name, words, notes, style=VS_CLEAR, singer=KAI, high=0, vibrato=0.45, volume=0.8, bends=()):
         """notes: (MIDI note, start, length) in beats from the sound's start, one per syllable.
-        bends: the pitch curve, (beat, semitones) points (see shape())."""
+        bends: the pitch curve, (beat, semitones) points (see shape()).
+        Natural lines stay at or below about MIDI 66 (it loses its words higher up) and take no bends."""
         end = max(st + ln for _, st, ln in notes)
         self.samples.append(dict(kind="vocal", name=name, frames=int((end * 60.0 / self.bpm + 0.25) * RATE),
                                  words=words, vnotes=notes, style=style, singer=singer, high=high,
@@ -626,8 +627,7 @@ def house():
     hook_notes = [(76, 0, 1), (74, 1, 1.5), (72, 3, 0.5), (74, 3.5, 0.5), (76, 4, 1), (69, 5, 2.5),
                   (72, 8, 0.5), (74, 8.5, 0.5), (76, 9, 1.5), (79, 11, 0.5), (76, 11.5, 0.5), (74, 12, 0.5), (72, 12.5, 3)]
     hook = s.vocal("Sung: late train", "Late train, car-ry me home. Ci-ty lights, I'm not a-lone.",
-                   [(n, st, ln * 0.95) for n, st, ln in hook_notes], singer=LUMI, high=1, vibrato=0.4,
-                   bends=shape([(n, st, ln * 0.95) for n, st, ln in hook_notes], scoop=1.0, fall=2.5))
+                   [(n, st, ln * 0.95) for n, st, ln in hook_notes], style=VS_NATURAL, high=1, vibrato=0.4)
 
     t_kick = s.track("Kick", 0.9)
     t_drums = s.track("Drums", 0.7, pan=0.1, eq=(0, 0, 1), reverb=0.12)
@@ -838,9 +838,8 @@ def trap():
     pad = s.synth("Night pad", "Silk pad", seconds=4, macros=(0.4, 0.6, 0.6, 0.4, 0.5))
     riser = s.synth("Riser", "Riser", seconds=4)
     impact = s.synth("Impact", "Impact")
-    tag_notes = [(65, 0, 0.5), (63, 0.5, 1), (60, 2, 0.5), (58, 2.5, 1.5), (65, 5, 0.5), (68, 5.5, 1.5)]
-    tag = s.vocal("Sung: tag", "Mid-night, hol-low. Let's go!", tag_notes, style=VS_TALKBOX, high=0, vibrato=0.2,
-                  bends=shape(tag_notes, scoop=2.0, slide=True, fall=5.0))
+    tag_notes = [(53, 0, 0.5), (51, 0.5, 1), (48, 2, 0.5), (46, 2.5, 1.5), (53, 5, 0.5), (56, 5.5, 1.5)]
+    tag = s.vocal("Sung: tag", "Mid-night, hol-low. Let's go!", tag_notes, style=VS_NATURAL, high=0, vibrato=0.2)
 
     t_808 = s.track("808", 0.75, drive=0.25)
     t_kick = s.track("Kick", 0.8)
@@ -946,8 +945,7 @@ def synthwave():
           (57, 14, 0.5), (54, 14.5, 1.5)]
     vn = [(n, st, ln * 0.95) for n, st, ln in l1 + l2]
     vox = s.vocal("Sung: neon coastline", "Ne-on coast-line, we drive through the night. "
-                  "Ne-on coast-line, hold on to the light.", vn, style=VS_TALKBOX, vibrato=0.25,
-                  bends=shape(vn, scoop=1.5, slide=True, fall=3.0))
+                  "Ne-on coast-line, hold on to the light.", vn, style=VS_NATURAL, vibrato=0.25)
 
     t_kick = s.track("Kick", 0.85)
     t_drums = s.track("Drums", 0.7, eq=(0, 1, 1), reverb=0.35)
@@ -1032,9 +1030,7 @@ def techno():
     laser = s.synth("Laser sweep", "Laser sweep", seconds=2)
     impact = s.synth("Impact", "Impact")
     rv = [(55, 0, 0.5), (55, 0.5, 0.5), (58, 1, 1.5), (55, 3, 0.75)]
-    robot = s.vocal("Sung: keep moving", "Keep mov-ing on", rv, style=VS_ROBOT, vibrato=0.0,
-                    bends=[(0.0, 0.0), (0.4, 0.0), (0.5, -5.0), (0.95, 0.0), (1.0, 0.0), (2.0, 0.0), (2.4, 3.0),
-                           (3.0, 0.0), (3.4, 0.0), (3.7, -12.0)])
+    robot = s.vocal("Sung: keep moving", "Keep mov-ing on", rv, style=VS_NATURAL, vibrato=0.0)
 
     t_kick = s.track("Kick", 0.9, drive=0.3)
     t_drums = s.track("Drums", 0.65, eq=(0, -1, 2), reverb=0.15)
@@ -1133,8 +1129,8 @@ def pop():
     for i, (ps, rh) in enumerate(vlines):
         vnotes += [(p, i * 8 + st, ln * 0.95) for p, (st, ln) in zip(ps, rh)]
     verse = s.vocal("Sung: verse", "Fold-ing up the morn-ing pa-per, write your name a-cross the wing. "
-                    "Throw it from the win-dow wait-ing, watch it catch the wind and sing.", vnotes, singer=AIRA,
-                    high=1, vibrato=0.4, bends=shape(vnotes, scoop=1.0, slide=True, fall=2.0))
+                    "Throw it from the win-dow wait-ing, watch it catch the wind and sing.", vnotes, style=VS_NATURAL,
+                    high=1, vibrato=0.4)
     c7 = [(0, 0.5), (0.5, 0.5), (1, 1.5), (3, 0.5), (3.5, 0.5), (4, 0.5), (4.5, 3)]
     ca, cb = [72, 71, 72, 67, 69, 71, 72], [72, 71, 72, 76, 74, 72, 72]
     cnotes = []
@@ -1144,9 +1140,8 @@ def pop():
     below = lambda n: C_MAJOR[C_MAJOR.index(n) - 2] - 12 if n in C_MAJOR else n - 15
     hnotes = [(below(n), st, ln) for n, st, ln in cnotes]
     words = "Pa-per planes, we're fly-ing high, pa-per planes a-cross the sky. " * 2
-    chorus = s.vocal("Sung: chorus", words, cnotes, singer=LUMI, high=1, vibrato=0.45,
-                     bends=shape(cnotes, scoop=1.2, slide=True, fall=0))
-    harm = s.vocal("Sung: chorus low", words, hnotes, singer=KAI, vibrato=0.35, bends=shape(hnotes, scoop=0, slide=True, fall=0))
+    chorus = s.vocal("Sung: chorus", words, cnotes, style=VS_NATURAL, high=1, vibrato=0.45)
+    harm = s.vocal("Sung: chorus low", words, hnotes, style=VS_NATURAL, vibrato=0.35)
 
     t_kick = s.track("Kick", 0.85)
     t_drums = s.track("Drums", 0.65, eq=(0, 0, 1), reverb=0.2)
@@ -1356,10 +1351,9 @@ def hiphop():
     rim = s.synth("Rim", "Rimshot")
     kit(s, (kick, snare, hat, rim))
     crackle = s.synth("Vinyl", "Vinyl crackle", seconds=8)
-    hook_notes = [(67, 0, 0.75), (70, 1, 0.5), (72, 1.5, 1.5), (70, 4, 0.75), (67, 5, 0.5), (65, 5.5, 1),
-                  (63, 6.5, 1.25)]
-    hook = s.vocal("Sung: rooftop", "Up on the roof, the sta-tic hums", hook_notes, singer=KAI, vibrato=0.3,
-                   bends=shape(hook_notes, scoop=1.2, fall=2.5))
+    hook_notes = [(55, 0, 0.75), (58, 1, 0.5), (60, 1.5, 0.5), (60, 2, 1), (58, 4, 0.75), (55, 5, 0.5), (53, 5.5, 1),
+                  (51, 6.5, 1.25)]
+    hook = s.vocal("Sung: rooftop", "Up on the roof, the sta-tic hums", hook_notes, style=VS_NATURAL, vibrato=0.3)
 
     t_drums = s.track("Drums", 0.8, eq=(1, 0, -1), reverb=0.12)
     t_keys = s.track("Keys", 0.6, filt=1, cutoff=3000, reso=0.1, drive=0.15, reverb=0.3)
@@ -1424,12 +1418,11 @@ def rock():
     gtr = s.synth("Crunch guitar", patch=guitar_patch, note=52, seconds=2.2, volume=0.75)
     lead = s.synth("Lead guitar", patch=lead_patch, note=64, seconds=2.2, volume=0.75)
     kit(s, (kick, snare, hat, tom, gtr, lead))
-    cn = [(74, 0, 1), (73, 1, 0.5), (71, 1.5, 1.5), (69, 4, 1), (71, 5, 0.5), (73, 5.5, 2)]
+    cn = [(62, 0, 1), (61, 1, 0.5), (59, 1.5, 1.5), (57, 4, 1), (59, 5, 0.5), (61, 5.5, 0.5), (61, 6, 1.5)]
     cn2 = [(n + 2, st, ln) for n, st, ln in cn]
-    chorus_v = s.vocal("Sung: lanterns", "Pa-per lan-terns, light the way", cn, singer=AIRA, high=1, vibrato=0.4,
-                       bends=shape(cn, scoop=1.0, fall=2.0))
-    chorus_up = s.vocal("Sung: lanterns (up)", "Pa-per lan-terns, light the way", cn2, singer=AIRA, high=1,
-                        vibrato=0.4, bends=shape(cn2, scoop=1.0, fall=2.0))
+    chorus_v = s.vocal("Sung: lanterns", "Pa-per lan-terns, light the way", cn, style=VS_NATURAL, high=1, vibrato=0.4)
+    chorus_up = s.vocal("Sung: lanterns (up)", "Pa-per lan-terns, light the way", cn2, style=VS_NATURAL, high=1,
+                        vibrato=0.4)
 
     t_drums = s.track("Drums", 0.85, eq=(1, 0, 1), reverb=0.15)
     t_bass = s.track("Bass", 0.7, filt=1, cutoff=1600, drive=0.2)
@@ -1801,9 +1794,10 @@ def disco():
     kit(s, (kick, clap, hat, ohat))
     riser = s.synth("Riser", "Riser", seconds=4)
     impact = s.synth("Impact", "Impact")
-    hn = [(76, 0, 0.5), (76, 0.5, 0.5), (74, 1, 0.5), (72, 1.5, 1), (69, 3, 1), (72, 4, 0.5), (74, 4.5, 1), (76, 5.5, 2)]
-    hook = s.vocal("Sung: mirror ball", "Mir-ror ball, spin me round, turn the lights up", hn, singer=LUMI, high=1,
-                   vibrato=0.35, bends=shape(hn, scoop=1.0, fall=3.0))
+    hn = [(64, 0, 0.5), (64, 0.5, 0.5), (62, 1, 0.5), (60, 1.5, 1), (57, 3, 1), (60, 4, 0.5), (62, 4.5, 1), (64, 5.5, 0.5),
+          (64, 6, 0.5), (64, 6.5, 1)]
+    hook = s.vocal("Sung: mirror ball", "Mir-ror ball, spin me round, turn the lights up", hn, style=VS_NATURAL, high=1,
+                   vibrato=0.35)
     t_kick = s.track("Kick", 0.85)
     t_drums = s.track("Drums", 0.7, eq=(0, 1, 2), reverb=0.15)
     t_bass = s.track("Bass", 0.7, duck=0.5, drive=0.15)

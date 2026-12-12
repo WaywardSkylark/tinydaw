@@ -572,7 +572,7 @@ int vocal_rhythm(VocalSpec *v, int feel)
             if (fabs(d - 0.5) > 1e-6 && fabs(d - 1.0) > 1e-6) even_line = 0;
             if (q < j - 1 && fabs(v->notes[q].len - 0.475) > 1e-3 && fabs(v->notes[q].len - 0.95) > 1e-3) even_line = 0;
         }
-        if (even_line) {
+        if (even_line && feel == 0) {
             for (int q = i; q <= j; q++) { starts[q] = v->notes[q].start; lens[q] = v->notes[q].len; }
             i = j + 1;
             continue;

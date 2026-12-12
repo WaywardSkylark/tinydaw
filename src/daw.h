@@ -671,6 +671,11 @@ int sample_generate_synth(Project *p, const SynthSound *s, const char *name);
 
 /* the Singer (voice.c) */
 int speech_available(char *where, size_t n);            /* 1 when eSpeak NG can be found */
+/* Optional Piper for Natural: two paths kept in the program settings, empty by default.  Piper is
+ * used only when both are set and the program and voice file can be run; otherwise eSpeak NG. */
+extern char piper_program[900], piper_voice[900];
+int piper_status(char *why, size_t n);                  /* 0 unset, 1 ready, -1 set but not usable */
+const char *piper_last_note(void);                      /* why the last Natural line used eSpeak, or "" */
 extern int vocal_proto;   /* prototype switches: A v1, B v2, C v4, D v8, E 16, S 32, W 64, X 128 */
 #define VOCAL_A 1
 #define VOCAL_B 2

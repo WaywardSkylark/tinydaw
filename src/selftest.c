@@ -3783,6 +3783,17 @@ int selftest(void)
         sounds_scroll = 0;
         sv_defaults();
         sv_espeak = -1;
+        {
+            char pwhy[300];
+            check(!piper_program[0] && !piper_voice[0] && piper_status(pwhy, sizeof pwhy) == 0,
+                  "Piper is off by default: Natural keeps using eSpeak NG");
+            snprintf(piper_program, sizeof piper_program, "/nonexistent/tinydaw-piper");
+            snprintf(piper_voice, sizeof piper_voice, "/nonexistent/voice.onnx");
+            check(piper_status(pwhy, sizeof pwhy) < 0 && strstr(pwhy, "not found"),
+                  "a Piper path that isn't there says so plainly in the Singer");
+            piper_program[0] = piper_voice[0] = 0;
+            check(!piper_last_note()[0], "the Piper fallback note is clear when Piper is off");
+        }
         frame();
         SDL_Rect r = sv_words_r;
         sim(r.x + 5, r.y + 5, 1, 1, 0, 0);
@@ -10073,6 +10084,19 @@ int selftest(void)
         synth_simple_view = 0;
         settings_load();
         int simple_saved = synth_simple_view == 1;
+        char keep_prog[900], keep_voice[900];
+        snprintf(keep_prog, sizeof keep_prog, "%s/tinydaw-piper-test", stdir);
+        snprintf(keep_voice, sizeof keep_voice, "%s/tinydaw-voice-test.onnx", stdir);
+        headless = 0;
+        snprintf(piper_program, sizeof piper_program, "%s", keep_prog);
+        snprintf(piper_voice, sizeof piper_voice, "%s", keep_voice);
+        settings_save();
+        headless = was_headless;
+        piper_program[0] = piper_voice[0] = 0;
+        piper_settings_load();
+        check(!strcmp(piper_program, keep_prog) && !strcmp(piper_voice, keep_voice),
+              "the Singer's Piper program and voice paths are remembered between runs");
+        piper_program[0] = piper_voice[0] = 0;
         SDL_setenv("TINYDAW_SETTINGS_FILE", "", 1);
         remove(sfile);
         check(simple_saved, "Simple/Full is remembered between runs");

@@ -187,6 +187,9 @@ int main(int argc, char **argv)
         hung_last = recovery_startup();
     }
     if (test || shot) headless = 1;
+    /* Natural's optional Piper paths belong to this computer; read them before a project rebuilds
+     * its sung lines.  Tests and screenshots stay hermetic and keep using eSpeak NG. */
+    if (!test && !shot) piper_settings_load();
     int loaded = 0;
     for (int i = 1; i < argc && !loaded; i++) {   /* a project file opens first */
         size_t n = strlen(argv[i]);

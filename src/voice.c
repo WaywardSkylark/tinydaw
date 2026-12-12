@@ -28,6 +28,7 @@
 #else
 #include <fcntl.h>
 #include <spawn.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 extern char **environ;
@@ -64,6 +65,52 @@ const char *const VOCAL_LANGS[][2] = {
 const int NVOCAL_LANGS = (int)(sizeof VOCAL_LANGS / sizeof VOCAL_LANGS[0]);
 
 /* ---------------------------------------------------------------- finding and running eSpeak NG */
+
+/* Natural can speak through Piper instead, when the user has pointed tinydaw at a Piper program and
+ * a voice .onnx.  Both settings are kept in settings.conf, empty by default; nothing is bundled. */
+char piper_program[900], piper_voice[900];
+static unsigned piper_fail_tag;             /* the paths whose Piper run failed */
+static char piper_fail_msg[300];
+static unsigned piper_note_tag;             /* the fallback note for the current render */
+static char piper_note_msg[300];
+
+static unsigned piper_cfg_tag(void)
+{
+    unsigned h = 2166136261u;
+    const char *s[2] = {piper_program, piper_voice};
+    for (int k = 0; k < 2; k++)
+        for (const unsigned char *p = (const unsigned char *)s[k]; *p; p++) h = (h ^ *p) * 16777619u;
+    return h;
+}
+
+const char *piper_last_note(void)
+{
+    return piper_note_tag && piper_note_tag == piper_cfg_tag() ? piper_note_msg : "";
+}
+
+static void piper_note_clear(void)
+{
+    piper_note_tag = 0;
+    piper_note_msg[0] = 0;
+}
+
+static void piper_note_set(unsigned tag, const char *why)
+{
+    piper_note_tag = tag;
+    snprintf(piper_note_msg, sizeof piper_note_msg, "%s", why);
+}
+
+/* Before a Natural line: say why eSpeak will be used, if the settings aren't usable. */
+static void piper_prepare_note(void)
+{
+    piper_note_clear();
+    if (!piper_program[0] || !piper_voice[0]) return;
+    unsigned tag = piper_cfg_tag();
+    char why[300];
+    int st = piper_status(why, sizeof why);
+    if (st < 0) piper_note_set(tag, why);
+    else if (piper_fail_tag == tag) piper_note_set(tag, piper_fail_msg);
+}
 
 #ifdef _WIN32
 static wchar_t espeak_exe[1024];
@@ -112,7 +159,106 @@ int speech_available(char *where, size_t n)
     return ok;
 }
 
+static int piper_u8w(const char *s, wchar_t *w, size_t n)
+{
+    return MultiByteToWideChar(CP_UTF8, 0, s, -1, w, (int)n) > 0;
+}
+
+static int piper_program_ok(const char *path)
+{
+    wchar_t w[1024];
+    if (!piper_u8w(path, w, 1024)) return 0;
+    if (GetFileAttributesW(w) != INVALID_FILE_ATTRIBUTES) return 1;
+    wchar_t found[1024];
+    return SearchPathW(NULL, w, NULL, 1024, found, NULL) != 0;
+}
+
+static int piper_voice_ok(const char *path)
+{
+    wchar_t w[1200];
+    if (!piper_u8w(path, w, 1200)) return 0;
+    DWORD a = GetFileAttributesW(w);
+    if (a == INVALID_FILE_ATTRIBUTES || (a & FILE_ATTRIBUTE_DIRECTORY)) return 0;
+    WIN32_FILE_ATTRIBUTE_DATA fd;
+    return GetFileAttributesExW(w, GetFileExInfoStandard, &fd) && fd.nFileSizeHigh == 0 && fd.nFileSizeLow > 0;
+}
+
+int piper_status(char *why, size_t n)
+{
+    if (!piper_program[0] && !piper_voice[0]) {
+        if (why && n) why[0] = 0;
+        return 0;
+    }
+    if (!piper_program[0]) {
+        if (why && n) snprintf(why, n, "Piper needs its program path too");
+        return -1;
+    }
+    if (!piper_voice[0]) {
+        if (why && n) snprintf(why, n, "Piper needs a voice .onnx path too");
+        return -1;
+    }
+    if (!piper_program_ok(piper_program)) {
+        if (why && n) snprintf(why, n, "Piper program not found: %.240s", piper_program);
+        return -1;
+    }
+    if (!piper_voice_ok(piper_voice)) {
+        if (why && n) snprintf(why, n, "Piper voice not found: %.240s", piper_voice);
+        return -1;
+    }
+    if (why && n) snprintf(why, n, "%.260s", piper_program);
+    return 1;
+}
+
 static FILE *open_u8(const wchar_t *path, const wchar_t *mode) { return _wfopen(path, mode); }
+
+/* echo TEXT | piper -m VOICE.onnx -f OUT.wav, with the text fed from a file and no shell. */
+static int run_piper(const wchar_t *txt, const wchar_t *wav, char *err, size_t errlen)
+{
+    wchar_t wp[1024], wv[1200], cmd[3400];
+    if (!piper_u8w(piper_program, wp, 1024) || !piper_u8w(piper_voice, wv, 1200)) {
+        snprintf(err, errlen, "Piper's paths aren't valid text");
+        return -1;
+    }
+    _snwprintf(cmd, 3400, L"\"%ls\" -m \"%ls\" -f \"%ls\"", wp, wv, wav);
+    SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
+    HANDLE in = CreateFileW(txt, GENERIC_READ, FILE_SHARE_READ, &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    HANDLE nul = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
+    if (in == INVALID_HANDLE_VALUE || nul == INVALID_HANDLE_VALUE) {
+        if (in != INVALID_HANDLE_VALUE) CloseHandle(in);
+        if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
+        snprintf(err, errlen, "Piper couldn't read its input or output");
+        return -1;
+    }
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = in;
+    si.hStdOutput = si.hStdError = nul;
+    BOOL ok = CreateProcessW(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    CloseHandle(in);
+    CloseHandle(nul);
+    if (!ok) {
+        snprintf(err, errlen, "Piper couldn't start (error %lu)", (unsigned long)GetLastError());
+        return -1;
+    }
+    DWORD wait = WaitForSingleObject(pi.hProcess, 60000);
+    if (wait == WAIT_TIMEOUT) TerminateProcess(pi.hProcess, 1);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    if (wait == WAIT_TIMEOUT) {
+        snprintf(err, errlen, "Piper timed out");
+        return -1;
+    }
+    if (code != 0) {
+        snprintf(err, errlen, "Piper exited with code %lu", (unsigned long)code);
+        return -1;
+    }
+    return 0;
+}
 
 /* Runs eSpeak NG on a text file into a WAV file, without a console window flashing up. */
 static int run_espeak(const char *voice, int speed, int pitch, int flat, int plain, const wchar_t *txt, const wchar_t *wav)
@@ -173,7 +319,89 @@ int speech_available(char *where, size_t n)
     return ok;
 }
 
+static int piper_program_ok(const char *path)
+{
+    if (strchr(path, '/')) return access(path, X_OK) == 0;
+    const char *env = getenv("PATH");
+    char buf[1200];
+    if (!env) env = "/usr/local/bin:/usr/bin:/bin";
+    for (const char *p = env; *p;) {
+        size_t n = strcspn(p, ":");
+        snprintf(buf, sizeof buf, "%.*s/%s", (int)n, p, path);
+        if (access(buf, X_OK) == 0) return 1;
+        p += n + (p[n] == ':');
+    }
+    return 0;
+}
+
+static int piper_voice_ok(const char *path)
+{
+    struct stat st;
+    return stat(path, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0;
+}
+
+int piper_status(char *why, size_t n)
+{
+    if (!piper_program[0] && !piper_voice[0]) {
+        if (why && n) why[0] = 0;
+        return 0;
+    }
+    if (!piper_program[0]) {
+        if (why && n) snprintf(why, n, "Piper needs its program path too");
+        return -1;
+    }
+    if (!piper_voice[0]) {
+        if (why && n) snprintf(why, n, "Piper needs a voice .onnx path too");
+        return -1;
+    }
+    if (!piper_program_ok(piper_program)) {
+        if (why && n) snprintf(why, n, "Piper program not found: %.240s", piper_program);
+        return -1;
+    }
+    if (!piper_voice_ok(piper_voice)) {
+        if (why && n) snprintf(why, n, "Piper voice not found: %.240s", piper_voice);
+        return -1;
+    }
+    if (why && n) snprintf(why, n, "%.260s", piper_program);
+    return 1;
+}
+
 static FILE *open_u8(const char *path, const char *mode) { return fopen(path, mode); }
+
+/* echo TEXT | piper -m VOICE.onnx -f OUT.wav, with the text fed from a file and no shell. */
+static int run_piper(const char *txt, const char *wav, char *err, size_t errlen)
+{
+    char *argv[8];
+    int k = 0;
+    argv[k++] = piper_program; argv[k++] = "-m"; argv[k++] = piper_voice;
+    argv[k++] = "-f"; argv[k++] = (char *)wav; argv[k] = NULL;
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addopen(&fa, 0, txt, O_RDONLY, 0);
+    posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
+    pid_t pid;
+    int rc = posix_spawnp(&pid, piper_program, &fa, NULL, argv, environ);
+    posix_spawn_file_actions_destroy(&fa);
+    if (rc != 0) {
+        snprintf(err, errlen, "Piper couldn't start (%s)", strerror(rc));
+        return -1;
+    }
+    int status = 0;
+    if (waitpid(pid, &status, 0) < 0) {
+        snprintf(err, errlen, "Piper couldn't be waited for");
+        return -1;
+    }
+    if (!WIFEXITED(status)) {
+        snprintf(err, errlen, "Piper stopped before it finished");
+        return -1;
+    }
+    if (WEXITSTATUS(status) != 0) {
+        snprintf(err, errlen, "Piper exited with code %d", WEXITSTATUS(status));
+        return -1;
+    }
+    return 0;
+}
 
 static int run_espeak(const char *voice, int speed, int pitch, int flat, int plain, const char *txt, const char *wav)
 {
@@ -257,6 +485,8 @@ static float *read_wav(FILE *f, int *rate, long *n)
 typedef struct {
     char text[48], voice[24];
     int pitch, speed, flat, plain;
+    int piper;                               /* this cache entry came from a Piper-capable request */
+    unsigned piper_tag;                      /* ... with these two paths */
     double trim;
     float *data;
     long n;
@@ -266,18 +496,17 @@ typedef struct {
 static Spoken cache[160];
 static unsigned cache_clock;
 
-static const Spoken *speak_at(const char *text, const char *voice, int pitch, int speed, double trim, int flat, int plain, char *err, size_t errlen)
+static const Spoken *speak_at(const char *text, const char *voice, int pitch, int speed, double trim, int flat, int plain,
+                              int use_piper, char *err, size_t errlen)
 {
+    unsigned tag = piper_cfg_tag();
     for (int i = 0; i < 160; i++)
         if (cache[i].data && !strcmp(cache[i].text, text) && !strcmp(cache[i].voice, voice) &&
-            cache[i].pitch == pitch && cache[i].speed == speed && cache[i].trim == trim && cache[i].flat == flat && cache[i].plain == plain) {
+            cache[i].pitch == pitch && cache[i].speed == speed && cache[i].trim == trim && cache[i].flat == flat &&
+            cache[i].plain == plain && cache[i].piper == use_piper && (!use_piper || cache[i].piper_tag == tag)) {
             cache[i].used = ++cache_clock;
             return &cache[i];
         }
-    if (!find_espeak()) {
-        snprintf(err, errlen, "singing needs eSpeak NG, which isn't installed");
-        return NULL;
-    }
     static unsigned serial;
     serial++;
 #ifdef _WIN32
@@ -300,7 +529,33 @@ static const Spoken *speak_at(const char *text, const char *voice, int pitch, in
     }
     fputs(text, t);
     fclose(t);
-    int rc = run_espeak(voice, speed, pitch, flat, plain, txt, wav);
+    int rc = -1, piped = 0;
+    if (use_piper && piper_program[0] && piper_voice[0]) {
+        char why[300] = "";
+        int st = piper_status(why, sizeof why);
+        if (st == 1 && piper_fail_tag != tag) {
+            if (run_piper(txt, wav, why, sizeof why) == 0) piped = 1;
+            else {
+                piper_fail_tag = tag;
+                snprintf(piper_fail_msg, sizeof piper_fail_msg, "Piper didn't run: %s; using eSpeak NG", why);
+            }
+        }
+    }
+    if (!piped && !find_espeak()) {
+        snprintf(err, errlen, "%s", use_piper && piper_program[0] && piper_voice[0]
+                                     ? "Piper didn't run and eSpeak NG isn't installed"
+                                     : "singing needs eSpeak NG, which isn't installed");
+#ifdef _WIN32
+        _wremove(txt);
+        _wremove(wav);
+#else
+        remove(txt);
+        remove(wav);
+#endif
+        return NULL;
+    }
+    if (!piped) rc = run_espeak(voice, speed, pitch, flat, plain, txt, wav);
+    else rc = 0;
     float *data = NULL;
     long n = 0;
     int rate = 22050;
@@ -313,6 +568,36 @@ static const Spoken *speak_at(const char *text, const char *voice, int pitch, in
         if (w) {
             data = read_wav(w, &rate, &n);
             fclose(w);
+        }
+    }
+    if (piped && (!data || n < 64)) {           /* a Piper that exits 0 but writes nothing usable */
+        free(data);
+        data = NULL;
+        n = 0;
+        rate = 22050;
+        piper_fail_tag = tag;
+        snprintf(piper_fail_msg, sizeof piper_fail_msg, "Piper didn't write a usable WAV; using eSpeak NG");
+        if (!find_espeak()) {
+            snprintf(err, errlen, "Piper didn't write a WAV and eSpeak NG isn't installed");
+#ifdef _WIN32
+            _wremove(txt);
+            _wremove(wav);
+#else
+            remove(txt);
+            remove(wav);
+#endif
+            return NULL;
+        }
+        if (run_espeak(voice, speed, pitch, flat, plain, txt, wav) == 0) {
+#ifdef _WIN32
+            FILE *w2 = open_u8(wav, L"rb");
+#else
+            FILE *w2 = open_u8(wav, "rb");
+#endif
+            if (w2) {
+                data = read_wav(w2, &rate, &n);
+                fclose(w2);
+            }
         }
     }
 #ifdef _WIN32
@@ -352,6 +637,8 @@ static const Spoken *speak_at(const char *text, const char *voice, int pitch, in
     s->trim = trim;
     s->flat = flat;
     s->plain = plain;
+    s->piper = use_piper;
+    s->piper_tag = use_piper ? tag : 0;
     s->data = data;
     s->n = n;
     s->rate = rate;
@@ -361,7 +648,13 @@ static const Spoken *speak_at(const char *text, const char *voice, int pitch, in
 
 static const Spoken *speak(const char *text, const char *voice, int pitch, char *err, size_t errlen)
 {
-    return speak_at(text, voice, pitch, 150, 0.02, 1, 0, err, errlen);
+    return speak_at(text, voice, pitch, 150, 0.02, 1, 0, 0, err, errlen);
+}
+
+/* Natural asks for the user's Piper when it is set; every other style keeps eSpeak. */
+static const Spoken *speak_piper(const char *text, const char *voice, int pitch, char *err, size_t errlen)
+{
+    return speak_at(text, voice, pitch, 150, 0.02, 1, 0, 1, err, errlen);
 }
 
 /* ---------------------------------------------------------------- word stress, from eSpeak -x
@@ -1563,7 +1856,7 @@ static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t
             if (wl + l + 1 >= sizeof word) break;
             memcpy(word + wl, syl[q], l); wl += l; word[wl] = 0;
         }
-        const Spoken *sp = speak_at(word, voice, -1, 130, 0.0, 1, 0, err, errlen);
+        const Spoken *sp = speak_at(word, voice, -1, 130, 0.0, 1, 0, 1, err, errlen);
         if (!sp) { for (int q = 0; q < ns; q++) if (segs[q].own) world_frames_free(&segs[q].base); return NULL; }
         WorldFrames w;
         memset(&w, 0, sizeof w);
@@ -1657,7 +1950,7 @@ static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t
         int pos = on - sg->na;
         int cnt = sg->na + vow + tail;
 
-        double hz = base * pow(2.0, (nt->note - 69) / 12.0);
+        double hz = base * pow(2.0, (nt->note - 69 + natural_transpose) / 12.0);
         for (int k = 0; k < cnt; k++) {
             int src;
             if (k < sg->na) src = k;
@@ -1745,7 +2038,7 @@ static __attribute__((unused)) float *natural_words(const VocalSpec *v, long *fr
             memcpy(word + wl, syl[q], l); wl += l; word[wl] = 0;
         }
         (void)count;
-        const Spoken *s = speak_at(word, voice, -1, 130, 0.02, 1, 0, err, errlen);
+        const Spoken *s = speak_at(word, voice, -1, 130, 0.02, 1, 0, 1, err, errlen);
         if (!s) continue;
         double on = v->notes[i].start, off = v->notes[j].start + v->notes[j].len;
         long oframes = (long)lround((off - on) * spb * 1000.0 / 5.0);
@@ -1777,6 +2070,8 @@ static __attribute__((unused)) float *natural_words(const VocalSpec *v, long *fr
 
 float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
 {
+    if (v->style == VS_NATURAL) piper_prepare_note();
+    else piper_note_clear();
     char syl[VOCAL_NOTES][40];
     int word_of[VOCAL_NOTES], n = vocal_parse(v->words, syl, NULL, word_of, VOCAL_NOTES);
     if (n == 0) {
@@ -1791,11 +2086,12 @@ float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
     if (v->style == VS_NATURAL) {
         float *nword = natural_render(v, frames, err, errlen);
         if (nword) return nword;
+        fprintf(stderr, "NATFAIL %s\n", err);
         int lang0 = v->lang >= 0 && v->lang < NVOCAL_LANGS ? v->lang : 0;
         char nvoice[32], phrase[1024];
         snprintf(nvoice, sizeof nvoice, "%s+f3", VOCAL_LANGS[lang0][1]);
         line_text(v, phrase, sizeof phrase);
-        const Spoken *whole = speak(phrase, nvoice, -1, err, errlen);
+        const Spoken *whole = speak_piper(phrase, nvoice, -1, err, errlen);
         double e0 = 0;
         for (int q = 0; q < v->nnotes; q++) e0 = fmax(e0, v->notes[q].start + v->notes[q].len);
         long t0 = (long)((e0 * (60.0 / (v->bpm > 0 ? v->bpm : 120)) + 0.25) * SR);

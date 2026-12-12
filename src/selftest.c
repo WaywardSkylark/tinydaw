@@ -66,15 +66,21 @@ static int __attribute__((unused)) state_has(const PlugRef *r, const char *s)   
     return 0;
 }
 
+/* A temp folder of this run's own: two self-tests at once (two agents, two builds) used to share
+ * fixed file names in /tmp and break each other's checks. */
 static const char *test_tmp(void)
 {
+    static char dir[900];
+    if (dir[0]) return dir;
 #ifdef _WIN32
     const char *t = getenv("TEMP");
-    return t && t[0] ? t : ".";
+    snprintf(dir, sizeof dir, "%s/tinydaw-selftest-%lu", t && t[0] ? t : ".", (unsigned long)GetCurrentProcessId());
 #else
     const char *t = getenv("TMPDIR");
-    return t && t[0] ? t : "/tmp";
+    snprintf(dir, sizeof dir, "%s/tinydaw-selftest-%ld", t && t[0] ? t : "/tmp", (long)getpid());
 #endif
+    make_dirs(dir);
+    return dir;
 }
 
 /* Protected opens are asynchronous: the UI keeps running while the host starts.  Tests wait for
@@ -11087,6 +11093,16 @@ int selftest(void)
         remove(cp);
     }
 
+    {   /* this run's temp folder goes with the run */
+        char rmt[1100];
+        const char *td = test_tmp();
+#ifdef _WIN32
+        snprintf(rmt, sizeof rmt, "rmdir /s /q \"%s\"", td);
+#else
+        snprintf(rmt, sizeof rmt, "rm -rf '%s'", td);
+#endif
+        if (strstr(td, "tinydaw-selftest-") && system(rmt) != 0) fprintf(stderr, "couldn't remove %s\n", td);
+    }
     printf("%d failed\n", failures);
     return failures ? 1 : 0;
 }

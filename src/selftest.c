@@ -3627,7 +3627,7 @@ int selftest(void)
             free(qd);
             vocal_proto = VOCAL_B;
             qd = render_vocal(&q, &qn, err, sizeof err);
-            check(qd && voice_hash(qd, qn) != hc0, "B changes the Clear singer too");
+            check(qd && voice_hash(qd, qn) == hc0, "B is off for the Clear singer: its level shift cost words");
             free(qd);
             vocal_proto = VOCAL_D;
             qd = render_vocal(&q, &qn, err, sizeof err);

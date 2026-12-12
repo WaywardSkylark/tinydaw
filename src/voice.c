@@ -557,6 +557,7 @@ int vocal_rhythm(VocalSpec *v, int feel)
     signed char stress[VOCAL_NOTES];
     vocal_stress((const char (*)[40])syl, word_of, n, voice, stress);
     if (feel < 0 || feel > 3) feel = 0;
+    if ((vocal_proto & VOCAL_E) && !(vocal_proto & (VOCAL_S | VOCAL_W)) && feel == 0) return n;
     double starts[VOCAL_NOTES], lens[VOCAL_NOTES];
     int i = 0;
     while (i < n) {
@@ -566,16 +567,6 @@ int vocal_rhythm(VocalSpec *v, int feel)
         for (int q = i; q <= j; q++) L1 = fmax(L1, v->notes[q].start + v->notes[q].len);
         double span = L1 - L0;
         if (span < 0.25) span = 0.25;
-        int even_line = j > i;
-        for (int q = i; q < j; q++) {
-            double d = v->notes[q + 1].start - v->notes[q].start;
-            if (fabs(d - 0.5) > 1e-6 && fabs(d - 1.0) > 1e-6) even_line = 0;
-        }
-        if (even_line && feel == 0 && !(vocal_proto & VOCAL_S)) {
-            for (int q = i; q <= j; q++) { starts[q] = v->notes[q].start; lens[q] = v->notes[q].len; }
-            i = j + 1;
-            continue;
-        }
         double dur[VOCAL_NOTES];
         for (int q = i; q <= j; q++)
             dur[q] = stress[q] > 0 ? (feel == 3 ? 1.0 : 0.5) : (feel == 2 ? 0.25 : 0.5);
@@ -832,6 +823,121 @@ static double retime_at(const Retime *r, double t)
     if (t < r->o1) return r->s0 + (r->s1 - r->s0) * (t - r->o0) / (r->o1 - r->o0);
     if (t < r->o2) return r->s1 + (r->s2 - r->s1) * (t - r->o1) / (r->o2 - r->o1);
     return r->s2;
+}
+
+/* 1b/C: speak the whole line once, speak its fragments, and cut the whole-line audio where each
+ * fragment aligns by dynamic time warping on the 28-band envelope.  The fragment provides the
+ * boundary (consonant included in the next note); if anything disagrees, the caller keeps the
+ * fragment audio instead.  No new dependency: the fragments are already eSpeak's. */
+static long dtw_cut(const Analysis *whole, const Analysis *part, int np, const long *part_start, long *cut)
+{
+    long W = whole->frames, P = 0;
+    for (int i = 0; i < np; i++) P += part[i].frames;
+    if (W < 2 || P < 2 || W > 12000 || P > 12000) return -1;
+    unsigned char *dir = malloc((size_t)W * (size_t)P);
+    float *prev = malloc((size_t)P * sizeof *prev), *cur = malloc((size_t)P * sizeof *cur);
+    if (!dir || !prev || !cur) { free(dir); free(prev); free(cur); return -1; }
+#define DCOST(i,j) ({ double d_ = 0; const float *ea_ = whole->env + (i) * NB;     const float *eb_ = part[0].env; long off_ = (j); int pi_ = 0;     while (pi_ + 1 < np && off_ >= part_start[pi_ + 1]) { pi_++; off_ -= part_start[pi_]; }     eb_ = part[pi_].env + off_ * NB;     for (int b_ = 0; b_ < NB; b_++) d_ += fabs((double)ea_[b_] - eb_[b_]); d_; })
+    for (long j = 0; j < P; j++) prev[j] = (float)(DCOST(0, j) + (j ? prev[j - 1] : 0));
+    for (long i = 1; i < W; i++) {
+        cur[0] = (float)(DCOST(i, 0) + prev[0]);
+        dir[i * P] = 2;
+        for (long j = 1; j < P; j++) {
+            int best = 0;
+            float v = prev[j - 1];
+            if (prev[j] < v) { v = prev[j]; best = 1; }
+            if (cur[j - 1] < v) { v = cur[j - 1]; best = 2; }
+            cur[j] = (float)(v + DCOST(i, j));
+            dir[i * P + j] = (unsigned char)best;
+        }
+        float *sw = prev; prev = cur; cur = sw;
+    }
+    long *at = malloc((size_t)P * sizeof *at);
+    if (!at) { free(dir); free(prev); free(cur); return -1; }
+    long i = W - 1, j = P - 1;
+    while (i >= 0 && j >= 0) {
+        at[j] = i;
+        unsigned char d = dir[i * P + j];
+        if (d == 0) { i--; j--; }
+        else if (d == 1) i--;
+        else j--;
+    }
+    int ok = 1;
+    for (int k = 0; k < np; k++) {
+        long pf = part_start[k];
+        long wf = pf < P ? at[pf] : W - 1;
+        cut[k] = wf;
+        if (k && cut[k] <= cut[k - 1]) ok = 0;
+    }
+    cut[np] = W;
+    free(at);
+    free(dir);
+    free(prev);
+    free(cur);
+#undef DCOST
+    return ok ? 0 : -1;
+}
+
+/* Split a whole-line speech WAV at DTW boundaries.  Returns np Spoken copies, or NULL. */
+static Spoken *speak_line_parts(const VocalSpec *v, int np, char syl[][40], const char *voice, char *err, size_t errlen)
+{
+    if (np <= 0) return NULL;
+    char phrase[1024];
+    size_t k = 0;
+    for (const char *p = v->words; *p && k + 1 < sizeof phrase; p++) {
+        if (*p == '-') continue;                 /* hy-phen joins the spoken word */
+        phrase[k++] = *p;
+    }
+    phrase[k] = 0;
+    const Spoken *whole = speak(phrase, voice, -1, err, errlen);
+    if (!whole) return NULL;
+    Analysis wa;
+    memset(&wa, 0, sizeof wa);
+    if (analyse(whole, &wa) != 0) { free(wa.env); free(wa.uv); return NULL; }
+    Analysis *pa = calloc((size_t)np, sizeof *pa);
+    Spoken *frag = calloc((size_t)np, sizeof *frag);
+    long *pstart = malloc((size_t)np * sizeof *pstart);
+    long *cut = malloc((size_t)(np + 1) * sizeof *cut);
+    Spoken *out = calloc((size_t)np, sizeof *out);
+    int ok = pa && frag && pstart && cut && out;
+    long total = 0;
+    for (int i = 0; ok && i < np; i++) {
+        const Spoken *s = speak(syl[i], voice, -1, err, errlen);
+        if (!s) { ok = 0; break; }
+        if (analyse(s, &pa[i]) != 0) { ok = 0; break; }
+        pstart[i] = total;
+        total += pa[i].frames;
+        frag[i] = *s;                            /* data is owned by the cache */
+    }
+    if (ok && dtw_cut(&wa, pa, np, pstart, cut) == 0) {
+        double src_per_frame = whole->rate * HOP_S;
+        long first = 0;
+        for (int i = 0; i < np; i++) {
+            long a = (long)(cut[i] * src_per_frame), b = (long)(cut[i + 1] * src_per_frame);
+            if (i == 0) a = 0;
+            if (i == np - 1) b = whole->n;
+            if (a < first) a = first;
+            if (b > whole->n) b = whole->n;
+            if (b <= a) { ok = 0; break; }
+            long len = b - a;
+            out[i].data = malloc((size_t)len * sizeof *out[i].data);
+            if (!out[i].data) { ok = 0; break; }
+            memcpy(out[i].data, whole->data + a, (size_t)len * sizeof *out[i].data);
+            out[i].n = len;
+            out[i].rate = whole->rate;
+            snprintf(out[i].text, sizeof out[i].text, "%.47s", syl[i]);
+            first = b;
+        }
+    } else ok = 0;
+    for (int i = 0; i < np; i++) { free(pa ? pa[i].env : NULL); free(pa ? pa[i].uv : NULL); }
+    free(pa); free(frag); free(pstart); free(cut);
+    free(wa.env); free(wa.uv);
+    if (!ok) {
+        if (out) for (int i = 0; i < np; i++) free(out[i].data);
+        free(out);
+        return NULL;
+    }
+    return out;
 }
 
 static void sing(const Analysis *a, const VocalSpec *v, int note, int prev_note, long at, long len, float *out,
@@ -1243,13 +1349,17 @@ float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
     signed char stress[VOCAL_NOTES];
     memset(stress, 0, sizeof stress);
     if (proto & VOCAL_B) vocal_stress((const char (*)[40])syl, word_of, n, voice, stress);
+    Spoken *pieces = NULL;
+    if (vocal_proto & VOCAL_W) pieces = speak_line_parts(v, n, syl, voice, err, errlen);
     uint32_t rng = 0x1234567u;
     long prev_end = 0;
     for (int i = 0; i < n; i++) {
         const VocalNote *cn = &v->notes[i];
         double hz = (v->a4 > 0 ? v->a4 : 440.0) * pow(2.0, (cn->note - 69) / 12.0);
-        const Spoken *s = speak(syl[i], voice, clear ? pitch_for(voice, hz) : -1, err, errlen);
+        const Spoken *s = pieces ? &pieces[i] :
+            speak(syl[i], voice, clear ? pitch_for(voice, hz) : -1, err, errlen);
         if (!s) {
+            if (pieces) { for (int q = 0; q < n; q++) free(pieces[q].data); free(pieces); }
             free(out);
             return NULL;
         }
@@ -1273,7 +1383,7 @@ float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
             join_next = i + 1 < n && word_of[i + 1] == word_of[i] &&
                         fabs(nt->start + nt->len - v->notes[i + 1].start) < 0.01;
         }
-        if (clear && (vocal_proto & VOCAL_S)) {  /* 1b: a line is one phrase, no per-note holes */
+        if (clear && (vocal_proto & VOCAL_S)) {  /* 1b: a line is one phrase */
             join_prev = i > 0 && fabs(v->notes[i - 1].start + v->notes[i - 1].len - nt->start) < 0.01;
             join_next = i + 1 < n && fabs(nt->start + nt->len - v->notes[i + 1].start) < 0.01;
         }
@@ -1300,6 +1410,7 @@ float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
         free(a.env);
         free(a.uv);
     }
+    if (pieces) { for (int q = 0; q < n; q++) free(pieces[q].data); free(pieces); }
     float pk = 0;
     for (long i = 0; i < 2 * total; i++) pk = fmaxf(pk, fabsf(out[i]));
     if (pk > 1e-9f) {

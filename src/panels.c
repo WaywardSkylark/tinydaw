@@ -1675,6 +1675,12 @@ int singer(int x, int y, int w)
         text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, buf, TEXT);
         y += font_h + 6;
     }
+    if (button((SDL_Rect){x, y, w, 26}, (vocal_proto & VOCAL_W) ? "Whole-line speech: on"
+                                                                    : "Whole-line speech: off", (vocal_proto & VOCAL_W) != 0)) {
+        if (vocal_proto & VOCAL_W) vocal_proto &= ~VOCAL_W;
+        else vocal_proto |= VOCAL_W;
+    }
+    y += 30;
     y = wrapped(x, y, w, "Each word gets a note. Split longer words with - to give each part its own: "
                          "hap-py birth-day. Commas and full stops leave a short gap.", DIM) + 8;
     section_end(&y);

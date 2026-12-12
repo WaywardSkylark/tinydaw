@@ -561,6 +561,14 @@ int vocal_rhythm(VocalSpec *v, int feel)
     if (n <= 0 || v->nnotes <= 0) return 0;
     if (n > v->nnotes) n = v->nnotes;
     if (n > VOCAL_NOTES) n = VOCAL_NOTES;
+    /* Only the mechanical even-note generator should be re-set.  If the notes already have a
+     * hand-written/example rhythm (uneven starts), keep it: flattening a musical line is how E lost
+     * house-late-train's words. */
+    double step = v->step > 0 ? v->step : 0.5;
+    int regular = 0;
+    for (int q = 0; q < n - 1; q++)
+        if (fabs(v->notes[q].len - step * 0.95) < 0.03) regular++;
+    if (regular * 5 < (n - 1) * 3) return n;          /* already a written/example rhythm: keep it */
     double old_end = 0;
     for (int i = 0; i < v->nnotes; i++) old_end = fmax(old_end, v->notes[i].start + v->notes[i].len);
     if (old_end <= 0) return n;
@@ -587,9 +595,11 @@ int vocal_rhythm(VocalSpec *v, int feel)
         double local = start;
         for (int q = i; q < j; q++) {
             double dur;
-            if (q == j - 1) dur = feel == 3 ? 1.5 : 1.0;            /* the last before a breath is held */
+            if (q == j - 1) dur = feel == 3 ? 1.75 : 1.4;           /* the last before a breath is held */
             else if (stress[q] > 0) dur = feel == 3 ? 1.25 : 0.9;
             else dur = feel == 1 ? 0.34 : feel == 2 ? 0.3 : 0.42;
+            double min_dur = 0.40 * (v->bpm > 0 ? v->bpm : 120) / 60.0;   /* measured spoken syllables: 0.41-0.54 s */
+            if (dur < min_dur) dur = min_dur;
             if (q > i && stress[q] > 0) {
                 double grid = feel == 2 ? 1.0 : 0.5;
                 local = ceil((local - 0.001) / grid) * grid;       /* the stressed vowel lands on a beat */
@@ -1200,12 +1210,16 @@ float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
     int lang = v->lang >= 0 && v->lang < NVOCAL_LANGS ? v->lang : 0;
     char voice[32];
     int clear = v->style == VS_CLEAR;
+    /* A and B are off for Clear: A's consonant pre-roll doubles/overlaps the previous Clear
+     * syllable, and even B's level shifts cost the Clear words in listening tests.  E still
+     * generates their rhythm; D's same-word crossfade is safe. */
+    int proto = clear ? (vocal_proto & ~(VOCAL_A | VOCAL_B)) : vocal_proto;
     const ClearSinger *cs = &CLEAR_SINGERS[v->singer >= 0 && v->singer < NCLEAR_SINGERS ? v->singer : 0];
     if (clear) snprintf(voice, sizeof voice, "%s+%s", VOCAL_LANGS[lang][1], cs->variant);
     else snprintf(voice, sizeof voice, "%s+%s", VOCAL_LANGS[lang][1], v->high ? "f3" : "m3");
     signed char stress[VOCAL_NOTES];
     memset(stress, 0, sizeof stress);
-    if (vocal_proto & VOCAL_B) vocal_stress((const char (*)[40])syl, word_of, n, voice, stress);
+    if (proto & VOCAL_B) vocal_stress((const char (*)[40])syl, word_of, n, voice, stress);
     uint32_t rng = 0x1234567u;
     long prev_end = 0;
     for (int i = 0; i < n; i++) {
@@ -1237,7 +1251,7 @@ float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
                         fabs(nt->start + nt->len - v->notes[i + 1].start) < 0.01;
         }
         long lead = 0;
-        if (vocal_proto & VOCAL_A) {             /* the vowel lands on the beat; the consonant comes early */
+        if (proto & VOCAL_A) {                   /* the vowel lands on the beat; the consonant comes early */
             lead = (long)(a.v0 * HOP_S * SR);
             long max_lead = SR * 120 / 1000, room = at - prev_end;
             if (room < 0) room = 0;
@@ -1277,7 +1291,14 @@ int vocal_resing(Project *p)
         if (!s->vocal) continue;
         char err[200] = "";
         long n = 0;
-        if (vocal_proto & VOCAL_E) vocal_rhythm(&s->voc, vocal_feel);
+        if (vocal_proto & VOCAL_E) { vocal_rhythm(&s->voc, vocal_feel);
+            fprintf(stderr, "VOICE %s", s->name);
+            for (int q = 0; q < s->voc.nnotes; q++) fprintf(stderr, " %.3f/%.3f", s->voc.notes[q].start, s->voc.notes[q].len);
+            fprintf(stderr, "\n");
+            fprintf(stderr, "VOICE %s", s->name);
+            for (int q = 0; q < s->voc.nnotes; q++) fprintf(stderr, " %.3f/%.3f", s->voc.notes[q].start, s->voc.notes[q].len);
+            fprintf(stderr, "\n");
+        }
         float *d = render_vocal(&s->voc, &n, err, sizeof err);
         if (!d) continue;
         free(s->data);

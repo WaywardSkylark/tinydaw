@@ -670,8 +670,10 @@ int sample_generate_synth(Project *p, const SynthSound *s, const char *name);
 
 /* the Singer (voice.c) */
 int speech_available(char *where, size_t n);            /* 1 when eSpeak NG can be found */
+extern int vocal_proto;   /* prototype switches: A v1, B v2, C v4, D v8 */
 int vocal_syllables(const char *words, char syl[][40], int *rest_before, int max);
 float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen);
+int vocal_resing(Project *p);   /* rebuild every vocal sample from its recipe (prototype) */
 double vocal_bend_at(const VocalSpec *v, double beat);   /* the pitch curve: semitones; 0 with no points */
 /* Adds a sung line; if it can't be sung (no eSpeak NG), adds silence that keeps the recipe. */
 int sample_generate_vocal(Project *p, const VocalSpec *v, const char *name, char *err, size_t errlen);

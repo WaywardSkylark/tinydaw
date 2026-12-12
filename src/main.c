@@ -54,7 +54,7 @@ int main(int argc, char **argv)
     const char *export_path = NULL, *shot = NULL, *save_path = NULL;
     int demo = 0, test = 0, format_given = 0, crashed_last = 0, hung_last = 0;
     const char *beat_arg = NULL;
-    int has_parts = 0, want_scenes = 0;
+    int has_parts = 0, want_scenes = 0, resing = 0;
     project_init(&P);
     export_defaults(&EXO);
     {                                           /* plugins are scanned by this program, one file a process */
@@ -90,12 +90,14 @@ int main(int argc, char **argv)
         "    --bits N             16, 24 or 32 (float)\n"
         "    --rate HZ            export sample rate (default: project rate)\n"
         "    --quality Q          lossy quality 0..1\n"
-        "    --mono --stems --loop --normalize --no-dither\n";
+        "    --mono --stems --loop --normalize --no-dither\n"
+        "  --resing              rebuild the vocal samples (with --vocal-proto A,B,C,D)\n";
     /* options that take a value */
     double stress_seconds = 0;
     const char *null_dir = NULL, *ref_dir = NULL;                /* --null-tests DIR: renders to compare (a dev tool) */                  /* --stress-plugins: a timed session with real plugins (a dev tool) */
     static const char *with_value[] = {"--save", "--export", "--screenshot", "--format", "--bits", "--rate",
-                                       "--quality", "--project-rate", "--beat", "--part", "--fills", "--stress-plugins", "--null-tests", "--reference"};
+                                       "--quality", "--project-rate", "--beat", "--part", "--fills", "--stress-plugins", "--null-tests", "--reference",
+                                       "--vocal-proto"};
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
         int takes = 0;
@@ -112,6 +114,16 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--beat")) beat_arg = v;
         else if (!strcmp(a, "--part") || !strcmp(a, "--fills")) has_parts = 1;
         else if (!strcmp(a, "--scenes")) want_scenes = 1;
+        else if (!strcmp(a, "--resing")) resing = 1;
+        else if (!strcmp(a, "--vocal-proto")) {
+            vocal_proto = 0;
+            for (const char *q = v; *q; q++) {
+                if (*q == 'A' || *q == 'a') vocal_proto |= 1;
+                else if (*q == 'B' || *q == 'b') vocal_proto |= 2;
+                else if (*q == 'C' || *q == 'c') vocal_proto |= 4;
+                else if (*q == 'D' || *q == 'd') vocal_proto |= 8;
+            }
+        }
         else if (!strcmp(a, "--export")) export_path = v;
         else if (!strcmp(a, "--save")) save_path = v;
         else if (!strcmp(a, "--screenshot")) shot = v;
@@ -177,6 +189,7 @@ int main(int argc, char **argv)
             loaded = 1;
         }
     }
+    if (resing) vocal_resing(&P);
     if (demo) make_demo();
     if (beat_arg) {                     /* genre by name (case-insensitive prefix) or number */
         int g = -1;

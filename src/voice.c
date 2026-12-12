@@ -34,6 +34,13 @@ extern char **environ;
 
 #define PI 3.14159265358979323846
 
+/* Prototype switches, one bit each.  Off by default, so existing songs render as before. */
+int vocal_proto;
+#define VOCAL_A 1
+#define VOCAL_B 2
+#define VOCAL_C 4
+#define VOCAL_D 8
+
 const char *const VOCAL_STYLES[VS_STYLES] = {"Robot", "Talkbox", "Choir", "Whisper", "Clear"};
 const ClearSinger CLEAR_SINGERS[] = {
     {"Aria", "high, bright and clear", "f5", 1},
@@ -829,6 +836,7 @@ float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
     if (clear) snprintf(voice, sizeof voice, "%s+%s", VOCAL_LANGS[lang][1], cs->variant);
     else snprintf(voice, sizeof voice, "%s+%s", VOCAL_LANGS[lang][1], v->high ? "f3" : "m3");
     uint32_t rng = 0x1234567u;
+    long prev_end = 0;
     for (int i = 0; i < n; i++) {
         const VocalNote *cn = &v->notes[i];
         double hz = (v->a4 > 0 ? v->a4 : 440.0) * pow(2.0, (cn->note - 69) / 12.0);
@@ -837,13 +845,8 @@ float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
             free(out);
             return NULL;
         }
-        if (clear) {
-            long cat = (long)(cn->start * spb * SR), clen = (long)(cn->len * spb * SR);
-            double gap = cn->start - (v->notes[i - 1 >= 0 ? i - 1 : 0].start + v->notes[i - 1 >= 0 ? i - 1 : 0].len);
-            int cprev = i > 0 && gap > -0.01 && gap < 0.15 ? v->notes[i - 1].note : 0;   /* joined notes glide */
-            sing_clear(s, v, cn->note, cprev, cat, clen, out, total);
-            continue;
-        }
+        const VocalNote *nt = &v->notes[i];
+        long at = (long)(nt->start * spb * SR), len = (long)(nt->len * spb * SR);
         Analysis a;
         memset(&a, 0, sizeof a);
         if (analyse(s, &a) != 0) {
@@ -853,10 +856,26 @@ float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
             snprintf(err, errlen, "out of memory");
             return NULL;
         }
-        const VocalNote *nt = &v->notes[i];
-        long at = (long)(nt->start * spb * SR), len = (long)(nt->len * spb * SR);
+        long lead = 0;
+        if (vocal_proto & VOCAL_A) {             /* the vowel lands on the beat; the consonant comes early */
+            lead = (long)(a.v0 * HOP_S * SR);
+            long max_lead = SR * 120 / 1000, room = at - prev_end;
+            if (room < 0) room = 0;
+            if (lead > max_lead) lead = max_lead;
+            if (lead > room) lead = room;
+        }
+        if (clear) {
+            double gap = cn->start - (v->notes[i - 1 >= 0 ? i - 1 : 0].start + v->notes[i - 1 >= 0 ? i - 1 : 0].len);
+            int cprev = i > 0 && gap > -0.01 && gap < 0.15 ? v->notes[i - 1].note : 0;   /* joined notes glide */
+            sing_clear(s, v, cn->note, cprev, at - lead, len, out, total);
+            prev_end = at + len;
+            free(a.env);
+            free(a.uv);
+            continue;
+        }
         int prev = i > 0 && fabs(v->notes[i - 1].start + v->notes[i - 1].len - nt->start) < 0.01 ? v->notes[i - 1].note : 0;
-        sing(&a, v, nt->note, prev, at, len, out, total, &rng);
+        sing(&a, v, nt->note, prev, at - lead, len, out, total, &rng);
+        prev_end = at + len;
         free(a.env);
         free(a.uv);
     }
@@ -868,6 +887,28 @@ float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
     }
     *frames = total;
     return out;
+}
+
+int vocal_resing(Project *p)
+{
+    int done = 0;
+    for (int i = 0; i < p->nsamples; i++) {
+        Sample *s = &p->samples[i];
+        if (!s->vocal) continue;
+        char err[200] = "";
+        long n = 0;
+        float *d = render_vocal(&s->voc, &n, err, sizeof err);
+        if (!d) continue;
+        free(s->data);
+        s->data = d;
+        s->frames = n;
+        free(s->peak_min);
+        free(s->peak_max);
+        s->peak_min = s->peak_max = NULL;
+        s->npeaks = 0;
+        done++;
+    }
+    return done;
 }
 
 int sample_generate_vocal(Project *p, const VocalSpec *v, const char *name, char *err, size_t errlen)

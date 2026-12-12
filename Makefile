@@ -56,16 +56,14 @@ WORLD_SRC = third_party/world/src/common.cpp third_party/world/src/fft.cpp \
             third_party/world/src/d4c.cpp third_party/world/src/synthesis.cpp
 WORLD_HDR = $(wildcard third_party/world/src/world/*.h)
 WORLD_OBJ = $(WORLD_SRC:third_party/world/src/%.cpp=$(OBJDIR)/world/%.o) $(OBJDIR)/world_bridge.o
-ifneq ($(FUZZ),1)
 OBJ += $(WORLD_OBJ)
-endif
 
 TEST_VST3 = build/tinydaw-test.vst3/Contents/x86_64-linux/tinydaw-test.so
 
 ifeq ($(FUZZ),1)
 fuzz: $(EXE)
 $(EXE): $(filter-out $(OBJDIR)/main.o,$(OBJ)) tests/fuzz-project.c build/tinydaw-test.clap $(TEST_VST3)
-	$(CC) $(CFLAGS) -fsanitize=fuzzer -Isrc -o $@ tests/fuzz-project.c $(filter-out $(OBJDIR)/main.o,$(OBJ)) $(LDLIBS) -fsanitize=fuzzer
+	$(CC) $(CFLAGS) -fsanitize=fuzzer -Isrc -o $@ tests/fuzz-project.c $(filter-out $(OBJDIR)/main.o,$(OBJ)) $(LDLIBS) -lstdc++ -fsanitize=fuzzer
 else
 $(EXE): $(OBJ) build/tinydaw-test.clap $(TEST_VST3) build/tinydaw-crash.clap build/tinydaw-hang.clap build/tinydaw-protected.clap
 	$(CXX) $(CXXFLAGS) -static-libstdc++ -o $@ $(OBJ) $(LDLIBS)

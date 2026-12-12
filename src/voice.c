@@ -591,7 +591,7 @@ int vocal_rhythm(VocalSpec *v, int feel)
         while (j + 1 < n && rest[j + 1] == 0) j++;   /* rest[] is the gap BEFORE its syllable */
         j++;
         double start = i == 0 ? 0 : ceil((t + 0.01) / bar) * bar;   /* a bar or half-bar */
-        if (feel == 2) start = ceil((t + 0.01) * 2) / 2;            /* syncopation may start on the offbeat */
+
         double local = start;
         for (int q = i; q < j; q++) {
             double dur;
@@ -604,8 +604,8 @@ int vocal_rhythm(VocalSpec *v, int feel)
                 double grid = feel == 2 ? 1.0 : 0.5;
                 local = ceil((local - 0.001) / grid) * grid;       /* the stressed vowel lands on a beat */
             }
-            if (feel == 1 && q > i && q % 2) local += 0.08;          /* swung offbeat */
-            if (feel == 2 && stress[q] > 0) local += 0.25;           /* syncopated push */
+            if (feel == 1 && q > i && q % 2) local += 0.04;          /* a gentle swung lilt */
+            if (feel == 2 && stress[q] > 0) local += 0.04;           /* a gentle syncopated push */
             v->notes[q].start = local;
             v->notes[q].len = dur * 0.92;
             local += dur;

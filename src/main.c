@@ -91,8 +91,8 @@ int main(int argc, char **argv)
         "    --rate HZ            export sample rate (default: project rate)\n"
         "    --quality Q          lossy quality 0..1\n"
         "    --mono --stems --loop --normalize --no-dither\n"
-        "  --resing              rebuild the vocal samples (with --vocal-proto A,B,C,D,E,S,W,X)\n"
-        "  --vocal-proto BITS    prototype bits A,B,C,D,E,S,W; X is Clear whole-line WORLD\n"
+        "  --resing              rebuild the vocal samples (with --vocal-proto A,B,C,D,E,S,W,T,X)\n"
+        "  --vocal-proto BITS    prototype bits A,B,C,D,E,S,W,T; X is Clear whole-line WORLD\n"
         "  --vocal-dump          print each vocal sample's syllables/notes after rhythm and exit\n";
     /* options that take a value */
     double stress_seconds = 0;

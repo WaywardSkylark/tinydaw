@@ -671,7 +671,7 @@ int sample_generate_synth(Project *p, const SynthSound *s, const char *name);
 
 /* the Singer (voice.c) */
 int speech_available(char *where, size_t n);            /* 1 when eSpeak NG can be found */
-extern int vocal_proto;   /* prototype switches: A v1, B v2, C v4, D v8 */
+extern int vocal_proto;   /* prototype switches: A v1, B v2, C v4, D v8, E 16, S 32, W 64, X 128 */
 #define VOCAL_A 1
 #define VOCAL_B 2
 #define VOCAL_C 4
@@ -679,6 +679,7 @@ extern int vocal_proto;   /* prototype switches: A v1, B v2, C v4, D v8 */
 #define VOCAL_E 16
 #define VOCAL_S 32
 #define VOCAL_W 64
+#define VOCAL_WORLD 128     /* Clear: the whole line through one WORLD analysis/resynthesis */
 int vocal_syllables(const char *words, char syl[][40], int *rest_before, int max);
 float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen);
 int vocal_resing(Project *p);   /* rebuild every vocal sample from its recipe (prototype) */

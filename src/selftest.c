@@ -6,6 +6,7 @@
 #include "tuning.h"
 #include "recovery.h"
 #include "workspace_presets.h"
+#include "world_bridge.h"
 #include <sndfile.h>
 #ifndef _WIN32
 #include <unistd.h>
@@ -3422,6 +3423,40 @@ int selftest(void)
         }
         check(share[0] > share[1] * 2, "the vowel controls change the voice (aah is brighter than ooh)");
 
+        {   /* the WORLD bridge: a steady 220 Hz source syntheses at the requested 330 Hz */
+            const int rate = 48000;
+            const int n = rate / 2;
+            float *in = malloc((size_t)n * sizeof *in);
+            double *tf = NULL;
+            float *mono = NULL;
+            int m = 0;
+            for (int i = 0; in && i < n; i++) in[i] = (float)(0.3 * sin(2 * 3.14159265358979 * 220.0 * i / rate));
+            int hop = rate * 5 / 1000, of = (n + hop - 1) / hop + 1;
+            tf = malloc((size_t)of * sizeof *tf);
+            for (int i = 0; tf && i < of; i++) tf[i] = 330.0;
+            m = world_sing(in, n, rate, tf, of, &mono);
+            double best = 0;
+            int lag = 0;
+            long mid = m / 2;
+            for (int L = rate / 900; mono && L < rate / 200; L++) {
+                double c = 0, e1 = 0, e2 = 0;
+                for (long i = mid; i + L + 2048 < m; i++) {
+                    c += mono[i] * mono[i + L];
+                    e1 += mono[i] * mono[i];
+                    e2 += mono[i + L] * mono[i + L];
+                }
+                double rr = c / sqrt(e1 * e2 + 1e-12);
+                if (rr > best) { best = rr; lag = L; }
+            }
+            double hz = lag ? (double)rate / lag : 0;
+            check(m > 0 && mono && fabs(hz - 330) < 330 * 0.03,
+                  "WORLD resynthesizes an analysed phrase at the target pitch");
+            check(world_sing(NULL, 0, rate, NULL, 0, NULL) < 0, "WORLD refuses empty input");
+            free(mono);
+            free(tf);
+            free(in);
+        }
+
         char syl[16][40];
         int rest[16];
         int n = vocal_syllables("Hap-py birth-day, to you. Ça va", syl, rest, 16);
@@ -3633,6 +3668,60 @@ int selftest(void)
             vocal_proto = VOCAL_D;
             qd = render_vocal(&q, &qn, err, sizeof err);
             check(qd && voice_hash(qd, qn) == hc0, "D is off for the Clear singer: its crossfade cost words");
+            free(qd);
+            vocal_proto = saved_proto;
+            g_rate = saved_rate;
+        }
+
+        {   /* X: the Clear singer's whole line through one WORLD pass, and only for Clear. */
+            int saved_proto = vocal_proto, saved_rate = (int)g_rate;
+            g_rate = 48000;
+            VocalSpec q;
+            memset(&q, 0, sizeof q);
+            q.style = VS_CLEAR;
+            q.singer = 0;
+            q.bpm = 120;
+            q.volume = 0.8;
+            snprintf(q.words, sizeof q.words, "hel-lo world");
+            q.nnotes = 3;
+            q.notes[0] = (VocalNote){72, 0.5, 0.5};
+            q.notes[1] = (VocalNote){74, 1.0, 0.5};
+            q.notes[2] = (VocalNote){76, 2.0, 1.0};
+            long qn = 0, offn = 0;
+            vocal_proto = 0;
+            float *qd = render_vocal(&q, &qn, err, sizeof err);
+            offn = qn;
+            free(qd);
+            vocal_proto = VOCAL_WORLD;
+            qd = render_vocal(&q, &qn, err, sizeof err);
+            check(qd && qn == offn, "the WORLD switch keeps the Clear line's length");
+            double best = 0;
+            int lag = 0;
+            long mid = (long)(0.375 * SR);       /* the middle of the first note, already a vowel */
+            for (int L = SR / 1200; qd && L < SR / 150; L++) {
+                double c = 0, e1 = 0, e2 = 0;
+                for (long i = mid; i + L + 2048 < qn; i++) {
+                    c += qd[2 * i] * qd[2 * (i + L)];
+                    e1 += qd[2 * i] * qd[2 * i];
+                    e2 += qd[2 * (i + L)] * qd[2 * (i + L)];
+                }
+                double rr = c / sqrt(e1 * e2 + 1e-12);
+                if (rr > best) { best = rr; lag = L; }
+            }
+            double hz = lag ? (double)SR / lag : 0;
+            fprintf(stderr, "WORLDDEBUG hz=%.2f best=%.3f lag=%d qn=%ld\n", hz, best, lag, qn);
+            check(qd && fabs(hz - 523.25) < 523.25 * 0.03,
+                  "the WORLD switch sings the Clear line's first note in tune");
+            free(qd);
+
+            q.style = VS_ROBOT;                  /* X is a Clear switch: the other styles stay as they were */
+            vocal_proto = 0;
+            qd = render_vocal(&q, &qn, err, sizeof err);
+            unsigned long long h0 = voice_hash(qd, qn);
+            free(qd);
+            vocal_proto = VOCAL_WORLD;
+            qd = render_vocal(&q, &qn, err, sizeof err);
+            check(qd && voice_hash(qd, qn) == h0, "the WORLD switch is off for the vocoder styles");
             free(qd);
             vocal_proto = saved_proto;
             g_rate = saved_rate;

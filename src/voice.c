@@ -1130,8 +1130,8 @@ static void sing_clear(const Spoken *s, const VocalSpec *v, int note, int prev_n
     free(voiced);
 }
 
-#define NATURAL_FORMANT 1.20
-#define NATURAL_PIPER_FORMANT 1.10    /* eSpeak f3's formants sit low against the sung pitch; 1.2 tested */
+#define NATURAL_FORMANT 1.20          /* eSpeak f3 formants sit low against the sung pitch */
+#define NATURAL_PIPER_FORMANT 1.10    /* lessac was best at 1.1 on the dry stems */
 
 /* Stretch each frame's spectral envelope/aperiodicity along frequency: new[k] = old[k/fw]. */
 static void natural_formant(double *sp, double *ap, int frames, int bins, double fw)

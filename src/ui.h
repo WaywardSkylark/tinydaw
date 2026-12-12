@@ -1198,6 +1198,7 @@ void settings_pane(void);
 const char *settings_file(void);
 void settings_save(void);
 void settings_load(void);
+void piper_settings_load(void);   /* just the Singer's two Piper paths, safe before a project loads */
 int ask_desktop_theme(void);
 int theme_thread(void *arg);
 void theme_follow(void);

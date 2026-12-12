@@ -3,6 +3,7 @@
 #ifndef DAW_H
 #define DAW_H
 
+#include <stdio.h>
 #include <stdatomic.h>
 #include "tuning.h"
 #include <stddef.h>
@@ -204,7 +205,7 @@ void synth_patch_parse(const char *s, SynthPatch *p);
 #define VOCAL_NOTES 96
 #define VOCAL_BENDS 256
 typedef struct { int note; double start, len; } VocalNote;   /* MIDI note; start and length in beats */
-enum { VS_ROBOT, VS_TALKBOX, VS_CHOIR, VS_WHISPER, VS_CLEAR, VS_STYLES };
+enum { VS_ROBOT, VS_TALKBOX, VS_CHOIR, VS_WHISPER, VS_CLEAR, VS_NATURAL, VS_STYLES };
 typedef struct {
     char words[256];        /* as typed: a space or - starts the next note, , and . are rests */
     int nnotes;
@@ -670,8 +671,16 @@ int sample_generate_synth(Project *p, const SynthSound *s, const char *name);
 
 /* the Singer (voice.c) */
 int speech_available(char *where, size_t n);            /* 1 when eSpeak NG can be found */
+/* Optional Piper for Natural: two paths kept in the program settings, empty by default.  Piper is
+ * used only when both are set and the program and voice file can be run; otherwise eSpeak NG. */
+extern char piper_program[900], piper_voice[900];
+int piper_status(char *why, size_t n);                  /* 0 unset, 1 ready, -1 set but not usable */
+const char *piper_last_note(void);                      /* why the last Natural line used eSpeak, or "" */
 int vocal_syllables(const char *words, char syl[][40], int *rest_before, int max);
 float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen);
+int vocal_resing(Project *p);   /* rebuild every vocal sample from its recipe */
+extern int vocal_natural_min_frames;         /* Natural: shortest syllable in WORLD frames */
+void vocal_dump(const VocalSpec *v, FILE *f);
 double vocal_bend_at(const VocalSpec *v, double beat);   /* the pitch curve: semitones; 0 with no points */
 /* Adds a sung line; if it can't be sung (no eSpeak NG), adds silence that keeps the recipe. */
 int sample_generate_vocal(Project *p, const VocalSpec *v, const char *name, char *err, size_t errlen);

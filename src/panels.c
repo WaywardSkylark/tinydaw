@@ -1419,7 +1419,9 @@ void sv_sing(void)
     if (b) {
         play_scratch(b, len);
         sv_heard = b;
-        status("Singing %.1f seconds at %.0f BPM", (double)len / SR, P.bpm);
+        const char *pnote = piper_last_note();
+        if (pnote[0]) status("Sang with eSpeak NG: %s", pnote);
+        else status("Singing %.1f seconds at %.0f BPM", (double)len / SR, P.bpm);
     } else {
         status("Couldn't sing that: %s", sv_err);
     }
@@ -1731,7 +1733,7 @@ int singer(int x, int y, int w)
     if (section_begin(x, &y, w, "3  PICK A VOICE")) {
     {
         int hw = (w - 8) / 2;
-        static const int ORDER[VS_STYLES] = {VS_CLEAR, VS_ROBOT, VS_TALKBOX, VS_CHOIR, VS_WHISPER};
+        static const int ORDER[VS_STYLES] = {VS_NATURAL, VS_CLEAR, VS_ROBOT, VS_TALKBOX, VS_CHOIR, VS_WHISPER};
         int cols = w >= 430 ? VS_STYLES : 3;      /* five long names do not fit a narrow dock */
         int bw = (w - (cols - 1) * 4) / cols;
         for (int k = 0; k < VS_STYLES; k++) {
@@ -1744,7 +1746,8 @@ int singer(int x, int y, int w)
         static const char *const ABOUT[VS_STYLES] = {"Robot: a clean electronic voice, like a vocoder",
                                                      "Talkbox: buzzy and funky", "Choir: a robot group, spread wide",
                                                      "Whisper: breath, no pitch",
-                                                     "Clear: a singer, smooth and in tune"};
+                                                     "Clear: a singer, smooth and in tune",
+                                                     "Natural: whole words stretched onto the notes (needs eSpeak NG)"};
         y = wrapped(x, y, w, ABOUT[SV.style], DIM) + 6;
         if (SV.style == VS_CLEAR) {              /* the singers, by name */
             int one = w < 420, cw = one ? w : (w - 4) / 2;
@@ -1782,6 +1785,37 @@ int singer(int x, int y, int w)
         text(x + hw + 12, y + 6, "Vibrato", TEXT);
         slider((SDL_Rect){x + hw + 12 + text_w("Vibrato") + 14, y, w - hw - 26 - text_w("Vibrato") - 14, 28}, &SV.vibrato);
         y += 40;
+        if (SV.style == VS_NATURAL) {           /* optional: Piper instead of eSpeak NG */
+            static char last_program[900], last_voice[900];
+            char pmsg[340];
+            int pst = piper_status(pmsg, sizeof pmsg);
+            text(x, y, "Piper (optional)", HEAD);
+            y += font_h + 4;
+            text(x, y, "Program", DIM);
+            y += font_h + 2;
+            textfield((SDL_Rect){x, y, w, 28}, piper_program, sizeof piper_program, 1,
+                      "path to piper, e.g. /usr/local/bin/piper");
+            y += 32;
+            text(x, y, "Voice .onnx", DIM);
+            y += font_h + 2;
+            textfield((SDL_Rect){x, y, w, 28}, piper_voice, sizeof piper_voice, 1,
+                      "path to a Piper voice, e.g. en_US-lessac-medium.onnx");
+            y += 34;
+            if (pst == 0)
+                y = wrapped(x, y, w, "Both empty: Natural uses eSpeak NG. Set both to use Piper instead. "
+                                     "Nothing is downloaded or bundled.", DIM) + 6;
+            else if (pst < 0)
+                y = wrapped(x, y, w, pmsg, ACCENT) + 6;
+            else
+                y = wrapped(x, y, w, "Piper is ready: Natural will speak through it.", HEAD) + 6;
+            const char *pnote = piper_last_note();
+            if (pnote[0]) y = wrapped(x, y, w, pnote, ACCENT) + 6;
+            if (strcmp(last_program, piper_program) || strcmp(last_voice, piper_voice)) {
+                snprintf(last_program, sizeof last_program, "%s", piper_program);
+                snprintf(last_voice, sizeof last_voice, "%s", piper_voice);
+                settings_save();
+            }
+        }
     }
     section_end(&y);
     }
@@ -2462,6 +2496,7 @@ void settings_save(void)
     fprintf(f, "# tinydaw settings\ntheme %d\naudio_output %s\npanel %d\n", theme_choice, audio_out, last_panel);
     fprintf(f, "ui_scale %d\ntooltips %d\nsynthview %d\n", ui_choice, tips_on, synth_simple_view != 0);
     fprintf(f, "clips_follow_tempo %d\n", clips_follow_tempo);
+    fprintf(f, "piper_program %s\npiper_voice %s\n", piper_program, piper_voice);
     fprintf(f, "audio_input %s\ninput_gain %.2f\nmonitor %d\nrec_offset %.1f\n", audio_in, in_gain_db, monitor_on, rec_offset_ms);
     fprintf(f, "metronome %d %d %d %d %d %d %.3f\n", MET.on, MET.sound, MET.sub, MET.accent, MET.countin,
             MET.countin_rec_only, MET.volume);
@@ -2485,7 +2520,7 @@ void settings_load(void)
 {
     FILE *f = fopen(settings_file(), "r");
     if (!f) return;
-    char line_[400];
+    char line_[1100];
     while (fgets(line_, sizeof line_, f)) {
         line_[strcspn(line_, "\r\n")] = 0;
         int v;
@@ -2494,6 +2529,8 @@ void settings_load(void)
         else if (sscanf(line_, "tooltips %d", &v) == 1) tips_on = v != 0;
         else if (sscanf(line_, "synthview %d", &v) == 1) synth_simple_view = v != 0;
         else if (sscanf(line_, "clips_follow_tempo %d", &v) == 1) clips_follow_tempo = v != 0;
+        else if (!strncmp(line_, "piper_program ", 14)) snprintf(piper_program, sizeof piper_program, "%.899s", line_ + 14);
+        else if (!strncmp(line_, "piper_voice ", 12)) snprintf(piper_voice, sizeof piper_voice, "%.899s", line_ + 12);
         else if (!strncmp(line_, "audio_input ", 12)) snprintf(audio_in, sizeof audio_in, "%.255s", line_ + 12);
         else if (sscanf(line_, "input_gain %f", &in_gain_db) == 1) in_gain_db = in_gain_db < -24 ? -24 : in_gain_db > 24 ? 24 : in_gain_db;
         else if (sscanf(line_, "monitor %d", &v) == 1) monitor_on = v != 0;
@@ -2522,6 +2559,21 @@ void settings_load(void)
                 so >= 0 && so < CLICK_SOUNDS && (sub == 1 || sub == 2 || sub == 4) && ci >= 0 && ci <= 2)
                 MET = (typeof(MET)){on, so, sub, ac, ci, ro, vol < 0 ? 0 : vol > 1.5f ? 1.5f : vol};
         }
+    }
+    fclose(f);
+}
+
+/* Just the two Piper paths.  A project rebuilds its sung lines while it opens, so this is read
+ * before the project (and before the rest of the interface's settings are safe to apply). */
+void piper_settings_load(void)
+{
+    FILE *f = fopen(settings_file(), "r");
+    if (!f) return;
+    char line_[1100];
+    while (fgets(line_, sizeof line_, f)) {
+        line_[strcspn(line_, "\r\n")] = 0;
+        if (!strncmp(line_, "piper_program ", 14)) snprintf(piper_program, sizeof piper_program, "%.899s", line_ + 14);
+        else if (!strncmp(line_, "piper_voice ", 12)) snprintf(piper_voice, sizeof piper_voice, "%.899s", line_ + 12);
     }
     fclose(f);
 }

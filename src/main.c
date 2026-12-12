@@ -54,7 +54,7 @@ int main(int argc, char **argv)
     const char *export_path = NULL, *shot = NULL, *save_path = NULL;
     int demo = 0, test = 0, format_given = 0, crashed_last = 0, hung_last = 0;
     const char *beat_arg = NULL;
-    int has_parts = 0, want_scenes = 0;
+    int has_parts = 0, want_scenes = 0, resing = 0, vdump = 0;
     project_init(&P);
     export_defaults(&EXO);
     {                                           /* plugins are scanned by this program, one file a process */
@@ -90,7 +90,9 @@ int main(int argc, char **argv)
         "    --bits N             16, 24 or 32 (float)\n"
         "    --rate HZ            export sample rate (default: project rate)\n"
         "    --quality Q          lossy quality 0..1\n"
-        "    --mono --stems --loop --normalize --no-dither\n";
+        "    --mono --stems --loop --normalize --no-dither\n"
+        "  --resing              rebuild the vocal samples\n"
+        "  --vocal-dump          print each vocal sample's syllables and notes and exit\n";
     /* options that take a value */
     double stress_seconds = 0;
     const char *null_dir = NULL, *ref_dir = NULL;                /* --null-tests DIR: renders to compare (a dev tool) */                  /* --stress-plugins: a timed session with real plugins (a dev tool) */
@@ -112,6 +114,8 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--beat")) beat_arg = v;
         else if (!strcmp(a, "--part") || !strcmp(a, "--fills")) has_parts = 1;
         else if (!strcmp(a, "--scenes")) want_scenes = 1;
+        else if (!strcmp(a, "--resing")) resing = 1;
+        else if (!strcmp(a, "--vocal-dump")) vdump = 1;
         else if (!strcmp(a, "--export")) export_path = v;
         else if (!strcmp(a, "--save")) save_path = v;
         else if (!strcmp(a, "--screenshot")) shot = v;
@@ -165,6 +169,9 @@ int main(int argc, char **argv)
         hung_last = recovery_startup();
     }
     if (test || shot) headless = 1;
+    /* Natural's optional Piper paths belong to this computer; read them before a project rebuilds
+     * its sung lines.  Tests and screenshots stay hermetic and keep using eSpeak NG. */
+    if (!test && !shot) piper_settings_load();
     int loaded = 0;
     for (int i = 1; i < argc && !loaded; i++) {   /* a project file opens first */
         size_t n = strlen(argv[i]);
@@ -177,6 +184,16 @@ int main(int argc, char **argv)
             loaded = 1;
         }
     }
+    if (vdump) {
+        for (int q = 0; q < P.nsamples; q++) {
+            Sample *smp = &P.samples[q];
+            if (!smp->vocal) continue;
+            printf("VOCAL %s  style=%d words=%s\n", smp->name, smp->voc.style, smp->voc.words);
+            vocal_dump(&smp->voc, stdout);
+        }
+        return 0;
+    }
+    if (resing) vocal_resing(&P);
     if (demo) make_demo();
     if (beat_arg) {                     /* genre by name (case-insensitive prefix) or number */
         int g = -1;

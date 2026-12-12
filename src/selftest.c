@@ -3524,17 +3524,19 @@ int selftest(void)
                 for (int q = 0; q < 6; q++) rh.notes[q] = (VocalNote){60 + q, q * 0.5, 0.45};
                 double old_end = 5 * 0.5 + 0.45;
                 double starts[5] = {0, rh.notes[1].start, rh.notes[2].start, rh.notes[3].start, rh.notes[4].start};
-                int changed = 0;
+                int grid = 1;
                 for (int f = 0; f < 4; f++) {
                     VocalSpec q = rh;
                     vocal_rhythm(&q, f);
                     double end = 0;
-                    for (int k = 0; k < q.nnotes; k++) end = fmax(end, q.notes[k].start + q.notes[k].len);
-                    changed += q.notes[1].start != starts[1] || q.notes[2].start != starts[2] ||
-                               q.notes[3].start != starts[3] || q.notes[4].start != starts[4];
+                    for (int k = 0; k < q.nnotes; k++) {
+                        end = fmax(end, q.notes[k].start + q.notes[k].len);
+                        double g = q.notes[k].start * 4;
+                        if (fabs(g - round(g)) > 1e-6 && fabs(q.notes[k].start - (floor(q.notes[k].start) + 0.667)) > 1e-6) grid = 0;
+                    }
                     if (f == 0) check(end <= old_end + 1e-6, "E keeps the words inside the original sung length");
                 }
-                check(changed == 4, "the four word-rhythm feels each change the even-eighth setting");
+                check(grid, "the word-rhythm notes stay on the 16th grid");
             }
 
             vocal_proto = VOCAL_C;               /* honest no-op: there is no reliable word boundary */
@@ -3631,7 +3633,7 @@ int selftest(void)
             free(qd);
             vocal_proto = VOCAL_D;
             qd = render_vocal(&q, &qn, err, sizeof err);
-            check(qd && voice_hash(qd, qn) != hc0, "D crossfades the Clear singer's joined notes too");
+            check(qd && voice_hash(qd, qn) == hc0, "D is off for the Clear singer: its crossfade cost words");
             free(qd);
             vocal_proto = saved_proto;
             g_rate = saved_rate;

@@ -3,6 +3,7 @@
 #ifndef DAW_H
 #define DAW_H
 
+#include <stdio.h>
 #include <stdatomic.h>
 #include "tuning.h"
 #include <stddef.h>
@@ -681,6 +682,7 @@ float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen);
 int vocal_resing(Project *p);   /* rebuild every vocal sample from its recipe (prototype) */
 extern int vocal_feel;         /* E: 0 straight, 1 swung, 2 syncopated, 3 half-time */
 int vocal_rhythm(VocalSpec *v, int feel);   /* E: lyric rhythm, keeping the pitches */
+void vocal_dump(const VocalSpec *v, FILE *f);
 double vocal_bend_at(const VocalSpec *v, double beat);   /* the pitch curve: semitones; 0 with no points */
 /* Adds a sung line; if it can't be sung (no eSpeak NG), adds silence that keeps the recipe. */
 int sample_generate_vocal(Project *p, const VocalSpec *v, const char *name, char *err, size_t errlen);

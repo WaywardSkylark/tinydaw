@@ -368,35 +368,6 @@ static int phoneme_vowel(unsigned char c)
     return c && strchr("aeiouyAEIOUV03@&QWYR", c) != NULL;
 }
 
-static int stress_pattern(const char *pho, int *nsyll)
-{
-    int n = 0, primary = -1, pending = 0, in_vowel = 0;
-    for (const unsigned char *p = (const unsigned char *)pho; *p; p++) {
-        unsigned char c = *p;
-        if (c == '(') {                          /* (en), (fr): language fallback/voice markers */
-            while (*p && *p != ')') p++;
-            continue;
-        }
-        if (c == '\'') { pending = 1; continue; }     /* primary stress */
-        if (c == ',') continue;                       /* secondary stress: not the word's stress */
-        if (phoneme_vowel(c)) {
-            if (!in_vowel) {
-                if (pending && primary < 0) primary = n;
-                pending = 0;
-                n++;
-                in_vowel = 1;
-            }
-        } else if (c == ':' || c == '#' || c == '_' || (c >= '0' && c <= '9')) {
-            /* a length/variant suffix on the phoneme, or a tie between two letters */
-        } else {
-            in_vowel = 0;                        /* a consonant; a pending ' still belongs to the
-                                                  * next vowel (eSpeak writes h'api, not 'hapi) */
-        }
-    }
-    if (nsyll) *nsyll = n;
-    return primary;
-}
-
 #ifdef _WIN32
 static int run_espeak_phonemes(const char *voice, const char *text, char *out, size_t outlen)
 {
@@ -512,47 +483,64 @@ static int stress_line(const char *text, const char *voice, char *out, size_t ou
     return 0;
 }
 
-/* Fills stress[i]: 1 stressed, -1 unstressed, 0 can't tell (leave this fragment alone). */
+/* Fills stress[i]: 1 stressed, -1 unstressed, 0 can't tell.  Ask eSpeak about the WHOLE PHRASE,
+ * not each word alone: word-alone runs put a primary stress on every monosyllable ("up", "the"),
+ * while a real sentence marks only the beats ("f'0UldIN ,Vp D@ m'O@nIN p'eIp3").  Its syllable
+ * count must equal the fragment count; unhyphenated multi-syllable words are left neutral. */
+static int stress_marks(const char *pho, int *marks, int max, int *nsyll)
+{
+    int n = 0, count = 0, pending = 0, in_vowel = 0;
+    for (const unsigned char *p = (const unsigned char *)pho; *p; p++) {
+        unsigned char c = *p;
+        if (c == '(') { while (*p && *p != ')') p++; continue; }
+        if (c == '\'' || c == ',') { pending = 1; continue; }
+        if (phoneme_vowel(c)) {
+            if (!in_vowel) {
+                if (pending && count < max) marks[count] = n;
+                if (pending) count++;
+                pending = 0;
+                n++;
+                in_vowel = 1;
+            }
+        } else if (c == ':' || c == '#' || c == '_' || (c >= '0' && c <= '9')) {
+            /* modifier */
+        } else in_vowel = 0;
+    }
+    if (nsyll) *nsyll = n;
+    return count;
+}
+
 static void vocal_stress(const char syl[][40], const int *word_of, int n, const char *voice, signed char *stress)
 {
     memset(stress, 0, (size_t)n);
-    for (int i = 0; i < n;) {
-        int j = i;
-        while (j < n && word_of[j] == word_of[i]) j++;
-        char joined[256];
-        size_t k = 0;
-        int too_long = 0;
-        for (int q = i; q < j; q++) {
-            size_t len = strlen(syl[q]);
-            if (k + len >= sizeof joined) {
-                too_long = 1;
-                break;
-            }
-            memcpy(joined + k, syl[q], len);
-            k += len;
+    char phrase[512];
+    size_t k = 0;
+    for (int i = 0; i < n; i++) {
+        if (i && word_of[i] != word_of[i - 1]) {
+            if (k + 1 >= sizeof phrase) { return; }
+            phrase[k++] = ' ';
         }
-        joined[k] = 0;
-        char pho[512];
-        if (!too_long && k > 0 && stress_line(joined, voice, pho, sizeof pho) == 0) {
-            int nsyll = 0, primary = stress_pattern(pho, &nsyll);
-            if (primary >= 0) {
-                if (j - i == 1) {
-                    stress[i] = 1;           /* one fragment contains the stressed syllable */
-                } else if (nsyll == j - i && primary < j - i) {
-                    for (int q = 0; q < j - i; q++) stress[i + q] = q == primary ? 1 : -1;
-                }
-            }
-        }
-        i = j;
+        size_t len = strlen(syl[i]);
+        if (k + len >= sizeof phrase) return;
+        memcpy(phrase + k, syl[i], len);
+        k += len;
     }
+    phrase[k] = 0;
+    char pho[512];
+    if (k == 0 || stress_line(phrase, voice, pho, sizeof pho) != 0) return;
+    int marks[VOCAL_NOTES], nsyll = 0;
+    int nm = stress_marks(pho, marks, VOCAL_NOTES, &nsyll);
+    if (nsyll != n) return;
+    for (int q = 0; q < nm; q++)
+        if (marks[q] >= 0 && marks[q] < n) stress[marks[q]] = 1;
+    for (int q = 0; q < n; q++) if (!stress[q]) stress[q] = -1;
 }
 
-/* E: give the words a lyric rhythm while keeping every pitch in v->notes.  The caller has already
- * filled one note per syllable; this replaces only start/length, fits the old last end, and puts
- * primary stress on strong beats, pickups before it, breaths at punctuation and phrases on a bar or
- * half-bar.  It is deliberately a small set of feels rather than a full notation editor. */
 static int vocal_parse(const char *words, char syl[][40], int *rest_before, int *word_of, int max);
 
+/* E: a lyric rhythm on the grid.  Starts are 16ths (swung offbeats at 0.667), stressed syllables
+ * sit on a beat/half-beat, each punctuation-delimited line keeps its old start and span, and a line
+ * that does not fit is shortened in .5 -> .25 steps.  Nothing is continuously scaled. */
 int vocal_rhythm(VocalSpec *v, int feel)
 {
     char syl[VOCAL_NOTES][40];
@@ -561,70 +549,76 @@ int vocal_rhythm(VocalSpec *v, int feel)
     if (n <= 0 || v->nnotes <= 0) return 0;
     if (n > v->nnotes) n = v->nnotes;
     if (n > VOCAL_NOTES) n = VOCAL_NOTES;
-    /* Only the mechanical even-note generator should be re-set.  If the notes already have a
-     * hand-written/example rhythm (uneven starts), keep it: flattening a musical line is how E lost
-     * house-late-train's words. */
-    double step = v->step > 0 ? v->step : 0.5;
-    int regular = 0;
-    for (int q = 0; q < n - 1; q++)
-        if (fabs(v->notes[q].len - step * 0.95) < 0.03) regular++;
-    if (regular * 5 < (n - 1) * 3) return n;          /* already a written/example rhythm: keep it */
-    double old_end = 0;
-    for (int i = 0; i < v->nnotes; i++) old_end = fmax(old_end, v->notes[i].start + v->notes[i].len);
-    if (old_end <= 0) return n;
     char voice[32];
     if (v->style == VS_CLEAR) {
         const ClearSinger *cs = &CLEAR_SINGERS[v->singer >= 0 && v->singer < NCLEAR_SINGERS ? v->singer : 0];
         snprintf(voice, sizeof voice, "%s+%s", VOCAL_LANGS[v->lang >= 0 && v->lang < NVOCAL_LANGS ? v->lang : 0][1], cs->variant);
-    } else {
-        snprintf(voice, sizeof voice, "%s+%s", VOCAL_LANGS[v->lang >= 0 && v->lang < NVOCAL_LANGS ? v->lang : 0][1],
-                 v->high ? "f3" : "m3");
-    }
+    } else snprintf(voice, sizeof voice, "%s+%s", VOCAL_LANGS[v->lang >= 0 && v->lang < NVOCAL_LANGS ? v->lang : 0][1], v->high ? "f3" : "m3");
     signed char stress[VOCAL_NOTES];
     vocal_stress((const char (*)[40])syl, word_of, n, voice, stress);
     if (feel < 0 || feel > 3) feel = 0;
-    double bar = feel == 3 ? 4.0 : 2.0;          /* half-time phrases start on a bar */
-    double t = 0;
-    int i = 0, phrase = 0;
+    double starts[VOCAL_NOTES], lens[VOCAL_NOTES];
+    int i = 0;
     while (i < n) {
         int j = i;
-        while (j + 1 < n && rest[j + 1] == 0) j++;   /* rest[] is the gap BEFORE its syllable */
-        j++;
-        double start = i == 0 ? 0 : ceil((t + 0.01) / bar) * bar;   /* a bar or half-bar */
-
-        double local = start;
-        for (int q = i; q < j; q++) {
-            double dur;
-            if (q == j - 1) dur = feel == 3 ? 1.75 : 1.4;           /* the last before a breath is held */
-            else if (stress[q] > 0) dur = feel == 3 ? 1.25 : 0.9;
-            else dur = feel == 1 ? 0.34 : feel == 2 ? 0.3 : 0.42;
-            double min_dur = 0.40 * (v->bpm > 0 ? v->bpm : 120) / 60.0;   /* measured spoken syllables: 0.41-0.54 s */
-            if (dur < min_dur) dur = min_dur;
-            if (q > i && stress[q] > 0) {
-                double grid = feel == 2 ? 1.0 : 0.5;
-                local = ceil((local - 0.001) / grid) * grid;       /* the stressed vowel lands on a beat */
-            }
-            if (feel == 1 && q > i && q % 2) local += 0.04;          /* a gentle swung lilt */
-            if (feel == 2 && stress[q] > 0) local += 0.04;           /* a gentle syncopated push */
-            v->notes[q].start = local;
-            v->notes[q].len = dur * 0.92;
-            local += dur;
+        while (j + 1 < n && rest[j + 1] == 0) j++;
+        double L0 = v->notes[i].start, L1 = 0;
+        for (int q = i; q <= j; q++) L1 = fmax(L1, v->notes[q].start + v->notes[q].len);
+        double span = L1 - L0;
+        if (span < 0.25) span = 0.25;
+        double dur[VOCAL_NOTES];
+        for (int q = i; q <= j; q++)
+            dur[q] = stress[q] > 0 ? (feel == 3 ? 1.0 : 0.5) : (feel == 2 ? 0.25 : 0.5);
+        dur[j] = fmax(dur[j], 0.5);
+        double sum = 0;
+        for (int q = i; q <= j; q++) sum += dur[q];
+        while (sum > span + 1e-9) {                 /* discrete shortening, never scaling */
+            int k = -1;
+            for (int q = j; q >= i; q--) if (stress[q] <= 0 && dur[q] > 0.25 + 1e-9) { k = q; break; }
+            if (k < 0) for (int q = j; q >= i; q--) if (stress[q] > 0 && dur[q] > 0.25 + 1e-9) { k = q; break; }
+            if (k < 0) break;
+            sum -= dur[k] - 0.25;
+            dur[k] = 0.25;
         }
-        t = local;
-        if (j < n) t += rest[j] >= 2 ? 1.0 : 0.5;                   /* a breath, not a new phrase */
-        i = j;
-        phrase++;
+        double t = L0;
+        for (int q = i; q <= j; q++) {
+            if (q > i) t += dur[q - 1];
+            t = ceil((t - 1e-9) / 0.25) * 0.25;
+            if (stress[q] > 0) t = ceil((t - 1e-9) / 0.5) * 0.5;
+            if (feel == 1 && stress[q] <= 0 && q > i) {
+                double beat = floor(t + 1e-9);
+                if (fabs(t - (beat + 0.5)) < 1e-9) t = beat + 0.667;
+            }
+            starts[q] = t;
+            lens[q] = dur[q];
+        }
+        for (int q = i; q <= j; q++) {
+            double cap = (q < j ? starts[q + 1] : L1);
+            if (starts[q] + lens[q] > cap + 1e-9) lens[q] = fmax(0.25, cap - starts[q]);
+        }
+        i = j + 1;
     }
-    (void)phrase;
-    double new_end = 0;
-    for (int q = 0; q < n; q++) new_end = fmax(new_end, v->notes[q].start + v->notes[q].len);
-    if (new_end > old_end && new_end > 0) {      /* must still fit the original clip/sample length */
-        double k = old_end / new_end;
-        for (int q = 0; q < n; q++) { v->notes[q].start *= k; v->notes[q].len *= k; }
-    } else if (new_end < old_end && n > 0) {
-        v->notes[n - 1].len += old_end - (v->notes[n - 1].start + v->notes[n - 1].len);
-    }
+    for (int q = 0; q < n; q++) { v->notes[q].start = starts[q]; v->notes[q].len = lens[q]; }
     return n;
+}
+
+void vocal_dump(const VocalSpec *v, FILE *f)
+{
+    char syl[VOCAL_NOTES][40];
+    int rest[VOCAL_NOTES], word_of[VOCAL_NOTES];
+    int n = vocal_parse(v->words, syl, rest, word_of, VOCAL_NOTES);
+    if (n > v->nnotes) n = v->nnotes;
+    if (n > VOCAL_NOTES) n = VOCAL_NOTES;
+    char voice[32];
+    if (v->style == VS_CLEAR) {
+        const ClearSinger *cs = &CLEAR_SINGERS[v->singer >= 0 && v->singer < NCLEAR_SINGERS ? v->singer : 0];
+        snprintf(voice, sizeof voice, "%s+%s", VOCAL_LANGS[v->lang >= 0 && v->lang < NVOCAL_LANGS ? v->lang : 0][1], cs->variant);
+    } else snprintf(voice, sizeof voice, "%s+%s", VOCAL_LANGS[v->lang >= 0 && v->lang < NVOCAL_LANGS ? v->lang : 0][1], v->high ? "f3" : "m3");
+    signed char stress[VOCAL_NOTES];
+    vocal_stress((const char (*)[40])syl, word_of, n, voice, stress);
+    for (int q = 0; q < n; q++)
+        fprintf(f, "%2d %-16s stress=%2d start=%7.3f len=%6.3f pitch=%d\n", q + 1, syl[q], stress[q],
+                v->notes[q].start, v->notes[q].len, v->notes[q].note);
 }
 
 /* ---------------------------------------------------------------- words into syllables */
@@ -1213,7 +1207,7 @@ float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
     /* A and B are off for Clear: A's consonant pre-roll doubles/overlaps the previous Clear
      * syllable, and even B's level shifts cost the Clear words in listening tests.  E still
      * generates their rhythm; D's same-word crossfade is safe. */
-    int proto = clear ? (vocal_proto & ~(VOCAL_A | VOCAL_B)) : vocal_proto;
+    int proto = clear ? (vocal_proto & ~(VOCAL_A | VOCAL_B | VOCAL_D)) : vocal_proto;
     const ClearSinger *cs = &CLEAR_SINGERS[v->singer >= 0 && v->singer < NCLEAR_SINGERS ? v->singer : 0];
     if (clear) snprintf(voice, sizeof voice, "%s+%s", VOCAL_LANGS[lang][1], cs->variant);
     else snprintf(voice, sizeof voice, "%s+%s", VOCAL_LANGS[lang][1], v->high ? "f3" : "m3");
@@ -1244,7 +1238,7 @@ float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
         double gain = stress[i] > 0 ? 1.08 : stress[i] < 0 ? 0.95 : 1.0;   /* B: a subtle stress */
         double vscale = 1.0;                                             /* B: level only; vowel retime hurt words */
         int join_prev = 0, join_next = 0;
-        if (vocal_proto & VOCAL_D) {             /* D: legato only inside one word */
+        if (proto & VOCAL_D) {                   /* D: legato only inside one word */
             join_prev = i > 0 && word_of[i] == word_of[i - 1] &&
                         fabs(v->notes[i - 1].start + v->notes[i - 1].len - nt->start) < 0.01;
             join_next = i + 1 < n && word_of[i + 1] == word_of[i] &&

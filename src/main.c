@@ -54,7 +54,7 @@ int main(int argc, char **argv)
     const char *export_path = NULL, *shot = NULL, *save_path = NULL;
     int demo = 0, test = 0, format_given = 0, crashed_last = 0, hung_last = 0;
     const char *beat_arg = NULL;
-    int has_parts = 0, want_scenes = 0, resing = 0;
+    int has_parts = 0, want_scenes = 0, resing = 0, vdump = 0;
     project_init(&P);
     export_defaults(&EXO);
     {                                           /* plugins are scanned by this program, one file a process */
@@ -91,7 +91,8 @@ int main(int argc, char **argv)
         "    --rate HZ            export sample rate (default: project rate)\n"
         "    --quality Q          lossy quality 0..1\n"
         "    --mono --stems --loop --normalize --no-dither\n"
-        "  --resing              rebuild the vocal samples (with --vocal-proto A,B,C,D)\n";
+        "  --resing              rebuild the vocal samples (with --vocal-proto A,B,C,D)\n"
+        "  --vocal-dump          print each vocal sample's syllables/notes after rhythm and exit\n";
     /* options that take a value */
     double stress_seconds = 0;
     const char *null_dir = NULL, *ref_dir = NULL;                /* --null-tests DIR: renders to compare (a dev tool) */                  /* --stress-plugins: a timed session with real plugins (a dev tool) */
@@ -115,6 +116,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--part") || !strcmp(a, "--fills")) has_parts = 1;
         else if (!strcmp(a, "--scenes")) want_scenes = 1;
         else if (!strcmp(a, "--resing")) resing = 1;
+        else if (!strcmp(a, "--vocal-dump")) vdump = 1;
         else if (!strcmp(a, "--vocal-feel")) vocal_feel = atoi(v);
         else if (!strcmp(a, "--vocal-proto")) {
             vocal_proto = 0;
@@ -190,6 +192,16 @@ int main(int argc, char **argv)
             }
             loaded = 1;
         }
+    }
+    if (vdump) {
+        for (int q = 0; q < P.nsamples; q++) {
+            Sample *smp = &P.samples[q];
+            if (!smp->vocal) continue;
+            if (vocal_proto & VOCAL_E) vocal_rhythm(&smp->voc, vocal_feel);
+            printf("VOCAL %s  style=%d feel=%d words=%s\n", smp->name, smp->voc.style, vocal_feel, smp->voc.words);
+            vocal_dump(&smp->voc, stdout);
+        }
+        return 0;
     }
     if (resing) vocal_resing(&P);
     if (demo) make_demo();

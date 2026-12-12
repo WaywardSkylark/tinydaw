@@ -57,6 +57,15 @@ static int test_setenv(const char *k, const char *v)
 
 /* Tests write temporary files: TMPDIR on Unix, TEMP on Windows, and a relative folder as a last
  * resort (a Windows test PC has no /tmp). */
+/* Plugin state is bytes with a length, not a C string: search it without reading past its end. */
+static int __attribute__((unused)) state_has(const PlugRef *r, const char *s)   /* its test is Linux-only */
+{
+    size_t k = strlen(s);
+    for (size_t i = 0; r->state && i + k <= r->nstate; i++)
+        if (!memcmp(r->state + i, s, k)) return 1;
+    return 0;
+}
+
 static const char *test_tmp(void)
 {
 #ifdef _WIN32
@@ -1646,9 +1655,9 @@ int selftest(void)
         for (int k = THEME_XP; k < THEME_COUNT; k++) {     /* each shaped theme draws a whole frame */
             theme_apply(k);
             frame();
-            shaped_ok &= ST.shaped && theme_kind == k && (theme_light == (k != THEME_BLENDER));
+            shaped_ok &= ST.shaped && theme_kind == k && (theme_light == (k != THEME_BLENDER && k != THEME_HIFI));
         }
-        check(shaped_ok, "the shaped themes (Windows XP to Classic) each draw a frame in their own style");
+        check(shaped_ok, "the shaped themes (Windows XP to Hi-fi) each draw a frame in their own style");
         theme_apply(0);
         check(!ST.shaped && BG.r == bg_dark.r, "and switching back leaves no trace of them");
         open_panel(RI_SOUNDS);
@@ -8256,16 +8265,14 @@ int selftest(void)
                 plug_set_ui(wp, 0, -6.0);           /* ...then the gain moves while that request is in flight */
                 frame();
                 plugins_capture_wait(2000);         /* explicit Save must wait for its own, newer request */
-                int fresh = wr >= 0 && P.plugs[wr].state && strstr((char *)P.plugs[wr].state, "-6") &&
-                            !strstr((char *)P.plugs[wr].state, "gain 3");
+                int fresh = wr >= 0 && state_has(&P.plugs[wr], "-6") && !state_has(&P.plugs[wr], "gain 3");
                 char ep[1100], em[200];
                 const char *ed2 = test_tmp();
                 snprintf(ep, sizeof ep, "%s/tinydaw-explicit-save-%u.tdaw", ed2, (unsigned)SDL_GetTicks());
                 Project *EU = malloc(sizeof *EU);
                 int esaved = fresh && project_save(&P, ep, em, sizeof em) == 0;
                 int eloaded = esaved && EU && project_load(EU, ep, em, sizeof em) == 0;
-                int ekept = eloaded && EU->plugs[0].state && strstr((char *)EU->plugs[0].state, "-6") &&
-                            !strstr((char *)EU->plugs[0].state, "gain 3");
+                int ekept = eloaded && state_has(&EU->plugs[0], "-6") && !state_has(&EU->plugs[0], "gain 3");
                 check(ekept, "an explicit Save's fresh protected state survives reopen");
                 printf("  (protected explicit Save: %.*s)\n", wr >= 0 ? (int)P.plugs[wr].nstate : 0,
                        wr >= 0 && P.plugs[wr].state ? (char *)P.plugs[wr].state : "");

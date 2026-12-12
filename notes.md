@@ -41,6 +41,13 @@ way they are.
   Clips tab; the pads guard checks the selected pad's number/name heading; the Synth guard checks
   the four menu rows and that `One note` renders into the library. Manual updated.
 
+### 2026-12-11: Hi-fi theme
+
+- **Hi-fi** is the tenth look and the second styled dark one: an 80s hi-fi faceplate in charcoal, amber
+  for "on" and the accent, near-black fields like display windows, brushed-metal bars. Our own design.
+- The Look page lays the ten themes out in two columns, or five when the pane is 620 px or wider, so
+  every row is full at any width.
+
 ### 2026-12-10: three themes
 
 - **Y2K** replaces Y2K Cyber (same slot, so a saved choice carries over): the 1997-2004 look is icy

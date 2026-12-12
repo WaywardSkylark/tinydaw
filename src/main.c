@@ -365,7 +365,7 @@ int main(int argc, char **argv)
             layout();
         }
         if (getenv("TINYDAW_SHOT_MENU")) menu_open = 1;
-        if (getenv("TINYDAW_SHOT_LIGHT")) theme_apply(atoi(getenv("TINYDAW_SHOT_LIGHT")));   /* 1 light, 3-5 the others */
+        if (getenv("TINYDAW_SHOT_LIGHT")) theme_apply(atoi(getenv("TINYDAW_SHOT_LIGHT")));   /* 1 light, 3-9 the others */
         if (getenv("TINYDAW_SHOT_AUTO")) {       /* a volume swell on track 1, a filter sweep on track 4 */
             long bar = 4 * beat_frames();
             auto_add(0, AUTO_VOLUME, 0, 0.1f);

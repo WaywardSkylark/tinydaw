@@ -1952,8 +1952,8 @@ int settings_content(int x, int y, int w)
     switch (settings_sub) {
     case 0: {
         if (section_begin(x, &y, w, "THEME")) {
-        static const char *const T[THEME_COUNT] = {"Dark", "Light", "System", "Windows XP", "Frutiger Aero", "Blender", "Y2K", "Technozen", "Classic"};
-        int cols = w < 360 ? 2 : 3;
+        static const char *const T[THEME_COUNT] = {"Dark", "Light", "System", "Windows XP", "Frutiger Aero", "Blender", "Y2K", "Technozen", "Classic", "Hi-fi"};
+        int cols = w >= 620 ? 5 : 2;              /* ten themes: full rows at any width */
         int tw = (w - (cols - 1) * 4) / cols;
         for (int i = 0; i < THEME_COUNT; i++) {
             settings_theme_r[i] = (SDL_Rect){x + (i % cols) * (tw + 4), y + (i / cols) * 36, tw, 30};
@@ -1972,7 +1972,8 @@ int settings_content(int x, int y, int w)
             "Frutiger Aero: glossy glass, sky and aqua, bubbles.", "Blender: rounded grey widgets, blue and orange.",
             "Y2K: icy blue and silver, chrome bars, gel buttons, lime for on.",
             "Technozen: white and warm grey, matcha green for on, pale wood bars.",
-            "Classic: grey 3D buttons, white fields, a navy title bar."};
+            "Classic: grey 3D buttons, white fields, a navy title bar.",
+            "Hi-fi: a dark charcoal faceplate, amber lights for on, brushed-metal bars."};
         y = wrapped(x, y, w, ABOUT[theme_choice], DIM) + 8;
         section_end(&y);
         }

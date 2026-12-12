@@ -1767,7 +1767,7 @@ static int add_world_line(const Spoken *whole, const VocalSpec *v, long total, f
 }
 
 #define NATURAL_FORMANT 1.20
-#define NATURAL_PIPER_FORMANT 1.00    /* eSpeak f3's formants sit low against the sung pitch; 1.2 tested */
+#define NATURAL_PIPER_FORMANT 1.10    /* eSpeak f3's formants sit low against the sung pitch; 1.2 tested */
 
 /* Stretch each frame's spectral envelope/aperiodicity along frequency: new[k] = old[k/fw]. */
 static void natural_formant(double *sp, double *ap, int frames, int bins, double fw)

@@ -1375,8 +1375,6 @@ int sv_make_notes(void)
         SV.notes[SV.nnotes++] = (VocalNote){key_note(SV.first, deg), t, len * 0.95};
         t += len;
     }
-    if (vocal_proto & VOCAL_E) vocal_rhythm(&SV, vocal_feel);
-    vocal_tune(&SV, &P);
     return n;
 }
 
@@ -1678,12 +1676,7 @@ int singer(int x, int y, int w)
         text_clip((SDL_Rect){x, y, w, font_h + 2}, x, y, buf, TEXT);
         y += font_h + 6;
     }
-    if (button((SDL_Rect){x, y, w, 26}, (vocal_proto & VOCAL_W) ? "Whole-line speech: on"
-                                                                    : "Whole-line speech: off", (vocal_proto & VOCAL_W) != 0)) {
-        if (vocal_proto & VOCAL_W) vocal_proto &= ~VOCAL_W;
-        else vocal_proto |= VOCAL_W;
-    }
-    y += 30;
+    y += font_h + 6;
     y = wrapped(x, y, w, "Each word gets a note. Split longer words with - to give each part its own: "
                          "hap-py birth-day. Commas and full stops leave a short gap.", DIM) + 8;
     section_end(&y);
@@ -1731,21 +1724,6 @@ int singer(int x, int y, int w)
             for (int i = 0; i < 3; i++)
                 if (button((SDL_Rect){x + hw + 8 + i * (sw + 4), y, sw, 26}, SPEED[i], SV.step == STEPS[i])) SV.step = STEPS[i];
             y += 32;
-        }
-        {
-            static const char *const FEEL[] = {"Even", "Straight", "Swung", "Sync", "Half-time"};
-            int fw = (w - 4 * 4) / 5;
-            text(x, y, "Word rhythm", DIM);
-            y += font_h + 4;
-            for (int i = 0; i < 5; i++) {
-                SDL_Rect r = {x + i * (fw + 4), y, fw, 26};
-                int on = i == 0 ? !(vocal_proto & VOCAL_E) : ((vocal_proto & VOCAL_E) && vocal_feel == i - 1);
-                if (button(r, FEEL[i], on)) {
-                    if (i == 0) vocal_proto &= ~VOCAL_E;
-                    else { vocal_proto |= VOCAL_E; vocal_feel = i - 1; }
-                }
-            }
-            y += 34;
         }
         snprintf(buf, sizeof buf, "In %s %s: change the key in Theory > Keys", pitch_name(th_root, key_uses_flats(th_root, th_scale)),
                  SCALES[th_scale].name);

@@ -676,24 +676,11 @@ int speech_available(char *where, size_t n);            /* 1 when eSpeak NG can 
 extern char piper_program[900], piper_voice[900];
 int piper_status(char *why, size_t n);                  /* 0 unset, 1 ready, -1 set but not usable */
 const char *piper_last_note(void);                      /* why the last Natural line used eSpeak, or "" */
-extern int vocal_proto;   /* prototype switches: A v1, B v2, C v4, D v8, E 16, S 32, W 64, X 128 */
-#define VOCAL_A 1
-#define VOCAL_B 2
-#define VOCAL_C 4
-#define VOCAL_D 8
-#define VOCAL_E 16
-#define VOCAL_S 32
-#define VOCAL_W 64
-#define VOCAL_T 256
-#define VOCAL_WORLD 128     /* Clear: the whole line through one WORLD analysis/resynthesis */
 int vocal_syllables(const char *words, char syl[][40], int *rest_before, int max);
 float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen);
-int vocal_resing(Project *p);   /* rebuild every vocal sample from its recipe (prototype) */
-extern int vocal_feel;
+int vocal_resing(Project *p);   /* rebuild every vocal sample from its recipe */
 extern int vocal_natural_min_frames;         /* Natural: shortest syllable in WORLD frames */
-int vocal_rhythm(VocalSpec *v, int feel);   /* E: lyric rhythm, keeping the pitches */
 void vocal_dump(const VocalSpec *v, FILE *f);
-int vocal_tune(VocalSpec *v, const Project *p);
 double vocal_bend_at(const VocalSpec *v, double beat);   /* the pitch curve: semitones; 0 with no points */
 /* Adds a sung line; if it can't be sung (no eSpeak NG), adds silence that keeps the recipe. */
 int sample_generate_vocal(Project *p, const VocalSpec *v, const char *name, char *err, size_t errlen);

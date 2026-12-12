@@ -317,8 +317,9 @@ Generator sounds are saved as recipes, like everything else that tinydaw makes.
    **From a note clip**: write a melody in the piano roll, select its clip, and the words are sung
    on its notes, one word per note.
 3. **Pick a voice.** **Clear** is a singer: pick Aria (high, bright), Lumi (high, soft), Kai
-   (low, warm) or Ren (low, plain). **Robot**, **Talkbox**, **Choir** and **Whisper** are
-   vocoder voices, low or high. Then one of 12 languages and how much vibrato.
+   (low, warm) or Ren (low, plain). **Natural** sings whole words through WORLD with eSpeak NG;
+   it is the clearest voice but slower to rebuild. **Robot**, **Talkbox**, **Choir** and **Whisper**
+   are vocoder voices, low or high. Then one of 12 languages and how much vibrato.
 4. **Shape the pitch** (optional): the line's notes are drawn with the pitch as it will be sung
    over them. Draw on it to bend notes (Shift: whole semitones), right-click to rub a bend out, or
    start from **Scoops** (up into each note), **Slides** (gliding note to note) or **Fall-offs**
@@ -329,6 +330,11 @@ Generator sounds are saved as recipes, like everything else that tinydaw makes.
 The words are spoken by [eSpeak NG](https://github.com/espeak-ng/espeak-ng), a free speech
 program: the Windows download includes it, and on Linux it's the `espeak-ng` package. Sung lines are
 saved as words, notes and pitch curve, so they stay in a project (silent) where eSpeak NG is missing.
+
+**Natural** can optionally use a Piper program you installed yourself. In the Singer, under
+**Piper (optional)**, set the path to the `piper` program and to a Piper voice `.onnx` file. Those
+paths are stored in tinydaw's settings, not in the song. Piper and voices are **not** included and
+tinydaw never downloads them; leave both empty to use eSpeak NG.
 
 For your own sounds, use the **Library** search. **Build a tone** builds a plain tone instead: choose sine, square, saw, triangle, noise, kick,
 snare or hat. Then set the note, length, volume and envelope (attack, release), and the tuning (A4,

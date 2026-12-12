@@ -564,6 +564,19 @@ int vocal_rhythm(VocalSpec *v, int feel)
         while (j + 1 < n && rest[j + 1] == 0) j++;
         double L0 = v->notes[i].start, L1 = 0;
         for (int q = i; q <= j; q++) L1 = fmax(L1, v->notes[q].start + v->notes[q].len);
+        /* If this line is already the "correct even eighths" setting (Fold-ing up the ...), leave
+         * it alone rather than moving the last two syllables. */
+        int even_line = j > i;
+        for (int q = i; q < j; q++) {
+            double d = v->notes[q + 1].start - v->notes[q].start;
+            if (fabs(d - 0.5) > 1e-6 && fabs(d - 1.0) > 1e-6) even_line = 0;
+            if (q < j - 1 && fabs(v->notes[q].len - 0.475) > 1e-3 && fabs(v->notes[q].len - 0.95) > 1e-3) even_line = 0;
+        }
+        if (even_line) {
+            for (int q = i; q <= j; q++) { starts[q] = v->notes[q].start; lens[q] = v->notes[q].len; }
+            i = j + 1;
+            continue;
+        }
         double span = L1 - L0;
         if (span < 0.25) span = 0.25;
         double dur[VOCAL_NOTES];
@@ -596,6 +609,7 @@ int vocal_rhythm(VocalSpec *v, int feel)
             double cap = (q < j ? starts[q + 1] : L1);
             if (starts[q] + lens[q] > cap + 1e-9) lens[q] = fmax(0.25, cap - starts[q]);
         }
+        if (L1 > starts[j] + lens[j] + 1e-9) lens[j] = L1 - starts[j];   /* keep the old span */
         i = j + 1;
     }
     for (int q = 0; q < n; q++) { v->notes[q].start = starts[q]; v->notes[q].len = lens[q]; }

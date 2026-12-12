@@ -40,6 +40,7 @@ extern char **environ;
  * word-fragment boundary, so a whole word's audio cannot be cut across its hyphen/space fragments
  * without guessing.  Listening to it would be a different feature, not a safe one. */
 int vocal_proto;
+int vocal_feel;
 
 const char *const VOCAL_STYLES[VS_STYLES] = {"Robot", "Talkbox", "Choir", "Whisper", "Clear"};
 const ClearSinger CLEAR_SINGERS[] = {
@@ -544,6 +545,76 @@ static void vocal_stress(const char syl[][40], const int *word_of, int n, const 
         }
         i = j;
     }
+}
+
+/* E: give the words a lyric rhythm while keeping every pitch in v->notes.  The caller has already
+ * filled one note per syllable; this replaces only start/length, fits the old last end, and puts
+ * primary stress on strong beats, pickups before it, breaths at punctuation and phrases on a bar or
+ * half-bar.  It is deliberately a small set of feels rather than a full notation editor. */
+static int vocal_parse(const char *words, char syl[][40], int *rest_before, int *word_of, int max);
+
+int vocal_rhythm(VocalSpec *v, int feel)
+{
+    char syl[VOCAL_NOTES][40];
+    int rest[VOCAL_NOTES], word_of[VOCAL_NOTES];
+    int n = vocal_parse(v->words, syl, rest, word_of, VOCAL_NOTES);
+    if (n <= 0 || v->nnotes <= 0) return 0;
+    if (n > v->nnotes) n = v->nnotes;
+    if (n > VOCAL_NOTES) n = VOCAL_NOTES;
+    double old_end = 0;
+    for (int i = 0; i < v->nnotes; i++) old_end = fmax(old_end, v->notes[i].start + v->notes[i].len);
+    if (old_end <= 0) return n;
+    char voice[32];
+    if (v->style == VS_CLEAR) {
+        const ClearSinger *cs = &CLEAR_SINGERS[v->singer >= 0 && v->singer < NCLEAR_SINGERS ? v->singer : 0];
+        snprintf(voice, sizeof voice, "%s+%s", VOCAL_LANGS[v->lang >= 0 && v->lang < NVOCAL_LANGS ? v->lang : 0][1], cs->variant);
+    } else {
+        snprintf(voice, sizeof voice, "%s+%s", VOCAL_LANGS[v->lang >= 0 && v->lang < NVOCAL_LANGS ? v->lang : 0][1],
+                 v->high ? "f3" : "m3");
+    }
+    signed char stress[VOCAL_NOTES];
+    vocal_stress((const char (*)[40])syl, word_of, n, voice, stress);
+    if (feel < 0 || feel > 3) feel = 0;
+    double bar = feel == 3 ? 4.0 : 2.0;          /* half-time phrases start on a bar */
+    double t = 0;
+    int i = 0, phrase = 0;
+    while (i < n) {
+        int j = i;
+        while (j + 1 < n && rest[j + 1] == 0) j++;   /* rest[] is the gap BEFORE its syllable */
+        j++;
+        double start = i == 0 ? 0 : ceil((t + 0.01) / bar) * bar;   /* a bar or half-bar */
+        if (feel == 2) start = ceil((t + 0.01) * 2) / 2;            /* syncopation may start on the offbeat */
+        double local = start;
+        for (int q = i; q < j; q++) {
+            double dur;
+            if (q == j - 1) dur = feel == 3 ? 1.5 : 1.0;            /* the last before a breath is held */
+            else if (stress[q] > 0) dur = feel == 3 ? 1.25 : 0.9;
+            else dur = feel == 1 ? 0.34 : feel == 2 ? 0.3 : 0.42;
+            if (q > i && stress[q] > 0) {
+                double grid = feel == 2 ? 1.0 : 0.5;
+                local = ceil((local - 0.001) / grid) * grid;       /* the stressed vowel lands on a beat */
+            }
+            if (feel == 1 && q > i && q % 2) local += 0.08;          /* swung offbeat */
+            if (feel == 2 && stress[q] > 0) local += 0.25;           /* syncopated push */
+            v->notes[q].start = local;
+            v->notes[q].len = dur * 0.92;
+            local += dur;
+        }
+        t = local;
+        if (j < n) t += rest[j] >= 2 ? 1.0 : 0.5;                   /* a breath, not a new phrase */
+        i = j;
+        phrase++;
+    }
+    (void)phrase;
+    double new_end = 0;
+    for (int q = 0; q < n; q++) new_end = fmax(new_end, v->notes[q].start + v->notes[q].len);
+    if (new_end > old_end && new_end > 0) {      /* must still fit the original clip/sample length */
+        double k = old_end / new_end;
+        for (int q = 0; q < n; q++) { v->notes[q].start *= k; v->notes[q].len *= k; }
+    } else if (new_end < old_end && n > 0) {
+        v->notes[n - 1].len += old_end - (v->notes[n - 1].start + v->notes[n - 1].len);
+    }
+    return n;
 }
 
 /* ---------------------------------------------------------------- words into syllables */
@@ -1206,6 +1277,7 @@ int vocal_resing(Project *p)
         if (!s->vocal) continue;
         char err[200] = "";
         long n = 0;
+        if (vocal_proto & VOCAL_E) vocal_rhythm(&s->voc, vocal_feel);
         float *d = render_vocal(&s->voc, &n, err, sizeof err);
         if (!d) continue;
         free(s->data);

@@ -1525,11 +1525,11 @@ static void nnucleus(const double *f0, const double *e, int n, int *a, int *b)
     for (int i = 0; i < n; i++) mx = fmax(mx, e[i]);
     int p = -1;
     for (int i = 0; i < n; i++)
-        if (f0[i] > 0 && e[i] > mx * 0.55 && (p < 0 || e[i] > e[p])) p = i;
+        if (f0[i] > 0 && e[i] > mx * 0.5 && (p < 0 || e[i] > e[p])) p = i;
     if (p < 0) { *a = n / 3; *b = fmax(*a + 1, 2 * n / 3); return; }
     *a = *b = p;
-    while (*a > 0 && f0[*a - 1] > 0 && e[*a - 1] > mx * 0.55) (*a)--;
-    while (*b < n && f0[*b] > 0 && e[*b] > mx * 0.55) (*b)++;
+    while (*a > 0 && f0[*a - 1] > 0 && e[*a - 1] > mx * 0.5) (*a)--;
+    while (*b < n && f0[*b] > 0 && e[*b] > mx * 0.5) (*b)++;
 }
 
 static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t errlen)
@@ -1559,7 +1559,7 @@ static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t
             if (wl + l + 1 >= sizeof word) break;
             memcpy(word + wl, syl[q], l); wl += l; word[wl] = 0;
         }
-        const Spoken *sp = speak_at(word, voice, -1, 130, 0.0, 0, 1, err, errlen);
+        const Spoken *sp = speak_at(word, voice, -1, 130, 0.0, 1, 0, err, errlen);
         if (!sp) { for (int q = 0; q < ns; q++) if (segs[q].own) world_frames_free(&segs[q].base); return NULL; }
         WorldFrames w;
         memset(&w, 0, sizeof w);
@@ -1616,7 +1616,6 @@ static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t
         i += count;
     }
     int rate = segs[0].view.rate, bins = segs[0].view.bins, fft = segs[0].view.fft_size;
-    fprintf(stderr, "NAT segs=%d words=%d rate=%d bins=%d fft=%d\n", ns, n, rate, bins, fft);
     double end = 0;
     for (int q = 0; q < n; q++) end = fmax(end, v->notes[q].start + v->notes[q].len);
     long total = (long)ceil((end * spb + 0.25) * 1000.0 / 5.0);
@@ -1688,14 +1687,13 @@ static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t
     long want = (long)((end * spb + 0.25) * SR);
     float *out = calloc((size_t)want * 2, sizeof *out);
     if (!out) { free(mono); return NULL; }
-    long copy = got < want ? got : want;
     double step = (double)rate / SR;
-    for (long i = 0; i < copy; i++) {
+    for (long i = 0; i < want; i++) {
         double pos = i * step;
         long k = (long)pos;
         double fr = pos - k;
         double v;
-        if (k + 2 >= got) v = k < got ? mono[k] : 0;
+        if (k < 1 || k + 2 >= got) v = (k >= 0 && k < got) ? mono[k] : 0;
         else v = mono[k] + 0.5 * fr * (mono[k + 1] - mono[k - 1] +
                  fr * (2 * mono[k - 1] - 5 * mono[k] + 4 * mono[k + 1] - mono[k + 2]));
         out[2 * i] = out[2 * i + 1] = (float)v;
@@ -1711,7 +1709,7 @@ static float *natural_render(const VocalSpec *v, long *frames, char *err, size_t
 /* Whole-word Natural: one WORLD pass per spoken word, placed from its first note's start to its
  * last note's end, with the note pitch track.  Keeps a word's consonants together and its onset
  * at the note, with no splitting. */
-static float *natural_words(const VocalSpec *v, long *frames, char *err, size_t errlen)
+static __attribute__((unused)) float *natural_words(const VocalSpec *v, long *frames, char *err, size_t errlen)
 {
     char syl[VOCAL_NOTES][40];
     int rest[VOCAL_NOTES], word_of[VOCAL_NOTES];
@@ -1738,7 +1736,7 @@ static float *natural_words(const VocalSpec *v, long *frames, char *err, size_t 
             memcpy(word + wl, syl[q], l); wl += l; word[wl] = 0;
         }
         (void)count;
-        const Spoken *s = speak_at(word, voice, -1, 130, 0.02, 0, 1, err, errlen);
+        const Spoken *s = speak_at(word, voice, -1, 130, 0.02, 1, 0, err, errlen);
         if (!s) continue;
         double on = v->notes[i].start, off = v->notes[j].start + v->notes[j].len;
         long oframes = (long)lround((off - on) * spb * 1000.0 / 5.0);
@@ -1782,8 +1780,8 @@ float *render_vocal(const VocalSpec *v, long *frames, char *err, size_t errlen)
     }
     if (n > v->nnotes) n = v->nnotes;
     if (v->style == VS_NATURAL) {
-        if (getenv("TINYDAW_NATWORD")) return natural_render(v, frames, err, errlen);
-        if (getenv("TINYDAW_NATWHOLEWORD")) { float *nw = natural_words(v, frames, err, errlen); if (nw) return nw; }
+        float *nword = natural_render(v, frames, err, errlen);
+        if (nword) return nword;
         int lang0 = v->lang >= 0 && v->lang < NVOCAL_LANGS ? v->lang : 0;
         char nvoice[32], phrase[1024];
         snprintf(nvoice, sizeof nvoice, "%s+f3", VOCAL_LANGS[lang0][1]);

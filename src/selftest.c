@@ -3726,6 +3726,33 @@ int selftest(void)
             g_rate = saved_rate;
         }
 
+        {   /* Natural must not truncate: the old resampler wrote only 46% of the output. */
+            int saved_rate = (int)g_rate;
+            g_rate = 48000;
+            VocalSpec nat;
+            memset(&nat, 0, sizeof nat);
+            nat.style = VS_NATURAL;
+            nat.bpm = 120;
+            nat.volume = 0.8;
+            snprintf(nat.words, sizeof nat.words, "hel-lo world");
+            nat.nnotes = 3;
+            nat.notes[0] = (VocalNote){72, 0.5, 0.5};
+            nat.notes[1] = (VocalNote){74, 1.0, 0.5};
+            nat.notes[2] = (VocalNote){76, 2.0, 1.0};
+            long nn = 0;
+            float *nd = render_vocal(&nat, &nn, err, sizeof err);
+            double tail = 0, peak = 0;
+            for (long i = 0; nd && i < nn; i++) {
+                double e = fabs(nd[2 * i]);
+                peak = fmax(peak, e);
+                if (i > nn * 8 / 10 && i < nn * 9 / 10) tail = fmax(tail, e);
+            }
+            check(nd && nn > 0 && peak > 0.01 && tail > peak * 0.02,
+                  "a Natural vocal has sound in its last note");
+            free(nd);
+            g_rate = saved_rate;
+        }
+
         Project *T = malloc(sizeof *T);
         project_init(T);
         v.style = VS_CHOIR;

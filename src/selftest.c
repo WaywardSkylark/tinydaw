@@ -3523,8 +3523,7 @@ int selftest(void)
                 rh.nnotes = 6;
                 for (int q = 0; q < 6; q++) rh.notes[q] = (VocalNote){60 + q, q * 0.5, 0.45};
                 double old_end = 5 * 0.5 + 0.45;
-                double starts[5] = {0, rh.notes[1].start, rh.notes[2].start, rh.notes[3].start, rh.notes[4].start};
-                int grid = 1;
+                                int grid = 1;
                 for (int f = 0; f < 4; f++) {
                     VocalSpec q = rh;
                     vocal_rhythm(&q, f);

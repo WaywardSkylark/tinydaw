@@ -173,8 +173,8 @@ downloads are not bundled and tinydaw never fetches them. WORLD is vendored unde
 - **Part 3, review repairs.** The plain 0.12 leftovers were repaired: `Open console window`, a
   `SOUNDS` heading with its drag hint as a tooltip, two-line `Computer keyboard` input row, wrapping
   key descriptions, a shortened GitHub URL, the `Export` menu label, a shorter piano-roll status,
-  and a 32 px Pads tile minimum so all 16 pads fit the default 1280x720 dock. `nav2-report.md` lists
-  every nav-review finding as fixed in 0.12, fixed now, or left for a user design decision.
+  and a 32 px Pads tile minimum so all 16 pads fit the default 1280x720 dock. Every finding of
+  the navigation review is fixed, or left open as a design question.
 
 ### 2026-12-08: Synth modulation (0.13 phase 1)
 
@@ -386,7 +386,7 @@ downloads are not bundled and tinydaw never fetches them. WORLD is vendored unde
 
 ### 2026-12-06: The Generator's synth becomes a live instrument
 
-Asked for: a proper traditional synthesizer panel whose knobs change the sound while notes play, so the
+Goal: a proper traditional synthesizer panel whose knobs change the sound while notes play, so the
 Generator's offline synth first had to become a voice a track can play live.
 
 - **One voice, two uses.** `SynthVoice` (`src/daw.h`) holds every bit of a note's state; `synth_voice_init`,
@@ -424,8 +424,7 @@ Generator's offline synth first had to become a voice a track can play live.
 ### 2026-12-07: Controllers in the drum and pads panels
 
 - **Names.** `ctrl_style_of` uses SDL's controller type, mapping and name (Xbox; Nintendo by name,
-  mapping or `switch`/`joy-con`; everything else, including PlayStation, is unknown as the user
-  asked). `ctrl_button_label` prints the letters for the style, swapping A/B and X/Y for Nintendo.
+  mapping or `switch`/`joy-con`; everything else, including PlayStation, is unknown). `ctrl_button_label` prints the letters for the style, swapping A/B and X/Y for Nintendo.
   `ctrl_code_name` turns the raw joystick code into a button, D-pad, stick or trigger name; an
   unknown controller falls back to the old `button 3`, `hat 1 up`, `axis 0-`. `joy_label`,
   `bind_label`, the pad tips, Settings > Input's new **Pad bindings** list and the connected-device
@@ -578,7 +577,7 @@ Generator's offline synth first had to become a voice a track can play live.
 
 ### 2026-12-02: A data model behind the layout, and docks that share one draw path
 
-Asked for: a dockable workspace with a rail that toggles docks, tabbed left/centre/right/bottom
+Goal: a dockable workspace with a rail that toggles docks, tabbed left/centre/right/bottom
 regions, two stacked right docks, a collapsible Pads dock, draggable splitters, save/restore with
 a `ver`, lock and reset, and an Inspector.
 
@@ -609,7 +608,7 @@ a `ver`, lock and reset, and an Inspector.
   `src/inspector.c`; `workspace.c` keeps a weak fallback (`inspector_pane`, `inspector_scroll`) so
   the docks branch links alone and the strong definitions win at merge. It shows the selection
   through `mix_target()`, with "Instrument sound" and "MIDI input" as adjacent rows.
-- **Two deliberate deviations from the contract text, reported to the lead:**
+- **Two deliberate deviations from the contract text:**
   the right column's second dock and the tab/visibility state need fields the contract's struct
   does not have, so `nrtop`, `splitV`, `active[]` and `vis[]` are appended *after* its fields;
   and a dock cell sets `L` to the body rect, not `0/W/0/0` (which stays right for pop-outs), because
@@ -623,7 +622,7 @@ a `ver`, lock and reset, and an Inspector.
 
 ### 2026-12-02: Every tab opens in a window of its own on a double-click
 
-Asked for: the Library, Synth and Voice tabs (and every other tab strip) should pop out with a
+Goal: the Library, Synth and Voice tabs (and every other tab strip) should pop out with a
 double click, as rail pages do.
 
 - **One window per page, one helper:** `subtabs_pop` (`panels.c`) wraps the existing `subtabs` row:
@@ -652,7 +651,7 @@ double click, as rail pages do.
 
 ### 2026-12-02: Mixer pages regrouped, smart track, and a roomier console
 
-Asked for: tabs simplified without losing anything, an expanded mixing console, and effects aimed at
+Goal: tabs simplified without losing anything, an expanded mixing console, and effects aimed at
 the selected clips/notes when there is a selection and at the selected track otherwise.
 
 - **Pages:** six tabs became five, one job each: **Levels** (all faders/meters, buses, master,
@@ -831,7 +830,7 @@ The self-test is 623 checks, none failing.
 
 ### 2026-11-29: Two panels on a 1920x1080 screen at 125%
 
-Asked for: Shift+click did nothing on the Lenovo (1920x1080 at 125% Windows scaling).
+Fixed: Shift+click did nothing on a 1920x1080 screen at 125% Windows scaling.
 
 - **Cause:** that screen is 1536 points wide. Two panels needed the rail (70), two panels (2 x 480)
   and the timeline's usual minimum of 520: 1550. `open_beside` refused, and its message was too long
@@ -847,8 +846,8 @@ Asked for: Shift+click did nothing on the Lenovo (1920x1080 at 125% Windows scal
 
 ### 2026-11-29: Two panels side by side
 
-Asked for: Krita-style docking, started small: two rail panels open at once, so you can see whether
-that's better before building tabs and drag-to-dock.
+Goal: Krita-style docking, started small: two rail panels open at once, as a first step before
+tabs and drag-to-dock.
 
 - **Using it:** Shift+click (or right-click) a rail button to open that panel beside the open one. A
   click inside a panel gives it the keys. Clicking the side panel's rail button closes it, and closing
@@ -881,7 +880,7 @@ that's better before building tabs and drag-to-dock.
 
 ### 2026-11-28: Plugins: their windows, instruments, macros, delay compensation, and VST3
 
-Asked for: everything left from the CLAP start: plugin windows, instruments, automation, delay
+Goal: everything left from the CLAP start: plugin windows, instruments, automation, delay
 compensation and VST3.
 
 - **Split by format:** `plugin.c` is the shared part (scanning, parameter cache, queued notes and
@@ -949,8 +948,7 @@ compensation and VST3.
 
 ### 2026-11-28: CLAP plugins, a start: effects in the rack
 
-Asked for: start on plug-in support ("whether they're used or not, they're very popular"). The user
-chose CLAP first, then VST3.
+Goal: plug-in support, CLAP first, then VST3.
 
 - **Host:** `src/plugin.c` / `plugin.h`. Scans the standard folders once, when the rack's add list is
   first drawn. Loads each `.clap` with dlopen/LoadLibrary, keeps libraries loaded for good, and dedupes
@@ -985,7 +983,7 @@ chose CLAP first, then VST3.
 
 ### 2026-11-28: Limits raised: storage that grows, and 64 tracks
 
-Asked for: removing the limits (16 tracks, 256 sounds, 2048 clips, 8192 notes).
+Goal: removing the limits (16 tracks, 256 sounds, 2048 clips, 8192 notes).
 
 - **The big lists** (sounds, clips, notes, automation, drum patterns, chords, pitch curves) moved out
   of `Project` into one block per project (`project_init`). It is reserved address space that takes
@@ -1011,7 +1009,7 @@ Asked for: removing the limits (16 tracks, 256 sounds, 2048 clips, 8192 notes).
 
 ### 2026-11-28: Drag a part from the Parts pane onto the timeline
 
-Asked for: dragging from the Parts pane to place on the timeline.
+Goal: dragging from the Parts pane to place on the timeline.
 
 - A drag strip under Make it / Add fills, like the Beats tab's, starts a `D_PART` drag (`.sample` is
   the kind). While dragging, the timeline shows a ghost of where it will be written, and a label
@@ -1027,8 +1025,8 @@ Asked for: dragging from the Parts pane to place on the timeline.
 
 ### 2026-11-28: Buses and an effect rack
 
-Asked for: buses and a flexible effect chain ("the biggest musical gap"). The user chose "strip +
-effect rack" and "group + return buses".
+Goal: buses and a flexible effect chain, as a channel strip plus an effect rack, and group and
+return buses.
 
 - **Rack:** `Rack` (up to 8 `RackFx`: kind, on, 6 knobs) on every track and bus, run after the fixed
   strip. Ten kinds in fx.c's `RACK_KINDS` table (names, ranges, formats, log scales, choices): EQ,
@@ -1075,7 +1073,7 @@ and caused stale-build mix-ups.
 
 ### 2026-11-28: Slot launch modes: loop, toggle, hold, once
 
-Asked for: toggle, loop and hold options in the session view. Once was added as the counterpart to
+Goal: toggle, loop and hold options in the session view. Once was added as the counterpart to
 loop, so slots match the pads' One-shot, Hold and Loop modes.
 
 - `Slot.mode` (LAUNCH_LOOP, TOGGLE, HOLD, ONCE), saved as a separate `slotmode t s m` line so older
@@ -1090,8 +1088,7 @@ loop, so slots match the pads' One-shot, Hold and Loop modes.
 
 ### 2026-11-28: Session and timeline together or apart; slot copy, paste, import; examples with scenes
 
-Asked for: the session and the timeline playable on their own or together, with the user always aware
-of which, and a visible option for it; easier import, copy and paste of sounds to and from the session;
+Goal: the session and the timeline playable on their own or together, always showing which, and a visible option for it; easier import, copy and paste of sounds to and from the session;
 the example songs' session view filled in as a demo.
 
 - **What plays** (`P.sess_mode`, live and not saved): SESS_BOTH (a track plays its slot or the timeline),
@@ -1147,7 +1144,7 @@ with the launch), a launch queued in the last bar of a loop, and slot lengths in
 
 ### 2026-11-28: Recent projects and a project browser
 
-Asked for: a way to find the dozens of .tdaw files in Music/tinydaw: a browser with a list,
+Goal: a way to find many .tdaw files in Music/tinydaw: a browser with a list,
 thumbnails of the first bars, and tags.
 
 - **Browser** (`browse_draw`, a full-window view; Ctrl+O now opens it, and the system dialog is
@@ -1174,8 +1171,8 @@ thumbnails of the first bars, and tags.
 
 ### 2026-11-28: The session view (clip launcher)
 
-Asked for: an Ableton-style grid of scenes x tracks, launch a scene, jam, capture to the timeline.
-Agreed: the same tracks and mixer, and **per-track** playback (a track plays the timeline until a slot
+Goal: an Ableton-style grid of scenes x tracks, launch a scene, jam, capture to the timeline.
+Design: the same tracks and mixer, and **per-track** playback (a track plays the timeline until a slot
 is launched on it).
 
 - **Layout:** tracks stay as rows (their headers and mixer controls stay put); scenes are columns.
@@ -1215,9 +1212,9 @@ is launched on it).
 
 ### 2026-11-28: Effect presets and macro knobs
 
-Asked for: presets for the delay, reverb and filter, tracks exposing a few macro knobs bound to effect
-parameters, and the whole track chain saved as a named preset. The user also proposed a session view
-/ clip launcher. That was agreed to come next, with **per-track** launching Ableton-style (a track
+Goal: presets for the delay, reverb and filter, tracks exposing a few macro knobs bound to effect
+parameters, and the whole track chain saved as a named preset. A session view / clip launcher
+comes next, with **per-track** launching Ableton-style (a track
 plays the timeline until a slot is launched on it; "back to timeline" returns it). Design so far: same
 tracks and mixer; slots hold ordinary clips; a playing slot is rendered as a temporary repeated clip
 so the existing engine plays it; launches quantized to the bar; capture writes recorded launches onto
@@ -1245,7 +1242,7 @@ the timeline as one undo step.
 
 ### 2026-11-27: Sixteen example songs, made with the new tools
 
-Asked for: replace Hip-hop, Rock and Experimental with new songs using the new tools, and fill the
+Goal: replace Hip-hop, Rock and Experimental with new songs using the new tools, and fill the
 remaining example slots (the menu holds 16).
 
 - New: Hip-hop: Rooftop Static, Rock: Paper Lanterns (key change up a step), Experimental: Tidal
@@ -1272,8 +1269,8 @@ remaining example slots (the menu holds 16).
 
 ### 2026-11-27: Pitch bend on any clip
 
-Asked for: the Singer's drawn pitch curve should work on everything, as one of the Mixer tools. The
-live wheel and stick bend was left as it is. For audio clips the user wanted both behaviours, as a
+Goal: the Singer's drawn pitch curve works on everything, as one of the Mixer tools. The
+live wheel and stick bend stay as they are. Audio clips get both behaviours, as a
 toggle.
 
 - **Where:** Mixer > Clip > PITCH BEND (`clip_bend_editor` in main.c). Draw, Shift for semitones,

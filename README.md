@@ -30,6 +30,11 @@ make && ./tinydaw
 - [For developers](docs/developers.md): the code layout, the self-test and Windows builds.
 - [tdaw-random](tools/README.md) is a separate random song generator in C, with a small window of its own; tinydaw's Create > Random song uses it.
 
+## Development and attribution
+
+Development was coordinated through [pingpong](https://github.com/WaywardSkylark/pingpong).
+Coding agents contributed to the implementation using Claude Fable 5.2, Opus 5.5, and DeepSeek v4.1 Flash.
+
 ## License
 
 MIT — see [LICENSE](LICENSE). Third-party components and how they are linked: [THIRD_PARTY.md](THIRD_PARTY.md).

@@ -1,7 +1,8 @@
 # tinydaw
 
-A small music maker for Windows and Linux. Make drums, synth sounds and chords, arrange them on a
-timeline, mix them and export a finished song.
+A music sequencer for Windows and Linux. Make drum patterns, synth sounds and chords, then arrange
+them on a timeline. Play the pads live with a keyboard, controller or MIDI device, add vocals with
+the Singer, mix the tracks and export the song.
 
 ![tinydaw playing the House example song](docs/screenshot.png)
 

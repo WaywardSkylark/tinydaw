@@ -14,6 +14,7 @@ dynamically, and eSpeak NG is shipped as a separate program.
 | DejaVu fonts | Bitstream Vera licence | Bundled font files |
 | CLAP headers (`third_party/clap`) | MIT | Header-only, plugin format |
 | VST3 C API (`third_party/vst3`) | BSD-style (Steinberg) | Header-only, plugin format |
+| WORLD (`third_party/world`) | BSD-style (M. Morise) | Compiled in, used by the Singer |
 | eSpeak NG | GPL-3 | **Separate executable** in its own folder in the Windows zip (aggregation, not linking) |
 
 The Windows zip also carries the transitive DLL dependencies of the above as

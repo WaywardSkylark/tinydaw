@@ -6,6 +6,7 @@ Everything tinydaw does, panel by panel. New here? Start with [Your first minute
 
 - [Your first minute](#your-first-minute)
 - [Finding your way around](#finding-your-way-around)
+- [The workspace](#the-workspace)
 - [Arranging](#arranging)
 - [Chords and keys](#chords-and-keys)
 - [The session view](#the-session-view)
@@ -881,8 +882,8 @@ sounds, 262,144 clips, about a million notes; imported audio is limited to two h
 file's rate and sixteen channels, and MIDI files to 64 tracks and two million notes). Recording uses one audio interface with several
 inputs; two separate interfaces at once are not supported. Recording notes from the keyboard into a clip needs an instrument sound chosen,
 even when a plugin plays the track. Plugins normally run inside tinydaw itself, so one that crashes
-takes tinydaw with it. A CLAP plugin can be **Protected** on Linux (one child per instance, one
-256-frame block of latency); VST3 and Windows protection are later phases. A clip that spans a tempo change gets one time-stretch ratio for the whole clip, not a true
+takes tinydaw with it. On Linux a CLAP or VST3 plugin can be **Protected** (one child per
+instance, one 256-frame block of latency); Windows doesn't have this switch yet. A clip that spans a tempo change gets one time-stretch ratio for the whole clip, not a true
 per-segment warp. Microtonal tuning changes pitched playback, not plugin/MIDI note numbers; the
 Singer, chord detection and Theory's note names stay 12-TET. SF2 filter, modulation-envelope and LFO generators are ignored in this version. The drum patterns are approximations of each style, meant as a starting point,
 and the Singer sounds synthetic.

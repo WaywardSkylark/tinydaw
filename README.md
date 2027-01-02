@@ -16,9 +16,9 @@ the Singer, mix the tracks and export the song.
 
 ```sh
 # Arch / CachyOS
-sudo pacman -S sdl2-compat sdl2_ttf libsndfile libsamplerate alsa-lib ttf-dejavu zenity espeak-ng
+sudo pacman -S --needed base-devel sdl2-compat sdl2_ttf libsndfile libsamplerate alsa-lib ttf-dejavu zenity espeak-ng
 # Debian / Ubuntu
-sudo apt install libsdl2-dev libsdl2-ttf-dev libsndfile1-dev libsamplerate0-dev libasound2-dev fonts-dejavu-core zenity espeak-ng
+sudo apt install build-essential pkg-config libsdl2-dev libsdl2-ttf-dev libsndfile1-dev libsamplerate0-dev libasound2-dev fonts-dejavu-core zenity espeak-ng
 
 make && ./tinydaw
 ```
@@ -28,7 +28,7 @@ make && ./tinydaw
 - [Your first minute](docs/manual.md#your-first-minute): from an example song to one of your own.
 - [The manual](docs/manual.md): every panel, shortcut and option.
 - [For developers](docs/developers.md): the code layout, the self-test and Windows builds.
-- [tdaw-random](tools/README.md) is a separate random song generator in C, with a small window of its own; tinydaw's Create > Random song uses it.
+- [tdaw-random](tools/README.md) is a separate random song generator in C, with a small window of its own. On Linux, build it with `make -C tools` and tinydaw's Create > Random song uses it. Not on Windows yet.
 
 ## Development and attribution
 
